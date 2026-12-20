@@ -37,6 +37,7 @@ def bernoulli_kl(teacher_pred: tf.Tensor, y_pred: tf.Tensor) -> tf.Tensor:
     Returns:
         Scalar divergence (0 when the two agree).
     """
+    y_pred = y_pred[..., : teacher_pred.shape[-1]]  # a teacher with fewer outputs covers the student's first classes
     epsilon = tf.keras.backend.epsilon()
     teacher_pred = tf.clip_by_value(tf.cast(teacher_pred, tf.float32), epsilon, 1.0 - epsilon)
     y_pred = tf.clip_by_value(tf.cast(y_pred, tf.float32), epsilon, 1.0 - epsilon)
@@ -150,7 +151,7 @@ class OnlineDistilledModel(tf.keras.Model):
     Args:
         student: The model being trained. Its variables are shared.
         teacher: The trained model to distil from; frozen here. It must take the
-            student's input and score the student's classes in the same order.
+            student's input and score the student's classes, or the first of them, in the same order.
         weight: Weight of the KL divergence against the supervised loss.
     """
 
@@ -168,7 +169,9 @@ class OnlineDistilledModel(tf.keras.Model):
 
     def distillation_loss(self, x: tf.Tensor, y_pred: tf.Tensor) -> tf.Tensor:
         """The weighted KL term for one batch; also updates ``distill_kl``."""
-        divergence = bernoulli_kl(tf.stop_gradient(self.teacher(x, training=False)), y_pred)
+        teacher_pred = tf.stop_gradient(self.teacher(x, training=False))
+        # A teacher with fewer outputs scores the student's first classes (same order): the rest take no KL term.
+        divergence = bernoulli_kl(teacher_pred, y_pred[..., : self.teacher.output_shape[-1]])
         self.distill_metric.update_state(divergence)
         return self.distill_weight * divergence
 
@@ -192,12 +195,12 @@ class OnlineDistilledModel(tf.keras.Model):
 
 
 def check_distillation_teacher(student: tf.keras.Model, teacher: tf.keras.Model) -> None:
-    """Raise unless *teacher* takes the student's input and has as many outputs.
+    """Raise unless *teacher* takes the student's input and has at most as many outputs (the student's first classes).
 
     Raises:
         ValueError: On a different input shape or class count.
     """
     if tuple(teacher.input_shape[1:]) != tuple(student.input_shape[1:]):
         raise ValueError(f"teacher input {teacher.input_shape[1:]} != student input {student.input_shape[1:]}")
-    if teacher.output_shape[-1] != student.output_shape[-1]:
+    if teacher.output_shape[-1] > student.output_shape[-1]:
         raise ValueError(f"teacher scores {teacher.output_shape[-1]} classes, the student {student.output_shape[-1]}")

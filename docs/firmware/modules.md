@@ -1,6 +1,6 @@
 # Source Modules
 
-Detailed reference for the firmware application modules.
+Reference for the firmware application modules.
 
 ## `main.c` — Orchestrator
 
@@ -10,7 +10,7 @@ The entry point. Initializes the board, mounts the SD card, loops over WAV
 files, applies frontend-specific preprocessing, and coordinates NPU inference
 and UART output.
 
-### Key Sections
+### Sections
 
 **Board init** — a 12-step sequence that must execute in order. See
 [Building & Flashing — Init Sequence](building.md#init-sequence) for the full
@@ -41,7 +41,7 @@ int __io_putchar(int ch)
    output.
 6. `memcpy` scores out of the NPU output buffer.
 
-**Top-K selection** — simple O(K×N) partial sort. Prints predictions with score
+**Top-K selection** — O(K×N) partial sort. Prints predictions with score
 ≥ `APP_SCORE_THRESHOLD`.
 
 **Benchmark timing** — `HAL_GetTick()` (1 ms resolution) wraps each stage:
@@ -129,7 +129,7 @@ void stft_magnitude(const float *audio, uint32_t num_samples,
 
 1. Pre-compute a periodic Hann window of `fft_length` samples.
 2. For each of `spec_width` time frames:
-   - Extract `fft_length` samples centred on `frame × hop_length`, taking
+   - Extract `fft_length` samples centered on `frame × hop_length`, taking
      zeros outside the chunk (librosa's `center=True, pad_mode="constant"`).
    - Multiply by the Hann window.
    - Real FFT with CMSIS-DSP's `arm_rfft_fast_f32` (Helium-vectorized).
@@ -163,13 +163,6 @@ for the librosa frontend.
     The TFLite model's first layer expects input shaped `[B, filters, T, 1]`.
     By storing frequency-major on the firmware side, the `memcpy` to the NPU
     input buffer preserves the correct layout without a transpose.
-
-### Stack Usage
-
-Working buffers are stack-allocated:
-- Hann window: 512 × 4 = 2,048 bytes
-- FFT work buffer: 512 × 4 = 2,048 bytes
-- **Total: ~4 KB stack** per call
 
 ---
 
@@ -208,9 +201,6 @@ the Cortex-M55's vector extension, and GCC needs `-flax-vector-conversions` for
 that code. The native tests compile the same sources on the host with
 `__GNUC_PYTHON__`, CMSIS-DSP's portable path.
 
-The plain-C radix-2 FFT it replaced (up to 1.5) took 69 ms for the same STFT;
-the board's scores are unchanged.
-
 ---
 
 ## `sd_handler.c` — SD Card + FatFs
@@ -229,9 +219,8 @@ Manages the SD card via BSP_SD (SDMMC2) and FatFs filesystem.
 | `sd_write_header(path, classes, n)` | Write TSV header row to results file |
 | `sd_append_result(path, name, scores, n)` | Append one TSV row with all class scores |
 
-The current `main.c` uses the mount and scan functions only. Result writer
-helpers remain available for experiments, but the board-test workflow reports
-predictions over UART.
+`main.c` uses the mount and scan functions only; predictions are reported over
+UART.
 
 ### `sd_scan_audio_dir()`
 
@@ -283,5 +272,5 @@ modified** by the board-test workflow:
 | `sysmem.c` | Heap region definition |
 | `startup_stm32n657xx.s` | Vector table, reset handler, initial stack pointer |
 
-These provide the foundation that our application code builds on. They handle
-clock trees, voltage rails, cache management, and the NPU register interface.
+They handle clock trees, voltage rails, cache management and the NPU register
+interface.

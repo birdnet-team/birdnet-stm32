@@ -49,3 +49,27 @@ Record checksums and the validation reports in the staged release directory.
 Exclude raw training histories, temporary conversions, and raw logs from public
 bundles. Sanitize copied reports and manifests so they do not expose
 machine-local paths, and include a concise model card for each public bundle.
+
+## Documentation
+
+`CONTRIBUTING.md` has the writing rules for the README and the user docs.
+In addition:
+
+- The README and the pages outside `docs/dev/` carry no release procedure,
+  naming rules, gates or experiment logs. Those are in this file,
+  `CONTRIBUTING.md` and `docs/dev/`.
+- A release adds its history to `CHANGELOG.md` only. In the user docs it adds
+  or replaces table rows: the model table and the benchmark and cost tables in
+  `docs/pretrained-models.md`, and the current-model tables in `README.md` and
+  `docs/index.md`.
+- `docs/pretrained-models.md` keeps the anchor `the-global-benchmark-20`;
+  changelog entries link to it.
+- Published scores are from the INT8 model as flashed, on WABAD with 2.5 s
+  windows at a 1.25 s hop, with three decimals. Name the species and call
+  counts a row was scored on when they differ between rows.
+- Published timings are per 2.5 s chunk in the firmware's 400 MHz clock
+  profile, as `board-test` measures them, without the SD-card read. Times from
+  `stedgeai validate` come from ST's validation firmware (CPU 800 MHz, NPU
+  1 GHz) and are not comparable.
+- `tests/test_cli_defaults.py::TestDocumentedArguments` requires one table row
+  per `train` option in `docs/training.md`.

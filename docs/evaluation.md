@@ -1,6 +1,6 @@
 # Evaluation
 
-Evaluate a trained or quantized model on a test dataset.
+`evaluate` scores a trained or quantized model on a test dataset.
 
 ## Basic usage
 
@@ -16,40 +16,34 @@ The command:
 
 1. Loads a `.keras` or `.tflite` model.
 2. Reads `_model_config.json` for frontend and chunking parameters.
-3. Splits each test file into non-overlapping chunks (up to `--max_duration`).
+3. Splits each test file into chunks (no overlap unless `--overlap` is set).
 4. Runs batched inference on all chunks.
 5. Pools chunk-level scores to file-level predictions.
 6. Reports metrics and per-class statistics.
 
 ## Pooling methods
 
-Chunk scores are aggregated to file-level predictions using one of:
+Chunk scores are pooled into file-level predictions with `--pooling`:
 
 | Method | Formula | Use case |
 |---|---|---|
-| `avg` | Arithmetic mean | Balanced baseline |
-| `max` | Element-wise maximum | Good when target is present in few chunks |
-| `lme` | $\frac{1}{\beta} \log \left( \frac{1}{N} \sum_{i=1}^{N} e^{\beta \cdot s_i} \right)$ | Best overall — smoothly interpolates between avg and max |
+| `avg` | Arithmetic mean | Baseline |
+| `max` | Element-wise maximum | The target is present in few chunks |
+| `lme` | $\frac{1}{\beta} \log \left( \frac{1}{N} \sum_{i=1}^{N} e^{\beta \cdot s_i} \right)$ | Between avg and max |
 
 LME (log-mean-exponential) uses a fixed $\beta = 10$.
 
-## Operational INT8 release gate
+## Operational measurement
 
-`measure-operational` evaluates the converted artifact itself at a pinned
-operating threshold. It refuses non-TFLite and non-INT8 models, mismatched model
-configs, incomplete class coverage, incomplete draws, or datasets without the
-hard negatives required by the gate. Inference is streamed in bounded batches.
+`measure-operational` scores a converted INT8 model at a fixed threshold and
+reports the detections and false alarms a device would produce. It accepts
+INT8 TFLite models only and needs a test set with hard negatives.
 
-It scores **whole files**, not single chunks. Each draw is a class-balanced set
-of `--num_files` recordings (round robin across classes, pinned by seed); each
-file's first 60 s is cut into chunks every `chunk_duration - --chunk_overlap`
-seconds (default overlap: half the chunk, 1.25 s for 2.5 s chunks, as in the
-catalog evaluation), every chunk is
-scored, and the scores are pooled per file (`--pooling`, default `max`). One
-random chunk is a poor test of a catalog recording, because many chunks hold no
-call; pooling asks whether the model finds the species anywhere in the file.
-That also makes the hard-negative rate stricter: a noise file alarms if *any* of
-its chunks does.
+It scores whole files. Each draw is a class-balanced set of `--num_files`
+recordings, pinned by seed. The first 60 s of each file is cut into chunks with
+`--chunk_overlap` (default: half the chunk), every chunk is scored, and the
+scores are pooled per file (`--pooling`, default `max`). A noise file counts as
+an alarm if any of its chunks does.
 
 Two views of the pooled scores are reported per draw:
 
@@ -57,11 +51,11 @@ Two views of the pooled scores are reported per draw:
   `false_alarm_rate` (top-1 wrong but confident), their macro versions, and
   `negative_alarm_rate` on hard negatives.
 - **As a ranked species list**, without a threshold: `top_k_rates` and
-  `macro_top_k_rates` for k = 1, 3, 5 — how often the labelled species is in the
-  top k — plus `mean_reciprocal_rank` and `median_rank`. Ties count against the
-  labelled species.
+  `macro_top_k_rates` for k = 1, 3, 5 (how often the labeled species is in the
+  top k), plus `mean_reciprocal_rank` and `median_rank`. Ties count against the
+  labeled species.
 
-Quality limits are release-specific and therefore must be supplied explicitly:
+Pass the limits to check as a JSON profile with `--gate_profile`:
 
 ```json
 {
@@ -75,9 +69,8 @@ Quality limits are release-specific and therefore must be supplied explicitly:
 }
 ```
 
-`min_macro_top_k_rates` is optional; the other fields are required. These
-numbers are placeholders, not calibrated limits: set them against a reference
-model on the same test set.
+`min_macro_top_k_rates` is optional; the other fields are required. The values
+above are examples. Set them against a reference model on the same test set.
 
 ```bash
 python -m birdnet_stm32 measure-operational \
@@ -88,17 +81,15 @@ python -m birdnet_stm32 measure-operational \
   --report_json report/model_INT8_operational.json
 ```
 
-The command exits nonzero if any limit is missed. Detection floors use the
-worst seed; alarm ceilings use the worst seed in the opposite direction. The
-report records model, config, class-order, manifest, gate-profile, and measured
-input hashes without embedding machine-local paths.
+The command exits nonzero if any limit is missed, judged on the worst seed. The
+report records hashes of the model, config, class order, file list and profile.
 
 ## Metrics
 
 | Metric | Description |
 |---|---|
 | ROC-AUC (micro) | Area under receiver operating characteristic, averaged over all class decisions |
-| cmAP | Class-macro average precision — mean AP over classes that have positive examples |
+| cmAP | Class-macro average precision: mean AP over classes that have positive examples |
 | mAP | Micro average precision over all decisions |
 | Precision | At threshold 0.5, file-level |
 | Recall | At threshold 0.5, file-level |
@@ -133,7 +124,7 @@ precision report with bootstrap confidence intervals. The CSV includes columns:
 | `n_total` | Total number of test files |
 
 Control the number of bootstrap resamples with `--n_bootstrap` (default 1000).
-Higher values produce tighter CI estimates but take longer.
+Higher values give more stable intervals and take longer.
 
 ```bash
 python -m birdnet_stm32 evaluate \
@@ -147,11 +138,10 @@ python -m birdnet_stm32 evaluate \
 ## DET curve
 
 The Detection Error Tradeoff (DET) curve plots false rejection rate (FRR)
-against false acceptance rate (FAR) across thresholds — a standard metric in
-bioacoustics evaluation.
+against false acceptance rate (FAR) across thresholds.
 
-- `--det_curve` — print an ASCII DET curve to stdout
-- `--save_det_plot path/to/det.png` — save a matplotlib DET curve image
+- `--det_curve`: print an ASCII DET curve to stdout
+- `--save_det_plot path/to/det.png`: save a matplotlib DET curve image
 
 ```bash
 python -m birdnet_stm32 evaluate \
@@ -163,9 +153,8 @@ python -m birdnet_stm32 evaluate \
 
 ## Latency measurement
 
-Use `--benchmark_latency` to measure per-chunk inference time. When enabled,
-the evaluation loop wraps each `model.predict()` call with high-resolution
-timing. The following statistics are added to the metrics output:
+`--benchmark_latency` measures the inference time per chunk and adds these
+statistics to the metrics output:
 
 | Metric | Description |
 |---|---|
@@ -176,16 +165,13 @@ timing. The following statistics are added to the metrics output:
 | `total_chunks` | Total number of chunks processed |
 
 !!! note "Host timing"
-    Latency is measured on the host CPU/GPU, not on-device. For on-device
-    latency, use `stedgeai validate` (see [Deployment](deployment.md)).
+    Latency is measured on the host. For on-device timing, use `board-test`
+    (see [Deployment](deployment.md#board-test)).
 
 ## Benchmark mode
 
-Use `--benchmark path/to/benchmark.json` to save a structured JSON report
-containing all metrics, per-species AP with CIs, model config, and latency
-stats. This is designed for experiment tracking and automated comparison.
-
-The JSON report contains:
+`--benchmark path/to/benchmark.json` saves a JSON report with all metrics, the
+per-species AP, the model config and the latency statistics:
 
 ```json
 {
@@ -208,19 +194,12 @@ The JSON report contains:
 }
 ```
 
-`per_class_ap` maps each class name to its average precision. It is keyed by
-name rather than index so that reordering the class list cannot silently
-misattribute scores, and it is written whenever `--benchmark` is used —
-`--species_report` adds bootstrap confidence intervals under `species`, but is
-not required for the per-class numbers.
+`per_class_ap` maps each class name to its average precision and is written
+whenever `--benchmark` is used. `--species_report` adds bootstrap confidence
+intervals under `species`.
 
-Beyond a few dozen outputs, the macro average stops being informative on its
-own: `cmAP` over a hundred classes averages a well-supplied species against one
-with a few hundred recordings and says nothing about which is carrying it. Group
-`per_class_ap` by whatever stratification matters for the model — output tier,
-available training data, taxonomic group — and compare within strata. A
-regression confined to one stratum and one spread evenly across all of them call
-for different responses, and a single average distinguishes neither.
+With many classes, compare `per_class_ap` within groups (for example by amount
+of training data or taxonomic group) as well as the macro average.
 
 To include latency stats in the benchmark, combine with `--benchmark_latency`:
 
@@ -235,14 +214,12 @@ python -m birdnet_stm32 evaluate \
 
 ## HTML report
 
-Use `--report_html path/to/report.html` to generate a self-contained HTML
-evaluation report. The report includes:
+`--report_html path/to/report.html` writes a single HTML file with:
 
-- Summary metrics table
-- Per-species average precision table (if `--species_report` or `--benchmark`
-  computes species data)
-- Confusion matrix heatmap (uses base64-embedded matplotlib image)
-- Inline CSS styling — no external dependencies needed to view
+- the summary metrics table,
+- the per-species average precision table (with `--species_report` or
+  `--benchmark`),
+- the confusion matrix heatmap.
 
 ```bash
 python -m birdnet_stm32 evaluate \
@@ -286,7 +263,7 @@ in `report/eval_runs/` with the naming convention:
 
 ## Full evaluation example
 
-Run a comprehensive evaluation with all reporting options:
+All reporting options in one command:
 
 ```bash
 python -m birdnet_stm32 evaluate \

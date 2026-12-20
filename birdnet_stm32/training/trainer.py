@@ -8,6 +8,8 @@ from collections.abc import Callable
 
 import tensorflow as tf
 
+from birdnet_stm32.training.masked_loss import ClippedAUC
+
 VALID_OPTIMIZERS = ("adam", "sgd", "adamw")
 
 # Exact class-macro AP selects float runs; QAT selects converted INT8 AP.
@@ -299,8 +301,10 @@ def train_model(
 
     opt = _build_optimizer(optimizer, lr_schedule, weight_decay, gradient_clip_norm)
 
-    if loss_fn is None:
-        loss_fn = "binary_crossentropy"
+    if loss_fn is None or loss_fn == "binary_crossentropy":
+        from birdnet_stm32.training.masked_loss import masked_bce
+
+        loss_fn = masked_bce
 
     num_labels = None
     try:
@@ -308,7 +312,7 @@ def train_model(
     except (TypeError, IndexError):
         num_labels = None
 
-    auc_metric = tf.keras.metrics.AUC(
+    auc_metric = ClippedAUC(
         curve="ROC",
         multi_label=True,
         num_labels=num_labels,
@@ -324,7 +328,7 @@ def train_model(
     #
     # PR-AUC is only a training diagnostic. An exact AP callback supplies the
     # selection metric before checkpointing and early stopping run.
-    pr_metric = tf.keras.metrics.AUC(
+    pr_metric = ClippedAUC(
         curve="PR",
         multi_label=True,
         num_labels=num_labels,

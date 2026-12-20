@@ -248,7 +248,8 @@ static void apply_output_activation(float *scores, int n)
 /* ---- Top-K print helper -------------------------------------------------- */
 static void print_top_k(const char *filename, const float *scores, int k)
 {
-    int indices[APP_NUM_CLASSES];
+    /* static: with a few thousand classes this array and main's scores[] together exceed the 16 kB stack */
+    static int indices[APP_NUM_CLASSES];
     for (int i = 0; i < APP_NUM_CLASSES; i++)
         indices[i] = i;
 
@@ -425,7 +426,7 @@ int main(void)
     }
 
     /* ---- Process each file ---- */
-    float scores[APP_NUM_CLASSES];
+    static float scores[APP_NUM_CLASSES];
     uint32_t processed = 0;
     uint32_t errors = 0;
     uint32_t total_read_ms   = 0;

@@ -482,6 +482,15 @@ def get_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--class_floor_per_epoch",
+        type=int,
+        default=0,
+        help=(
+            "With --class_cap_per_epoch: a class that draws fewer files than this in an epoch repeats them "
+            "(newly cropped and augmented) up to this many draws, at most 3 times its own count (default 0 = off)."
+        ),
+    )
+    parser.add_argument(
         "--warmup_epochs",
         type=float,
         default=TRAIN_WARMUP_EPOCHS,
@@ -527,6 +536,12 @@ def get_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--field_per_recording", type=int, default=2, help="Max segments of one field recording per class and epoch"
+    )
+    parser.add_argument(
+        "--opus_share",
+        type=float,
+        default=0.0,
+        help="Share of training windows passed through an Opus round trip with random encoder settings (default 0).",
     )
     parser.add_argument("--resume", action="store_true", default=False, help="Resume training from checkpoint")
     parser.add_argument(
@@ -780,7 +795,8 @@ def main():
         )
         if val_classes != classes:
             missing = [class_name for class_name in classes if class_name not in val_classes]
-            raise ValueError(f"Validation dataset is missing configured classes: {missing}")
+            # a class too small for a recordist-disjoint split has no validation files: its AP counts as 0
+            print(f"Validation has no files for {len(missing)} of {len(classes)} classes, e.g. {missing[:5]}")
         print("Using separate validation root; --val_split is ignored.")
     else:
         split_idx = int(len(file_paths) * (1 - args.val_split))
@@ -834,15 +850,18 @@ def main():
         )
     if args.class_cap_per_epoch > 0:
         train_kwargs["class_cap_per_epoch"] = args.class_cap_per_epoch
+        train_kwargs["class_floor_per_epoch"] = args.class_floor_per_epoch
         if field_kwargs:
             train_kwargs.update(
                 field_table=field_kwargs["field"],
                 field_share=args.field_share,
                 field_per_recording=args.field_per_recording,
             )
+        floor_note = f", floor {args.class_floor_per_epoch}" if args.class_floor_per_epoch else ""
         print(
-            f"Per-epoch class cap {args.class_cap_per_epoch}: {len(ClassCappedPasses(train_paths, args.class_cap_per_epoch, **field_kwargs))} "
-            f"of {len(train_paths)} training files per epoch"
+            f"Per-epoch class cap {args.class_cap_per_epoch}{floor_note}: "
+            f"{len(ClassCappedPasses(train_paths, args.class_cap_per_epoch, floor=args.class_floor_per_epoch, **field_kwargs))} "
+            f"draws from {len(train_paths)} training files per epoch"
         )
     if train_loader_control is not None:
         train_kwargs["loader_control"] = train_loader_control
@@ -904,6 +923,7 @@ def main():
         mixup_alpha=args.mixup_alpha,
         mixup_probability=args.mixup_probability,
         mixup_cooccurrence=np.load(args.mixup_cooccurrence) if args.mixup_cooccurrence else None,
+        opus_share=args.opus_share,
         **chunk_kwargs,
         **train_kwargs,
     )
@@ -934,7 +954,7 @@ def main():
     )
 
     epoch_files = (
-        len(ClassCappedPasses(train_paths, args.class_cap_per_epoch, **field_kwargs))
+        len(ClassCappedPasses(train_paths, args.class_cap_per_epoch, floor=args.class_floor_per_epoch, **field_kwargs))
         if args.class_cap_per_epoch > 0
         else len(train_paths)
     )
@@ -1063,7 +1083,8 @@ def main():
         teacher_labels = os.path.splitext(args.distill_from)[0] + "_labels.txt"
         if os.path.isfile(teacher_labels):
             with open(teacher_labels) as f:
-                if [line.strip() for line in f if line.strip()] != list(classes):
+                teacher_classes = [line.strip() for line in f if line.strip()]
+                if teacher_classes != list(classes)[: len(teacher_classes)]:
                     raise SystemExit(f"--distill_from scores other classes than this run ({teacher_labels})")
         print(
             f"Distilling online from {args.distill_from} ({distill_teacher.count_params():,} parameters), "
@@ -1096,6 +1117,7 @@ def main():
                 output_weight=args.distill_weight or 0.0,
                 aux_weight=args.aux_weight if args.aux_table else 0.0,
             )
+            wrapped.opus_clean_last = args.opus_share > 0
             if from_trained:
                 rng = random.Random(args.seed)
                 files = rng.sample(train_paths, min(_PROJECTOR_FIT_FILES, len(train_paths)))

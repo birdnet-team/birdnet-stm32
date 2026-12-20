@@ -87,7 +87,7 @@ Use `pytest.importorskip`:
 tf = pytest.importorskip("tensorflow")
 ```
 
-This skips the test gracefully if TF is not installed rather than failing.
+This skips the test if TensorFlow is not installed.
 
 ## Adding a new test
 

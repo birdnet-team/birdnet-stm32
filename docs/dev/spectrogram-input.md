@@ -1,15 +1,13 @@
 # Spectrogram Input Specification
 
-The `hybrid` and `librosa` (precomputed mel) frontends do not take audio. They
-take a spectrogram computed **outside** the model: by the host during training
-and evaluation, and by the Cortex-M55 in the firmware. Whoever deploys one of
-these models on another device has to compute that spectrogram exactly as it was
-computed in training, or the model runs on an input it has never seen. Nothing
-in the model file, the compiler or `stedgeai validate` catches a mismatch: they
-all start from a spectrogram you already have.
+The `hybrid` and `librosa` (precomputed mel) frontends take a spectrogram
+computed outside the model: by the host during training and evaluation, and by
+the Cortex-M55 in the firmware. A deployment on another device has to compute
+it exactly as in training. The model file, the compiler and `stedgeai validate`
+do not detect a mismatch.
 
-This page specifies that computation completely. It has three sources of truth
-that are tested against each other:
+This page specifies the computation. Three implementations are tested against
+each other:
 
 | Implementation | File | Checked by |
 |---|---|---|
@@ -17,9 +15,8 @@ that are tested against each other:
 | C firmware (Cortex-M55) | `firmware/Src/audio_stft.c` (CMSIS-DSP FFT), `audio_mel.c` | `tests/test_firmware_stft.py` (compiled natively, against the reference) |
 | This page | | the reference implementation below is copied from it |
 
-Deviating from any step below changes the model input. Tolerance for a correct
-re-implementation is **max absolute error below `1e-3`** on the normalized
-output, a quarter of one INT8 input step.
+A correct re-implementation has a maximum absolute error below `1e-3` on the
+normalized output, a quarter of one INT8 input step.
 
 ## Parameters
 
@@ -159,8 +156,7 @@ this input to INT8 internally; pass float32.
 
 ## Reference implementation
 
-This is the complete computation, copy-ready: numpy only, float32 as on the
-device. `birdnet_stm32.audio.stft.spectrogram_input` is the same code, split into
+The complete computation in NumPy, float32 as on the device. `birdnet_stm32.audio.stft.spectrogram_input` is the same code, split into
 one function per step.
 
 ```python
@@ -234,8 +230,8 @@ not been timed on the board.
 
 ## Pitfalls
 
-Each of these produces a plausible-looking spectrogram that the model was not
-trained on.
+Each of these produces a spectrogram that looks plausible and differs from the
+training input.
 
 | Mistake | Effect |
 |---|---|
@@ -251,7 +247,7 @@ trained on.
 | `log10`, dB, or a fixed absolute floor | The floor must be 80 dB below the chunk's own peak |
 | Normalizing per row, per frame, or with a running min/max | Min and max are taken over the whole chunk |
 | Feeding int8 or uint8 | The model takes float32 and quantizes internally |
-| Copying fewer bytes than the input tensor holds | Measured before 1.2.0: the firmware copied 256 of 65,536 values and the model saw garbage |
+| Copying fewer bytes than the input tensor holds | The rest of the input is undefined |
 
 ## Checking a re-implementation
 
@@ -277,10 +273,8 @@ chunk with silence at an edge: the padding and the log floor only show up there.
 
 ## Why the STFT is not inside the model
 
-Tested on stedgeai 10.2 ([INT8 quality](int8-parity-plan.md)): a `.tflite` with the STFT
-in-graph cannot be compiled for the N6. `tf.signal.stft` lowers to `RFFT2D` and
-`COMPLEX_ABS`, which stedgeai does not implement. Written instead as a fixed
-convolution bank (the only FFT-free form), the STFT is exact but needs 67M
-float multiply-adds per chunk, about 1.1 s on the M55 against 42 ms for the
-firmware FFT, and its float tensors exceed the M55's 1 MB RAM pool. The
-spectrogram therefore stays a documented pre-processing step.
+A `.tflite` with the STFT in-graph does not compile for the N6 with stedgeai
+10.2. `tf.signal.stft` lowers to `RFFT2D` and `COMPLEX_ABS`, which stedgeai
+does not implement. Written as a fixed convolution bank, the STFT is exact but
+needs 67M float multiply-adds per chunk, about 1.1 s on the M55, and its float
+tensors exceed the M55's 1 MB RAM pool.

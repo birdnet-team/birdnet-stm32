@@ -1,19 +1,22 @@
 # Reference Implementation
 
 A released bundle is a TFLite model plus the constants needed to feed it. This
-page is the contract: everything between an audio file and a detection, which
-side runs each step, and how to prove a port computes the same thing.
+page specifies every step between an audio file and a detection, and how to
+check a port.
 
-The contract is implemented once, in
+The specification is implemented in
 [`reference/birdnet_tiny_reference.py`](https://github.com/birdnet-team/birdnet-stm32/blob/master/reference/birdnet_tiny_reference.py):
-one file, NumPy + SoundFile + TensorFlow Lite, nothing from this package, so it
-can be read top to bottom and ported. The
+one file that needs NumPy, SoundFile and TensorFlow Lite and nothing from this
+package. The
 [`reference/`](https://github.com/birdnet-team/birdnet-stm32/tree/master/reference)
-directory also holds the same frontend in portable C
-([`reference/c/`](https://github.com/birdnet-team/birdnet-stm32/tree/master/reference/c):
-windows, peak normalization, and the hybrid STFT through CMSIS-DSP, ready to
-drop into a firmware), a synthetic test recording and, for each released
-bundle, the value of every intermediate stage on it.
+directory also holds:
+
+- the same frontend in portable C
+  ([`reference/c/`](https://github.com/birdnet-team/birdnet-stm32/tree/master/reference/c)):
+  windows, peak normalization and the hybrid STFT through CMSIS-DSP,
+- a synthetic test recording,
+- the value of every intermediate stage on that recording, for each released
+  bundle.
 
 ```bash
 # Run a bundle on a recording; --explain prints each stage's shape and range
@@ -51,42 +54,34 @@ A bundle directory is the unpacked release zip; the script reads its
 Every constant comes from the bundle's `*_model_config.json`: `sample_rate`,
 `chunk_duration`, `audio_frontend`, `fft_length`, `spec_width`,
 `input_compression`, and `output_activation`. Class order comes from
-`*_labels.txt`. Never hard-code these; a bundle is free to change them.
+`*_labels.txt`. Read them from the bundle; they can differ between bundles.
 
-The two frontends differ only in step 3. A `raw` model computes its own
-spectrogram inside the network, with a learned filterbank that runs on the NPU,
-so the host only normalizes the waveform. A `hybrid` model needs a magnitude
-STFT computed outside the network.
+The two frontends differ only in step 3. A `raw` model computes its spectrogram
+inside the network, so the caller only normalizes the waveform. A `hybrid`
+model needs a magnitude STFT computed outside the network.
 
 ## Windows
 
 Windows are `chunk_duration` seconds long (2.5 s in every released bundle) and
-step by half that (1.25 s), so each moment of audio is scored twice. The overlap
-matters: a call that straddles a window boundary is cut in half in both windows
-unless they overlap, and the released models are evaluated this way.
+step by half that (1.25 s), so a call on a window boundary is whole in the next
+window.
 
-The **last window is right-aligned** to the end of the recording rather than
-zero-padded, so the final seconds are scored at full weight. A recording shorter
-than one window is zero-padded once, at the end. Six seconds of audio give
-windows starting at 0, 1.25, 2.5 and 3.5 s.
+The last window is right-aligned to the end of the recording, not zero-padded.
+A recording shorter than one window is zero-padded once, at the end. Six
+seconds of audio give windows starting at 0, 1.25, 2.5 and 3.5 s.
 
-## Normalization, and why it differs per frontend
+## Normalization
 
-**`raw` needs it.** Each window is divided by its own largest absolute sample,
-`x / (max|x| + 1e-6)`, so the loudest sample becomes 1.0. Per window, not per
-file: the models are trained that way, and it makes the input independent of
-recording gain.
-
-**`hybrid` does not.** Its spectrogram is min-max normalized to [0, 1] as the
-last step of step 3, and scaling the audio scales every magnitude by the same
-factor, which that normalization divides out. Feeding a peak-normalized window
-to a hybrid bundle gives the same answer; it is simply unnecessary.
+- **`raw`:** divide each window by its own largest absolute sample,
+  `x / (max|x| + 1e-6)`. Normalize per window, not per file.
+- **`hybrid`:** no peak normalization is needed. The spectrogram is min-max
+  normalized to [0, 1] in step 3, which removes the recording gain.
 
 ## The hybrid spectrogram
 
 Specified in detail in [Spectrogram Input](dev/spectrogram-input.md); the
-firmware's `firmware/Src/audio_stft.c` computes it on the Cortex-M55. Six
-details, each of which changes the model's input if it is wrong:
+firmware's `firmware/Src/audio_stft.c` computes it on the Cortex-M55. Each of
+these six details changes the model's input:
 
 1. **The hop follows from the frame count**: `hop = samples // spec_width`. For
    2.5 s at 24 kHz into 384 frames, that is 156 samples.
@@ -100,49 +95,33 @@ details, each of which changes the model's input if it is wrong:
 6. **Min-max normalize** the window's whole spectrogram to [0, 1]:
    `(S − min) / (max − min + 1e-10)`.
 
-The result is `[fft_length // 2, spec_width, 1]` float32, frequency-major —
+The result is `[fft_length // 2, spec_width, 1]` float32, frequency-major:
 `[256, 384, 1]` for the released hybrid bundles.
 
 ## Model output
 
-The INT8 models take and return **float32**; quantization is internal. Output is
-one value per class, in the order of `*_labels.txt`.
+The INT8 models take and return float32; quantization is internal. The output
+is one value per class, in the order of `*_labels.txt`.
 
-Check `output_activation` in the config. **Every model from 1.5 on says
-`logit`**; 1.0 through 1.4 return probabilities.
+Check `output_activation` in the config:
 
-- **`sigmoid`** (or absent): the values are probabilities in [0, 1]. Use them.
-- **`logit`**: the values are logits. Apply `1 / (1 + exp(-x))` for
-  probabilities — 100 values per window, negligible anywhere. Firmware can skip
-  it entirely and compare logits against `log(t / (1 - t))`: thresholding is
-  monotonic, so this is exact and free. A threshold of 0.5 becomes 0.0, and 0.25
-  becomes −1.0986.
+| Value | Output | What to do |
+|---|---|---|
+| `logit` (every model from 1.5 on) | Logits | Apply `1 / (1 + exp(-x))`, or compare logits against `log(t / (1 - t))` |
+| `sigmoid` or absent (1.0 to 1.4) | Probabilities in [0, 1] | Use them as they are |
 
-This project's firmware applies the sigmoid (one `expf` per class, against 33 ms
-of STFT on the hybrid model), so its score threshold and its reported percentages
-are probabilities exactly as in earlier releases. A re-implementation is free to
-choose either.
-
-Why the released models emit logits: an INT8 probability sits on a 1/256 grid,
-which floors every score below about 0.002 and ties the rest, costing 0.021
-catalog cMAP on raw and 0.035 on hybrid. A logit grid is uniform in logits
-instead, so it resolves small scores far better — and mid-range ones slightly
-worse. At an output step of 0.122, one step spans 0.031 in probability at
-p = 0.5 against the old 0.004, so a score near 0.5 is coarser than it used to
-be. That is the trade: ranking quality, which is what detection is, for
-resolution in the middle of a range where nothing is decided.
+Thresholding logits is exact, since the sigmoid is monotonic: a threshold of
+0.5 becomes 0.0, and 0.25 becomes −1.0986. This project's firmware applies the
+sigmoid and reports probabilities.
 
 ## From windows to detections
 
-Pool each class over the windows of a recording with **max**, matching how these
-models are evaluated. Averaging punishes a species that calls once in a long
-recording. Then apply the detection threshold.
+Pool each class over the windows of a recording with max, as in the
+evaluation of these models. Then apply the detection threshold.
 
-A threshold of 0.5 is the reported operating point, but it is a choice, not a
-property of the model. The released models are deliberately conservative on
-quiet field recordings; 0.25 finds considerably more at some cost in precision.
-The model card for each bundle carries the measured detection and false-alarm
-rates at 0.25, 0.5 and 0.75.
+0.5 is the reported operating point. A lower threshold finds more calls at
+lower precision. The model card of each bundle lists the measured detection and
+false-alarm rates at 0.25, 0.5 and 0.75.
 
 ## Checking a re-implementation
 
@@ -159,21 +138,25 @@ released bundle, `reference/vectors/<bundle>.json` records every window's stages
 | `model_output` | the model's raw outputs (logits from 1.5 on) |
 
 Each array is summarized as its shape, sum, minimum, maximum and first eight
-values in row-major order — enough to find the first stage where a port
-diverges, in any language. `pooled` holds the recording's pooled probabilities.
+values in row-major order. `pooled` holds the recording's pooled probabilities.
 A frontend port that prints its stages as JSON lines in this format, as
 `reference/c/frontend_cli` does, is checked with `--check-vectors <vectors>
---stages <file>` — no model or TFLite needed.
+--stages <file>` without a model or TFLite.
 
-A faithful port agrees to about 1e-4 relative on every input stage (float32, a
-different FFT library) and within one or two INT8 output steps on the model
-output; detections at 0.5 match exactly. `--check-vectors` applies exactly these
-tolerances. Typical mistakes, in the order they are usually made: a non-centered
-STFT, a symmetric Hann window, keeping the Nyquist bin, forgetting the min-max
-normalization, and normalizing a whole file instead of each window.
+A correct port agrees to about 1e-4 relative on every input stage and within
+one or two INT8 output steps on the model output; detections at 0.5 match
+exactly. `--check-vectors` applies these tolerances.
 
-On real field audio, measured between the reference script and this package's
-own evaluation path over 60 windows of a 10-minute recording:
+Common mistakes:
+
+- a non-centered STFT,
+- a symmetric Hann window,
+- keeping the Nyquist bin,
+- leaving out the min-max normalization,
+- normalizing a whole file instead of each window.
+
+The reference script and this package's evaluation path agree on field audio.
+Over 60 windows of a 10-minute recording:
 
 | | raw | hybrid |
 |---|---|---|
@@ -182,10 +165,4 @@ own evaluation path over 60 windows of a 10-minute recording:
 | worst single window | 0.051 | 0.035 |
 | same detections at 0.5 | 100% | 99.98% |
 
-That is the tolerance the project accepts between host and board
-(`board-test` flags differences above 0.05). The test suite keeps the pieces in
-step: `tests/test_reference_implementation.py` checks that the reference and the
-training package build identical model inputs, `tests/test_reference_c.py`
-builds the C frontend and checks it against the vectors, and
-`tests/test_firmware_stft.py` compiles the firmware's STFT natively and checks
-it against the host.
+`board-test` flags differences between host and board above 0.05.

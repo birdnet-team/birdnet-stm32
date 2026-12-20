@@ -1,9 +1,5 @@
 # Adding a Model
 
-Step-by-step guide to adding a new model architecture to BirdNET-STM32.
-
-## Overview
-
 A model is a builder function that returns an uncompiled Keras model.
 `birdnet_stm32/models/dscnn.py` is the reference implementation; the training
 CLI calls its builder directly.
@@ -47,11 +43,11 @@ def build_your_model(
 
 ### 2. Wire the builder into an entry point
 
-There is intentionally no model registry: BirdNET-STM32 currently exposes one
-architecture and `birdnet_stm32/cli/train.py` calls `build_dscnn_model()`
-directly. For an experiment, call your builder from a dedicated script. To add
-a supported architecture, introduce an explicit CLI choice and dispatch at the
-call site in `train.py`, then mirror that choice in the saved `ModelConfig`.
+There is no model registry. `birdnet_stm32/cli/train.py` calls
+`build_dscnn_model()`, which dispatches on `--backbone`. For an experiment,
+call your builder from a separate script. To add a supported architecture, add
+a `--backbone` choice, dispatch on it, and store the choice in the saved
+`ModelConfig`.
 
 ```python
 from birdnet_stm32.models.your_model import build_your_model
@@ -104,12 +100,12 @@ Create `tests/test_your_model.py` with:
 ### 7. Update documentation
 
 - Add a section to `docs/dev/model.md`
-- Update `docs/index.md` if the model is a significant addition
+- Update the backbone table in `docs/training.md`
 
 ## Reference: DS-CNN builder
 
-See `birdnet_stm32/models/dscnn.py` for the reference implementation. Key
-patterns to follow:
+See `birdnet_stm32/models/dscnn.py` for the reference implementation. Patterns
+to follow:
 
 - Use `_make_divisible()` for all channel computations
 - Support residual connections when stride=1 and channels match

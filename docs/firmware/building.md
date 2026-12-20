@@ -15,34 +15,27 @@ SWD debug interface and the VCP UART.
 
 ## The Easy Way: `board-test`
 
-The `board-test` CLI command handles everything — model compilation, firmware
-patching, building, flashing, UART capture, and cleanup:
+The `board-test` command compiles the model, patches and builds the firmware,
+flashes the board, captures the UART output and cleans up:
 
 ```bash
 # Make sure config.json points to your ST Edge AI Core and CubeIDE installs
 python -m birdnet_stm32 board-test --config config.json --timeout 300
 ```
 
-This is the recommended workflow. The sections below explain what happens under
-the hood so you can adapt it.
+Use this workflow unless you need to change the build. The sections below
+describe each step.
 
 ## How the Build Works
 
-The firmware does **not** have a standalone build system. It is designed to be
-**overlaid** onto ST's NPU_Validation project, which provides the complete HAL,
-BSP, LL_ATON runtime, linker scripts, startup code, and Makefile.
+The firmware has no build system of its own. It is overlaid onto ST's
+NPU_Validation project, which provides the HAL, BSP, LL_ATON runtime, linker
+scripts, startup code and Makefile. The overlay:
 
-### Why Overlay Instead of Standalone?
-
-The NPU_Validation project contains ~50 source files, pre-built LL_ATON
-libraries, and complex linker scripts specific to the N6's multi-bank SRAM
-layout. Reproducing this as a standalone project would be fragile and hard to
-maintain across ST toolchain versions. The overlay approach:
-
-- Uses ST's tested build infrastructure as-is.
-- Stays compatible across toolchain updates (X-CUBE-AI 10.2, ST Edge AI Core 4.0 and 4.1).
-- Adds only the files we need (6 `.c` + 12 `.h` + FatFs + HAL_SD).
-- Cleans up after itself (backup/restore of every patched file).
+- uses ST's build files unchanged,
+- works with X-CUBE-AI 10.2 and ST Edge AI Core 4.0 and 4.1,
+- adds only the firmware's own sources, FatFs and the HAL SD driver,
+- restores every patched file afterwards.
 
 ### Build Pipeline (Step by Step)
 
@@ -74,7 +67,7 @@ This compiles the TFLite model into:
 
 #### 2. Patch NPU_Validation
 
-The orchestrator copies our firmware sources into the NPU_Validation project
+The orchestrator copies the firmware sources into the NPU_Validation project
 tree:
 
 | Source | Destination in NPU_Validation |
@@ -115,8 +108,7 @@ It also:
 
 !!! warning "Every patched file is backed up"
     Before modifying any NPU_Validation file, the orchestrator creates a `.bak`
-    copy. After the run completes (or fails), all backups are restored. You
-    should never see leftover modifications in the NPU_Validation directory.
+    copy. After the run completes or fails, all backups are restored.
 
 #### 3. Build with ARM GCC
 
@@ -142,9 +134,9 @@ from 4.1 and `scripts/N6_scripts` before) uses GDB to:
    card processing.
 
 !!! danger "Do not remove `aiValidationInit()`"
-    This function exists solely as a GDB breakpoint target. Its body is just
-    `__asm volatile("nop")`. If you rename or remove it, the flash process
-    fails silently and the board hangs.
+    This function is the GDB breakpoint target. Its body is
+    `__asm volatile("nop")`. If it is renamed or removed, flashing fails
+    silently and the board hangs.
 
 #### 5. UART Capture
 
@@ -210,16 +202,15 @@ python "$XCUBEAI/Utilities/scripts/N6_scripts/n6_loader.py" \
   --n6-loader-config config_n6l.json
 ```
 
-This is error-prone — the automated `board-test` command handles dozens of
-edge cases (Makefile patching, HAL config flags, backup/restore). Use it unless
-you have a specific reason not to.
+`board-test` also patches the Makefile, sets the HAL config flags and restores
+the patched files. See `birdnet_stm32/deploy/board_test.py` for the details.
 
 ## Config Files
 
 ### `config.json` (Machine-Local)
 
-Maps tool paths on your machine. **Do not commit this file** — it's in
-`.gitignore`.
+Maps tool paths on your machine. The file is ignored by version control; keep
+it local.
 
 ```json
 {
@@ -243,8 +234,8 @@ template.
 
 ### `setup.sh`
 
-One-liner that creates `.venv`, installs Python deps, auto-detects tool paths,
-and generates both config files:
+Creates `.venv`, installs the Python dependencies, detects the tool paths and
+writes both config files:
 
 ```bash
 bash setup.sh

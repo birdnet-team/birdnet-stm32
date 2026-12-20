@@ -53,6 +53,18 @@ def masked_cosine_distance(projected: tf.Tensor, teacher: tf.Tensor, valid: tf.T
     return loss, cosine
 
 
+_MAX_ABS_SAMPLE = 8.0  # audio is peak-normalized to [-1, 1]; a mix of windows stays far below this
+
+
+def finite_audio(x: tf.Tensor) -> tuple[tf.Tensor, tf.Tensor]:
+    """The batch with non-finite samples set to 0 and the rest clipped to +-8, and whether anything was changed."""
+    finite = tf.math.is_finite(x)
+    bad = tf.logical_not(tf.reduce_all(finite)) | (
+        tf.reduce_max(tf.abs(tf.where(finite, x, tf.zeros_like(x)))) > _MAX_ABS_SAMPLE
+    )
+    return tf.clip_by_value(tf.where(finite, x, tf.zeros_like(x)), -_MAX_ABS_SAMPLE, _MAX_ABS_SAMPLE), bad
+
+
 class EmbeddingDistilledModel(tf.keras.Model):
     """Train a student on its labels plus a cosine loss to the teacher's embedding.
 
@@ -104,6 +116,11 @@ class EmbeddingDistilledModel(tf.keras.Model):
         self.projector.build((None, int(features.shape[-1])))
         self.embedding_weight = float(weight)
         self.cosine_metric = tf.keras.metrics.Mean(name="teacher_cosine")
+        # Steps whose input held non-finite or out-of-range samples (repaired before the forward pass) and steps whose
+        # loss was not finite (their update is dropped). One such batch in training mode leaves NaN in the batch-norm
+        # moving statistics, and every later inference pass returns NaN.
+        self.repaired_inputs = tf.Variable(0, dtype=tf.int64, trainable=False, name="repaired_inputs")
+        self.dropped_updates = tf.Variable(0, dtype=tf.int64, trainable=False, name="dropped_updates")
         if aux_weight < 0:
             raise ValueError(f"aux weight must be >= 0, got {aux_weight}")
         self.aux_weight = float(aux_weight)
@@ -120,6 +137,8 @@ class EmbeddingDistilledModel(tf.keras.Model):
         """The default Keras step, plus the embedding term (and the location/date term)."""
         x, labels = data
         y, teacher, valid = labels[:3]
+        x, bad = finite_audio(x)
+        self.repaired_inputs.assign_add(tf.cast(bad, tf.int64))
         with tf.GradientTape() as tape:
             y_pred, features = self.embedder(x, training=True)
             supervised = self.compute_loss(x=x, y=y, y_pred=y_pred, training=True)
@@ -134,14 +153,22 @@ class EmbeddingDistilledModel(tf.keras.Model):
             if self.output_teacher is not None:
                 from birdnet_stm32.training.distillation import bernoulli_kl
 
-                divergence = bernoulli_kl(tf.stop_gradient(self.output_teacher(x, training=False)), y_pred)
-                self.distill_metric.update_state(divergence)
+                x_teacher = finite_audio(labels[-1])[0] if getattr(self, "opus_clean_last", False) else x
+                divergence = bernoulli_kl(tf.stop_gradient(self.output_teacher(x_teacher, training=False)), y_pred)
                 loss = loss + self.distill_weight * divergence
-            self._loss_tracker.update_state(loss, sample_weight=tf.shape(y)[0])
+            ok = tf.math.is_finite(loss)
+            if self.output_teacher is not None:
+                self.distill_metric.update_state(tf.where(ok, divergence, 0.0), sample_weight=tf.cast(ok, tf.float32))
+            self._loss_tracker.update_state(
+                tf.where(ok, loss, 0.0), sample_weight=tf.shape(y)[0] * tf.cast(ok, tf.int32)
+            )
             scaled = self.optimizer.scale_loss(loss)
         variables = self.trainable_weights
-        self.optimizer.apply_gradients(zip(tape.gradient(scaled, variables), variables, strict=True))
-        self.cosine_metric.update_state(cosine, sample_weight=valid)
+        gradients = [g if g is None else tf.where(ok, g, tf.zeros_like(g)) for g in tape.gradient(scaled, variables)]
+        self.optimizer.apply_gradients(zip(gradients, variables, strict=True))
+        self.dropped_updates.assign_add(tf.cast(tf.logical_not(ok), tf.int64))
+        cosine = tf.where(tf.math.is_finite(cosine), cosine, tf.zeros_like(cosine))
+        self.cosine_metric.update_state(cosine, sample_weight=valid * tf.cast(ok, valid.dtype))
         if self.aux_head is not None:
             self.geo_metric.update_state(geo_cos, sample_weight=aux_v[:, 0])
             self.date_metric.update_state(date_cos, sample_weight=aux_v[:, 1])

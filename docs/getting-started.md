@@ -14,7 +14,7 @@ For STM32 deployment you also need:
 - [STM32CubeProgrammer](https://www.st.com/en/development-tools/stm32cubeprog.html) 2.20+
 - [STM32CubeIDE](https://www.st.com/en/development-tools/stm32cubeide.html) 1.19+
 - ARM GNU toolchain 14.3+
-- Physical STM32N6570-DK board connected via USB
+- An STM32N6570-DK board connected over USB
 
 ## Installation
 
@@ -31,10 +31,8 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-This installs the `birdnet_stm32` package in editable mode with development
-dependencies (pytest, ruff, pre-commit).
-
-Optional extras:
+This installs the `birdnet_stm32` package in editable mode with the development
+dependencies (pytest, ruff, pre-commit). Optional extras:
 
 ```bash
 pip install -e ".[dev,docs]"   # + documentation tools (mkdocs)
@@ -53,8 +51,7 @@ data/
 └── test/<species_name>/*.wav
 ```
 
-See [Dataset Preparation](dataset.md) for details on downloading and structuring
-the iNatSounds subset.
+See [Dataset Preparation](dataset.md).
 
 ### 2. Train
 
@@ -87,13 +84,11 @@ python -m birdnet_stm32 evaluate \
 
 ### 5. Deploy
 
-See the [Deployment](deployment.md) guide for flashing the quantized model to
-the STM32N6570-DK.
+See [Deployment](deployment.md) to flash the quantized model to the
+STM32N6570-DK.
 
 ## Pre-trained model
 
-To skip training, download a released model bundle instead: it contains the
-INT8 TFLite model you flash to the board plus the ordered labels and model
-config that define its input/output contract. See
-[Pre-trained Models](pretrained-models.md) for the full bundle contents and a
-board quickstart.
+To skip training, download a released bundle. It contains the INT8 TFLite
+model, its labels and its model config. See
+[Pre-trained Models](pretrained-models.md).

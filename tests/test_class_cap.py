@@ -104,3 +104,23 @@ def test_noise_folders_ignore_the_field_table():
     table = {f"n{i}": ("s", "r") for i in range(5)}
     passes = ClassCappedPasses(files, cap=2, rng=random.Random(0), field=table)
     assert len(passes) == 5 and len(passes.next_pass()) == 5
+
+
+def test_floor_repeats_small_classes_up_to_the_floor():
+    passes = ClassCappedPasses(paths({"big": 10, "mid": 4, "small": 2}), cap=8, floor=6, rng=random.Random(0))
+    p = passes.next_pass()
+    assert per_class(p) == {"big": 8, "mid": 6, "small": 6}
+    assert len(passes) == 20
+    assert set(f for f in p if "/mid/" in f) == set(paths({"mid": 4}))
+
+
+def test_floor_repeats_a_file_at_most_three_times():
+    passes = ClassCappedPasses(paths({"big": 10, "tiny": 1}), cap=8, floor=6, rng=random.Random(0))
+    p = passes.next_pass()
+    assert per_class(p)["tiny"] == 3
+    assert max(Counter(p).values()) == 3
+
+
+def test_floor_leaves_noise_folders_alone():
+    passes = ClassCappedPasses(paths({"big": 10, "noise": 2}), cap=8, floor=6, rng=random.Random(0))
+    assert per_class(passes.next_pass()) == {"big": 8, "noise": 2}

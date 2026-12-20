@@ -2,8 +2,9 @@
 
 ## Strategy
 
-BirdNET-STM32 uses **post-training quantization (PTQ)** to convert trained
-Keras models to INT8 TFLite for the STM32N6 NPU.
+Trained Keras models are converted to INT8 TFLite for the STM32N6 NPU by
+post-training quantization (PTQ), optionally after quantization-aware
+fine-tuning (QAT).
 
 | Aspect | Choice | Rationale |
 |---|---|---|
@@ -15,8 +16,8 @@ Keras models to INT8 TFLite for the STM32N6 NPU.
 ## QAT (quantization-aware training)
 
 QAT fine-tunes a float checkpoint with simulated INT8 kernels and activation
-boundaries. **The selected model maximizes exact converted INT8 validation
-cMAP.** Teacher losses and PR-AUC are diagnostics, not checkpoint criteria.
+boundaries. The selected epoch is the one with the highest validation cMAP of
+the converted INT8 model. Teacher losses and PR-AUC are diagnostics.
 
 ```bash
 python -m birdnet_stm32 train --qat \
@@ -33,25 +34,23 @@ addition to training.
 
 ### Selection and artifacts
 
-Before training, score the untouched float teacher and the starting converted
-model. After each epoch, synchronize frontend weights, convert with the same
-cached calibration tensors, and measure exact class-macro average precision
-using the same evaluator as the CLI. Keep epoch zero if fine-tuning does not
-improve its INT8 score. A failed conversion or incomplete validation manifest
-fails the run rather than substituting a proxy metric.
+Before training, the run scores the float teacher and the starting converted
+model. After each epoch it synchronizes the frontend weights, converts with the
+same cached calibration tensors and measures class-macro average precision with
+the CLI's evaluator. Epoch zero is kept if fine-tuning does not improve its
+INT8 score. A failed conversion or an incomplete validation manifest fails the
+run.
 
 The run saves a matching pair, `<checkpoint>_qat.keras` and
 `<checkpoint>_qat_INT8.tflite`, with config, labels and a `_qat_selection.json`
 report. The report records the selected epoch, both hashes, original float
 cMAP, post-QAT float cMAP, actual INT8 cMAP, calibration identity and evaluation
-policy. The reported total drop always uses the untouched float reference.
-Use the selected TFLite bytes when comparing runs; reconversion is a new
-artifact that must be evaluated again. Existing QAT outputs are never overwritten
-by another run; use a new experiment directory.
+policy. The reported total drop is measured against the float reference.
+Compare runs on the selected TFLite file; a reconversion is a different file
+and must be evaluated again. A run does not overwrite existing QAT outputs; use
+a new directory.
 
-These artifacts are for development. Publication still requires configured
-parity checks, advertised runtimes, ONNX validation when included, STM32N6
-compilation and board validation. QAT does not itself establish those checks.
+A release still needs the checks in [Release Process](release-process.md).
 
 ### Simulation
 
@@ -62,38 +61,29 @@ boundary and TFLite's fixed 1/256 probability grid.
 
 Every tensor the converter quantizes is a boundary in the simulation,
 including each partial filterbank convolution output inside the raw frontend.
-Activation ranges are absolute min/max, as the converter measures them, and
-are recalibrated on the current weights after every epoch
-(`--qat_range_refresh`, on by default). With both, simulated and converted
-validation cMAP agree to within a few thousandths; both are logged
-(`val_sim_int8_cmap`, `val_int8_cmap`). Percentile-clipped ranges were removed
-in 1.3.0 after p99.9 and p99.99 both scored below the full range.
+Activation ranges use the converter's percentiles and are recalibrated on the
+current weights after every epoch (`--qat_range_refresh`, on by default).
+Simulated and converted validation cMAP agree to within a few thousandths; both
+are logged (`val_sim_int8_cmap`, `val_int8_cmap`). Converter fusion and
+rounding can still differ, so selection uses the converted model.
 
-Converter fusion and rounding can still differ, so real INT8 evaluation remains
-the selection authority.
-
-The PWL frontend is a learned hinge sum, not a guaranteed log approximation.
-Its original positive hinge coefficients initialize increasing slopes; training
-does not constrain it to be monotone or concave. A constrained compressive
-variant was measured and removed (best float, worst INT8).
+The PWL frontend is a learned hinge sum. Training does not constrain it to be
+monotone or concave.
 
 ### Losses
 
-Supervised BCE is combined with Bernoulli KL and optional mean/tail cosine
-losses against the frozen teacher. Existing weights remain explicit controls
-for controlled comparisons. Their numerical values and scalar contribution do
-not establish that they improve per-class ranking. Change one at a time and
-judge the resulting converted INT8 cMAP.
+Supervised BCE is combined with Bernoulli KL and optional mean and tail cosine
+losses against the frozen teacher. Change one weight at a time and judge the
+converted INT8 cMAP.
 
 ## Representative dataset
 
-The calibration dataset is critical for PTQ quality:
+The calibration dataset:
 
 - **Source**: deterministic, class-stratified training files, center-cropped to chunk duration.
-- **Size**: 1024 samples (default). More is not necessarily better.
-- **Diversity**: include quiet, nuisance, and positive examples. Energy
-  filtering silently changes the requested sample count and biases deployment
-  calibration, so it is disabled by default.
+- **Size**: 1024 samples (default).
+- **Diversity**: quiet, nuisance and positive examples. There is no energy
+  filtering by default.
 - **Holdout**: validation paths are stratified and disjoint from calibration.
 - **Provenance**: conversion reports include manifest counts, class coverage,
   and SHA-256 identities.
@@ -103,7 +93,6 @@ The calibration dataset is critical for PTQ quality:
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| Cosine sim < 0.90 | `db` magnitude scaling | Switch to `pwl` |
 | Cosine sim 0.90–0.95 | Activation outliers or weak QAT coverage | Compare deterministic sample-count sweeps and inspect task-level deltas |
 | Cosine sim varies across runs | Input manifest or preprocessing changed | Compare the recorded calibration and validation manifests |
 | stedgeai analyze fails | Unsupported op in model | Check operator, simplify model |
@@ -121,7 +110,7 @@ adding new layers or architectures, always maintain this constraint.
 
 ## Validation workflow
 
-After conversion, always follow this sequence:
+After conversion:
 
 ```mermaid
 flowchart LR
@@ -136,6 +125,6 @@ flowchart LR
     H --> B
 ```
 
-A conversion is staged to a temporary file and promoted atomically only after
-the parity gates pass. A failed command produces a diagnostic report, not a
-deployable `.tflite`.
+A conversion is written to a temporary file and moved into place only after
+the parity gates pass. A failed command leaves a diagnostic report and no
+`.tflite`.

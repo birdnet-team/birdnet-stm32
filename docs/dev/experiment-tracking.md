@@ -1,7 +1,6 @@
 # Experiment Tracking
 
-Conventions for tracking training runs, evaluation results, and model
-comparisons in BirdNET-STM32.
+Conventions for naming training runs and comparing evaluation results.
 
 ## Checkpoint naming
 
@@ -22,14 +21,8 @@ checkpoints/
 The default name is `best_model`. Use `--checkpoint_path` to give each
 experiment a descriptive internal name.
 
-Public release names are separate from experiment names. Use
-`BirdNET_Tiny_N6_<REGION>_<SPECIES_COUNT>_V<MAJOR.MINOR>` for release assets:
-a version 1.2 model for the northeastern United States covering 60 bird species
-would be `BirdNET_Tiny_N6_USNE_60_V1.2`. The species count covers bird species
-only and excludes nuisance/background outputs, so a model with that name may
-well have more than 60 outputs. A release shipping several frontends suffixes
-each family basename with the frontend (`_Raw`, `_Hybrid`). Precision-bearing
-release files append `_FP32`, `_FP16`, or `_INT8` to that family basename.
+Release assets use different names; see
+[Release Process](release-process.md#model-naming).
 
 ## Evaluation run naming
 
@@ -41,8 +34,7 @@ Evaluation results are stored in `report/eval_runs/` with the naming convention:
 
 For example: `001_hybrid_pwl_1.0_1_256_32_500.csv`
 
-This encodes the key hyperparameters in the filename for easy comparison without
-opening each file.
+The filename carries the main hyperparameters.
 
 ## Benchmark JSON
 
@@ -85,7 +77,6 @@ done | sort -t= -k2 -rn
 - **Keep training data fixed**: changing the dataset between experiments
   invalidates comparisons. Use `--max_samples` to cap training data size
   for controlled experiments.
-- **Use `--benchmark`**: structured JSON is easier to parse programmatically
-  than CSV files.
+- **Use `--benchmark`**: JSON is easier to parse than CSV.
 - **Record the git commit**: note which commit each experiment was run on to
   enable reproduction.

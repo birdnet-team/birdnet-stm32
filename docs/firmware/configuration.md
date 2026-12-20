@@ -7,8 +7,7 @@ or `make configure`.
 
 ## Generating Headers
 
-The recommended way to produce `app_config.h` and `app_labels.h` is through
-the shared generator script:
+Generate `app_config.h` and `app_labels.h` with the generator script:
 
 ```bash
 # From the firmware/ directory:
@@ -74,15 +73,12 @@ out of specification: the NPU then still completes every inference with
 plausible timings and returns wrong scores. Every published timing is measured
 in the default 400 MHz profile.
 
-Overdrive provides maximum throughput but draws more power and requires VDD
-core upscaling. The default 400 MHz profile is already comfortably real-time:
-15 ms per 2.5 s chunk for a raw model, 52 ms for a hybrid one.
+Overdrive is faster but draws more power and needs a higher core voltage.
 
-!!! tip "Consistency is critical"
-    If `app_config.h` values don't match the TFLite model's expectations, the
-    spectrogram dimensions will be wrong and NPU inference will produce garbage
-    or crash. Always use `gen_app_config.py` or `board-test` to ensure
-    consistency.
+!!! tip "Generate, do not edit"
+    If `app_config.h` does not match the TFLite model, the input dimensions are
+    wrong and inference returns wrong scores or crashes. Generate the header
+    with `gen_app_config.py` or `board-test`.
 
 ### How Values Are Derived
 
@@ -192,5 +188,5 @@ Things you **might** need to change:
 
 - `SD_MAX_FILES` in `sd_handler.h` if you have more than 512 test files.
 - `APP_TOP_K` or `APP_SCORE_THRESHOLD` if you want different output verbosity.
-- Buffer alignment or placement if your model requires significantly more
-  memory (unlikely for DS-CNN variants).
+- Buffer placement if your model needs more memory (see
+  [Hardware](hardware.md#application-buffers)).

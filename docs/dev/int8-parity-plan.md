@@ -1,31 +1,22 @@
 # INT8 quality on device
 
-Where INT8 quality stands after the work that followed the 1.2.0 release
-(September 2026, shipped in 1.3.0), what moved it, and what is settled. Read
-this before starting new quantization work: it records the measurements,
-including the negative ones, so they are not repeated.
+Measurements of the float-to-INT8 loss per frontend on the 1.2 to 1.7 models,
+the changes that reduced it, and the ideas that did not help. Read it before
+starting quantization work.
 
 ## Summary
 
-- **The device reproduces the host.** Since 1.2.0 the on-target check and the
-  board parity test pass for every model below, so every loss on this page is
-  host-side quantization.
+- **The device reproduces the host.** The on-target check and the board parity
+  test pass for every model below, so every loss on this page is host-side
+  quantization.
 - **Compress the spectrogram before the first INT8 tensor.** Taking the square
-  root of the STFT magnitude on the host / Cortex-M55, before the model
-  quantizes its input, cut the float-to-INT8 loss of the `hybrid` frontend from
-  −0.042 to −0.013 cMAP. It is the best INT8 model measured, on every metric.
+  root of the STFT magnitude before the model quantizes its input cut the
+  float-to-INT8 loss of the `hybrid` frontend from −0.042 to −0.013 cMAP.
 - **The `raw` frontend loses its precision in the filterbank.** Per-band gain
-  equalization (`equalize`) and a faithful QAT simulation recover about 40% of
-  the loss: catalog INT8 0.5895 → 0.6173 (1.3 release).
-- **`raw` stays the release frontend** (the whole pipeline is one NPU model,
-  71 ms per file). `hybrid` + `--input_compression sqrt`, quantized
-  post-training, is the best INT8 model measured and a verified alternative at
-  117 ms per file. 1.3.0 ships both (`_Raw`, `_Hybrid`).
-- **The 1.3 raw model is the equalized QAT checkpoint without the later
-  simulation fixes**, converted with the 1.3 graph (magnitude without
-  MIN/MAX). That conversion alone lifted it from 0.6069 to 0.6173, level with
-  the arm that had every fix, and it beats v1.2 at every threshold with fewer
-  false alarms, where that arm raised more.
+  equalization (`equalize`) and a QAT simulation that matches the converter
+  recover about 40% of the loss: catalog INT8 0.5895 → 0.6173.
+- **A second filterbank exposure** with a knee compressor inside the NPU cut
+  the raw model's INT8 loss on field audio by more than half.
 
 ## Results
 
@@ -87,8 +78,7 @@ first. The firmware applies the same compression (`spec_compress`, selected by
   (−0.008), but its float model is 0.048 weaker than `hybrid` + `sqrt`. It
   seems that 256 linear bins with a learned mel mixer beat 64 fixed mel bands.
   QAT did not help here either. It compiles for the N6 (only the input quantize
-  and output dequantize run in software). It was not taken to the board because
-  it cannot beat `hybrid` + `sqrt`.
+  and output dequantize run in software). It was not tested on the board.
 
 In training, chunks are still ranked by activity on the **uncompressed**
 spectrogram, so compression changes only what the model sees, not which chunks
@@ -122,10 +112,10 @@ changes addressed it:
    0.021 above the converted model, which is the same score as keeping the
    filterbank in float. QAT never quantized the partial filterbank convolution
    outputs, which are separate INT8 tensors in the converted graph. The frontend
-   now marks each one as a quantization boundary; this is training-only and the
+   marks each one as a quantization boundary; this is training-only and the
    deployment graph is unchanged. The simulation also ignored TFLite's range
    ties: INT8 `MINIMUM` forces its inputs onto its output's scale, which
-   saturated `|re|` and `|im|` at 4.31 against a real 7.08. The magnitude is now
+   saturated `|re|` and `|im|` at 4.31 against a real 7.08. The magnitude is
    `b + 0.4a + 0.6 relu(a − b)`, the same function as
    `max(a, b) + 0.4 min(a, b)` but without tying ops. With both fixes and
    `--qat_range_refresh` (ranges recalibrated on the current weights after every
@@ -135,9 +125,9 @@ changes addressed it:
 All three are in the package: `python -m birdnet_stm32 equalize`, and the
 simulation fixes plus `--qat_range_refresh` (on by default) in every QAT run.
 
-### Raw: a second exposure, and compression inside the NPU (1.7)
+### Raw: a second exposure, and compression inside the NPU
 
-By 1.6 the raw model lost its INT8 accuracy mostly on field audio, and most on
+The 1.6 raw model lost its INT8 accuracy mostly on field audio, and most on
 the densest and the sparsest windows, while hybrid lost almost nothing. The
 cause is level starvation: every frontend tensor carries linear amplitude on
 one per-tensor INT8 scale, so a quiet band sits in the bottom few levels of
@@ -158,14 +148,14 @@ normalization brings every channel to a similar spread, and from there on both
 copies of a quiet band share the low copy's resolution. What works is mixing
 them per band before the band stage, `low + a · high` with a learned `a`: a knee
 compressor at 1/16 of each band's range, so every grid after the mix carries a
-compressed envelope. That is hybrid's recipe — compress before the grids — as
-far forward as the NPU allows. With it, QAT stops mattering much (its own
-checkpoint selection picks epoch 0–2), as it never did for hybrid.
+compressed envelope: compression before the grids, as in hybrid, as far
+forward as the NPU allows. With it, QAT matters little (its checkpoint
+selection picks epoch 0–2).
 
 Order matters. Trained from scratch with the compressor, a model loses about
 0.016 float window AUPRC on field audio; a model trained on the linear
 envelope and then switched (`add-exposure`, then a 20-epoch fine-tune) keeps
-its float accuracy and gains the INT8 robustness. On the 1.6 raw model:
+its float accuracy and loses less in INT8. On the 1.6 raw model:
 
 | INT8 | WABAD event recall @0.5 | Window AUPRC (pooled) | Catalog cMAP |
 |---|---:|---:|---:|
@@ -183,7 +173,7 @@ clipping ruins dense ones, and a deployment runs one pass); a knee at 1/64
 (more compression, more float lost); a 10-epoch fine-tune at a quarter of the
 learning rate (below the 20-epoch recipe in the field).
 
-## Settled: do not retry
+## Measured and not adopted
 
 | idea | result |
 |---|---|
@@ -198,41 +188,10 @@ learning rate (below the 20-epoch recipe in the field).
 
 ## Reproducing the models
 
-Everything below uses tracked code and the CLI defaults, which are this recipe
-(24 kHz, 2.5 s chunks, `alpha` 1.0, 512-d embedding, 50 epochs at 5e-4; QAT 8
-epochs at 2e-5 with range refresh). Paths in angle brackets are yours.
-
-**Raw (release frontend):** train, equalize, QAT, convert.
-
-```bash
-python -m birdnet_stm32 train --data_path_train <train> --data_path_val <validation> \
-  --classes_file <labels.txt> --upsample_ratio 0.5 --validation_subset 2513 \
-  --checkpoint_path <run>/model.keras
-python -m birdnet_stm32 equalize --checkpoint_path <run>/model.keras \
-  --data_path_train <train> --output_path <run>/model_eq.keras
-python -m birdnet_stm32 train --qat --data_path_train <train> --data_path_val <validation> \
-  --classes_file <labels.txt> --validation_subset 2513 --checkpoint_path <run>/model_eq.keras
-python -m birdnet_stm32 convert --checkpoint_path <run>/model_eq_qat.keras \
-  --model_config <run>/model_eq_model_config.json --data_path_train <train>
-```
-
-**Hybrid + `sqrt` (best INT8):** train with the spectrogram input compressed,
-then convert directly; QAT only makes it worse.
-
-```bash
-python -m birdnet_stm32 train --data_path_train <train> --data_path_val <validation> \
-  --classes_file <labels.txt> --upsample_ratio 0.5 --validation_subset 2513 \
-  --audio_frontend hybrid --input_compression sqrt --checkpoint_path <run>/model.keras
-python -m birdnet_stm32 convert --checkpoint_path <run>/model.keras --data_path_train <train>
-```
-
-The spectrogram input is defined by `birdnet_stm32.audio.stft` and specified in
-[Spectrogram Input](spectrogram-input.md). The firmware computes the same thing,
-and native tests (`tests/test_reference_stft.py`, `tests/test_firmware_stft.py`)
-keep librosa, the reference and the C code within `1e-3` of each other.
-`input_compression` is stored in the model config, so evaluation, conversion
-calibration, `board-test` and the generated firmware config
-(`gen_app_config.py`) all pick it up without further flags.
+The commands for the current recipe are in
+[Training](../training.md#release-pipeline). `input_compression` is stored in
+the model config, so evaluation, conversion calibration, `board-test` and the
+generated firmware config pick it up without further flags.
 
 A model counts as validated only after the device checks in
 [Release Process](release-process.md) pass.

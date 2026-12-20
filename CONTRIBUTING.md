@@ -1,7 +1,6 @@
 # Contributing to BirdNET-STM32
 
-Thank you for your interest in contributing! This document explains how to get
-started and what we expect from contributions.
+How to set up a development environment and what a contribution needs.
 
 ## Getting Started
 
@@ -37,15 +36,36 @@ English**.
 ### Documentation
 
 - Add docstrings to all public functions and classes.
-- Update relevant docs under `docs/` when behavior changes.
-- Keep the README concise; detailed content goes in MkDocs pages.
+- Update the pages under `docs/` when behavior changes. Every `train` option
+  needs a row in the argument table of `docs/training.md`
+  (`tests/test_cli_defaults.py` checks it).
+- Preview the docs with `pip install -e ".[docs]"` and `mkdocs serve`
+  (`http://127.0.0.1:8000`).
+
+The README and the pages outside `docs/dev/` are for users who run or train a
+model:
+
+- Say what a thing does and how to use it, in short sentences and short
+  paragraphs. Plain technical English, American spelling.
+- Put numbers in tables. Published metrics have three decimals. The text
+  around a table is one or two sentences.
+- Keep the model tables to what a user compares. The README lists the current
+  models; `docs/pretrained-models.md` has the one table with all models.
+- State a limitation once, in one sentence, where the user needs it.
+- The history of a release, the reasons for a design and experiment results
+  belong in `CHANGELOG.md`; link to it. Do not describe what changed between
+  versions anywhere else.
+- Say each thing once and link to it from other pages.
+- Developer material goes into `docs/dev/`, this file or `AGENTS.md`: release
+  procedure, naming rules, gates, internal conventions.
+- No host names, local paths or names of internal datasets, runs and tools.
 
 ### Testing
 
 - Add tests for new functionality in `tests/`.
 - Run the test suite: `pytest`
-- Aim for unit tests on all public APIs and integration tests for
-  end-to-end workflows (train, convert, evaluate).
+- Write unit tests for public APIs and integration tests for end-to-end
+  workflows (train, convert, evaluate).
 
 ### Commits
 
@@ -58,15 +78,14 @@ English**.
 
 ### Pull Requests
 
-1. Ensure all tests pass and linting is clean.
+1. Run the tests and the linter; both must pass.
 2. Write a clear PR description explaining *what* and *why*.
 3. Reference any related issues (e.g., `Closes #42`).
 4. Keep PRs focused; split large changes into smaller PRs.
 
 ### AI-Assisted Contributions
 
-AI-assisted contributions (Copilot, ChatGPT, etc.) are welcome, but follow these
-rules:
+AI-assisted contributions are welcome under these rules:
 
 - **Keep PRs small and focused.** Each PR should address one specific task.
   Do not submit large AI-generated dumps spanning many unrelated changes.
