@@ -79,7 +79,7 @@ way; the model is trained on exactly this.
 1. **Hop from the frame count:** `hop = samples // spec_width`, 156 for
    60,000 samples into 384 frames.
 2. **Centered frames:** zero-pad the window by `fft_length / 2` on both sides;
-   frame *i* is padded samples `[i·hop, i·hop + fft_length)`, centred on
+   frame *i* is padded samples `[i·hop, i·hop + fft_length)`, centered on
    original sample *i·hop*.
 3. **Periodic Hann:** `0.5 − 0.5·cos(2πn / N)` for `n = 0 … N−1` (divide by
    `N`, not `N − 1`).

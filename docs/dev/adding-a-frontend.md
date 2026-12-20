@@ -1,12 +1,8 @@
 # Adding a Frontend
 
-Step-by-step guide to adding a new audio frontend mode to BirdNET-STM32.
-
-## Overview
-
 Audio frontends are defined in `birdnet_stm32/models/frontend.py`. Each
 frontend transforms a specific input representation (waveform, STFT, mel
-spectrogram, etc.) into a fixed-size tensor for the DS-CNN backbone.
+spectrogram, etc.) into a fixed-size tensor for the backbone.
 
 ## Steps
 
@@ -28,7 +24,7 @@ elif self.mode == "your_frontend":
 ```
 
 Keep the implementation as a sequence of standard Keras layers (Conv2D,
-DepthwiseConv2D, BatchNormalization, ReLU6, etc.) to ensure NPU compatibility.
+DepthwiseConv2D, BatchNormalization, ReLU6, etc.) so it runs on the NPU.
 
 ### 3. Define the input shape
 
@@ -72,5 +68,5 @@ Create `tests/test_frontend_your_frontend.py` with:
 ### 8. Update documentation
 
 - Add a section to `docs/dev/audio-frontends.md`
-- Update the frontend count in `docs/index.md`
+- Update the frontend list in `docs/index.md` and `docs/training.md`
 - Update the mermaid diagram in `docs/dev/architecture.md`

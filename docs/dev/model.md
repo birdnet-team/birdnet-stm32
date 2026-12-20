@@ -1,10 +1,20 @@
 # Model
 
+`--backbone` selects one of three backbones, all built in
+`birdnet_stm32/models/dscnn.py`:
+
+| Backbone | Description |
+|---|---|
+| `efficientnet_b0_n6` (default) | N6-B0: EfficientNet-B0 with ReLU6, no squeeze-and-excite and a bounded residual stream (ReLU6 after each projection and residual add) |
+| `efficientnet_b0_n6w` | N6-B0 with expansion 4 in stages 2–4 and the residual stream doubled in stages 4–6 |
+| `dscnn` | Depthwise-separable CNN with four stages, described below |
+
+Sizes and on-board times are in [Training](../training.md#model-architecture).
+
 ## DS-CNN architecture
 
-The backbone is a depthwise-separable convolutional neural network (DS-CNN)
-with 4 stages, inspired by MobileNetV1. All variants are built by the single
-`build_dscnn_model()` function in `birdnet_stm32/models/dscnn.py`.
+The DS-CNN is a depthwise-separable convolutional network with 4 stages, in the
+style of MobileNetV1, built by `build_dscnn_model()`.
 
 ### Block structure
 
@@ -23,23 +33,8 @@ flowchart TD
     ADD --> Y["Output"]
 ```
 
-When `stride=1` and input/output channels match, a **residual skip connection**
+When `stride=1` and input and output channels match, a residual skip connection
 is added.
-
-#### Removed: inverted residual and squeeze-and-excite blocks
-
-Earlier versions could build a MobileNetV2-style backbone with inverted
-residual blocks and squeeze-and-excite attention. Both were removed because
-that backbone could not reach the INT8 parity gates: per-channel PTQ landed far
-below the 0.95 minimum, and quantization-aware training did not recover the
-lower tail. The dominant residual errors sit at the signed linear projection and
-the `Add` boundaries inside an inverted-residual block, where the requantization
-step has to reconcile two differently scaled tensors.
-
-Plain depthwise separable blocks have no such boundary and quantize cleanly, so
-they are the only path the builder offers. Removing the options also removed a
-trap: they were enabled by default, which made the quantization-hostile
-architecture the one you got unless you opted out.
 
 ### Stage configuration
 
@@ -103,11 +98,7 @@ Use `birdnet_stm32/models/profiler.py` to analyze a model before deployment:
 
 ## N6 NPU constraints
 
-!!! danger "N6 compatibility is the absolute priority"
-    Every model architecture change must be validated against the STM32N6 NPU
-    operator set. Always run `stedgeai analyze` before committing model changes.
-
-Key constraints:
+Run `stedgeai analyze` on every architecture change. The constraints:
 
 - **Channel alignment**: all channel counts must be multiples of 8 for NPU
   vectorization.
@@ -116,7 +107,5 @@ Key constraints:
   Verify exotic ops with `stedgeai analyze`.
 - **Activation memory**: intermediate activations must fit in NPU SRAM. Large
   spatial dimensions or channel counts may exceed limits.
-- **QAT is safe**: the activation-aware QAT graph (`--qat`) checkpoints a
-  synchronized clean deployment model and uses final conversion's exact
-  calibration manifest, so the resulting `.keras` file has no FakeQuant ops
-  and remains compatible with standard PTQ conversion.
+- **QAT checkpoints are plain models**: a `--qat` run saves a `.keras` file
+  without FakeQuant ops, which converts like any other checkpoint.

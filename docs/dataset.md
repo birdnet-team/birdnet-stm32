@@ -19,62 +19,41 @@ data/
     └── ...
 ```
 
-Each subfolder name becomes a class label. All audio files must be `.wav` format.
+Each subfolder name becomes a class label. All audio files must be `.wav` files.
 
-## Special class names
+## Noise folders
 
-Folders named `noise`, `silence`, `background`, or `other` are treated as
-**negative classes** — they receive all-zero label vectors during training. Use
-these to improve robustness against non-bird audio.
+Folders named `noise`, `silence`, `background` or `other` are loaded as
+examples with all-zero labels. They teach the model to reject non-target
+sounds. They are not model outputs.
 
-## Downloading iNatSounds
+## Example data: iNatSounds
 
-We use a subset of the [iNatSounds 2024](https://github.com/visipedia/inat_sounds/tree/main/2024)
-dataset. After downloading, sort files into species folders based on the train
-and test annotation CSVs.
+[iNatSounds 2024](https://github.com/visipedia/inat_sounds/tree/main/2024) is
+a public dataset that fits this layout. After downloading, sort the files into
+species folders using its train and test annotation CSVs. To train a small
+model, pick a subset of species, for example those of one region.
 
-Since the model is small, you typically train on a subset of species. Species
-lists for various regions are available in `dev/`:
+## What training does with the data
 
-| File | Region |
-|---|---|
-| `species_list_eu.txt` | Central Europe |
-| `species_list_CA.txt` | California |
-| `species_list_USE.txt` | Eastern US |
-| `species_list_USW.txt` | Western US |
-| `species_list_brazil.txt` | Brazil |
-| `species_list_sea.txt` | Southeast Asia |
-| `species_list_australia.txt` | Australia |
-| `species_list_africa.txt` | Sub-Saharan Africa |
-| `species_list_combined.txt` | Combined subset |
+1. Finds all `.wav` files under `data/train/<class>/`.
+2. Caps the files per class if `--max_samples` is set.
+3. Balances each epoch: at most `--class_cap_per_epoch` (default 3,000) files
+   per class, a different subset each epoch. With `--class_floor_per_epoch`, a
+   class below the floor repeats its files, newly cropped, up to the floor and
+   at most 3 times its own count.
+4. Loads up to `--max_duration` (default 60 seconds) of each file and cuts
+   chunks of `--chunk_duration` (default 2.5 seconds).
+5. Computes the model input for the selected `--audio_frontend`.
+6. Splits randomly into train and validation (`--val_split`, default 0.2), or
+   loads a fixed validation root with `--data_path_val`. Use a fixed root when
+   recordings of one source, recordist, site or session must stay together.
 
-## Data pipeline details
-
-During training, the data pipeline:
-
-1. **Discovers** all `.wav` files under `data/train/<class>/`.
-2. **Caps** files per class if `--max_samples` is set.
-3. **Balances each epoch**: at most `--class_cap_per_epoch` (default 3,000)
-   files per class, a different subset each epoch, so larger classes rotate
-   through all their files without repeating minority files. With
-   `--class_floor_per_epoch` a class below the floor repeats its files, newly
-   cropped, up to the floor and at most 3 times its own count.
-4. **Chunks** each file into fixed-length segments (`--chunk_duration`,
-   default 2.5 seconds) up to `--max_duration` (default 60 seconds).
-5. **Computes spectrograms** according to the selected `--audio_frontend`.
-6. **Splits** randomly into train/validation (`--val_split`, default 0.2), or
-   loads a fixed validation root with `--data_path_val`. Prefer the fixed root
-   when recordings must remain grouped by source, recordist, site, or session.
-
-Use `--classes_file` to preserve an explicit model-output order across training
-runs. Noise-like folders remain all-zero examples and are not listed as output
-classes.
+`--classes_file` fixes the order of the model outputs across training runs.
 
 ## Tips
 
-- Aim for at least 50–100 files per species for reasonable training.
-- Longer files contribute more chunks — balance file counts, not total
-  duration.
-- Add noise/background folders to make the model more robust in the field.
-- The `--max_samples` flag is useful for quick experiments with balanced
-  class counts.
+- Aim for at least 50–100 files per species.
+- Balance file counts, not total duration: longer files contribute more chunks.
+- Add noise folders with the background sounds of your deployment.
+- `--max_samples` gives balanced class counts for quick experiments.

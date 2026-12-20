@@ -1,11 +1,8 @@
 # Troubleshooting
 
-Common pitfalls, debugging hints, and known issues when working with the
-STM32N6570-DK firmware.
+Common problems with the STM32N6570-DK firmware and how to debug them.
 
 ## Cache Coherency
-
-**The #1 source of subtle bugs on the STM32N6.**
 
 The CPU DCache and the NPU see different views of SRAM. When you write data
 from the CPU that the NPU needs to read (or vice versa), you must explicitly
@@ -145,14 +142,10 @@ The firmware **rejects** WAV files whose sample rate doesn't match
 [SKIP] Sample rate 22050 != 24000
 ```
 
-This is intentional. Resampling on the Cortex-M55 is possible but adds code
-complexity and processing time. The correct solution is to ensure test audio
-matches the model's training sample rate.
+The firmware does not resample. Use test audio at the model's sample rate.
 
 !!! tip
-    The `board-test` Python command resamples files automatically when
-    preparing the SD card. If you prepare the card manually, use a tool like
-    `sox` or `ffmpeg`:
+    Resample with `sox` or `ffmpeg` before copying files to the card:
     ```bash
     sox input.wav -r 24000 output.wav
     ffmpeg -i input.wav -ar 24000 output.wav
@@ -168,7 +161,7 @@ sample. Raw models bypass the FFT.
 ## `assert_failed()` and `Error_Handler()`
 
 The HAL calls `assert_failed()` when an `assert_param()` check fails, and
-`Error_Handler()` for general errors. Both are infinite loops in our firmware.
+`Error_Handler()` for general errors. Both are infinite loops in this firmware.
 
 **Debugging approach:**
 
@@ -178,8 +171,8 @@ The HAL calls `assert_failed()` when an `assert_param()` check fails, and
 4. Inspect the call stack and the `file` / `line` parameters in
    `assert_failed()`.
 
-If you don't have a debugger, the symptoms are that UART output stops abruptly
-(no `=== DONE ===` marker, the board appears to hang).
+Without a debugger, the symptom is that UART output stops before the
+`=== DONE ===` marker.
 
 ## Common Error Messages
 

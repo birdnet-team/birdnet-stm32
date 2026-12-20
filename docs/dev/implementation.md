@@ -1,40 +1,29 @@
 # Implementation Notes
 
-Design rationale for key architectural decisions in BirdNET-STM32.
+## Backbones
 
-## Why DS-CNN?
+The default backbone is N6-B0, an EfficientNet-B0 adapted for INT8 on the N6:
+ReLU6 instead of SiLU, no squeeze-and-excite, and a bounded residual stream.
+See [Model](model.md).
 
-Depthwise-separable convolutions (DS-CNN) are the backbone because:
+The DS-CNN backbone uses depthwise-separable convolutions:
 
-- **Parameter efficiency**: a depthwise-separable block uses ~8-9× fewer
-  parameters than a standard convolution with the same receptive field.
-- **NPU compatibility**: the STM32N6 NPU natively supports `DepthwiseConv2D`
-  and `Conv2D` (pointwise). No custom ops needed.
-- **Proven track record**: MobileNetV1/V2-style architectures are the de facto
-  standard for on-device audio classification (Google's keyword spotting, ARM
-  ML Zoo, etc.).
+- A depthwise-separable block uses about 8-9× fewer parameters than a standard
+  convolution with the same receptive field.
+- The STM32N6 NPU supports `DepthwiseConv2D` and pointwise `Conv2D` natively.
+- Four stages with stride-2 downsampling give a 16× spatial reduction.
 
-The 4-stage design with stride-2 downsampling gives a 16× spatial reduction,
-which is sufficient for mel spectrograms of typical size (64×256).
-
-Plain DS blocks are the only option the builder offers. Inverted-residual and
-squeeze-and-excite variants were available once and were removed: their extra
-requantization boundaries put INT8 parity out of reach of the release gates.
-See [Removed: inverted residual and squeeze-and-excite blocks](model.md#removed-inverted-residual-and-squeeze-and-excite-blocks).
-
-## Why PWL magnitude scaling?
+## PWL magnitude scaling
 
 | Scaling | Quantization behavior | N6 compatibility | Notes |
 |---|---|---|---|
-| **PWL** (piecewise-linear) | Excellent — depthwise conv + ReLU only | Full | Default |
-| **none** | Exact — pass-through | Full | Ablation baseline |
+| **PWL** (piecewise-linear) | Depthwise conv + ReLU only | Full | Default |
+| **none** | Pass-through | Full | Baseline for comparisons |
 
 PWL uses only operations that quantize cleanly to INT8, and its learned
-breakpoints adapt to the dataset's dynamic range during training. PCEN and dB
-were removed in 1.2.0: dB's log op creates exactly the wide dynamic range INT8
-cannot hold, and PCEN was never used by a release.
+breakpoints adapt to the dataset's dynamic range during training.
 
-## Why float32 I/O?
+## Float32 I/O
 
 Audio spectrograms are continuous-valued signals with meaningful precision at
 small magnitudes. Quantizing model inputs to INT8 would:
@@ -47,9 +36,8 @@ small magnitudes. Quantizing model inputs to INT8 would:
    float STFT output to INT8 before feeding the NPU, adding complexity
    and latency.
 
-The pipeline enforces **float32 inputs and outputs** with **INT8 internal
-weights and activations**. This is the standard approach for audio/speech
-models on edge devices.
+The pipeline uses float32 inputs and outputs with INT8 internal weights and
+activations.
 
 ## N6 NPU operator coverage
 
@@ -78,8 +66,7 @@ compatible ops (as of X-CUBE-AI 10.2):
 - `LayerNormalization` — use `BatchNormalization`
 - `GRU` / `LSTM` — no recurrent op support
 - `ResizeBilinear` / `ResizeNearestNeighbor` — no upsampling
-- `Exp`, `Log`, `Pow` — no transcendental math (this is why `db` scaling is
-  problematic)
+- `Exp`, `Log`, `Pow` — no transcendental math
 
 ## Channel alignment
 
@@ -98,7 +85,7 @@ of 8) or fail compilation entirely.
 The QAT implementation uses a native Keras 3 training graph rather than
 TensorFlow Model Optimization Toolkit (tfmot), because:
 
-1. **tfmot is incompatible with Keras 3** (as of 2026).
+1. **tfmot is incompatible with Keras 3**.
 2. **tfmot injects FakeQuant ops** that may not be supported by the N6 NPU.
 3. **The deployment graph stays clean**: the QAT graph applies differentiable
    per-channel kernel and per-tensor activation INT8 grids. Standard backbone

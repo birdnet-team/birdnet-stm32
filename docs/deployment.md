@@ -1,20 +1,22 @@
 # Deployment
 
-Deploy a quantized TFLite model to the STM32N6570-DK development board using
-ST Edge AI Core (`stedgeai`), ST's compiler for the Neural-ART NPU.
+This page covers the toolchain setup, the `deploy` command, on-device
+validation and the board test. To run a downloaded model, set up the toolchain
+(steps 1 to 3 and the configuration files in step 5), then go to
+[Board test](#board-test).
 
 ## Prerequisites
 
 | Tool | Version | Download |
 |---|---|---|
-| ST Edge AI Core | 4.1.0 (4.0.1 and X-CUBE-AI 10.2 still work) | [ST website](https://www.st.com/en/development-tools/stedgeai-core.html) |
+| ST Edge AI Core | 4.1.0 (4.0.1 and X-CUBE-AI 10.2 also work) | [ST website](https://www.st.com/en/development-tools/stedgeai-core.html) |
 | STM32CubeProgrammer | 2.20+ | [ST website](https://www.st.com/en/development-tools/stm32cubeprog.html) |
 | STM32CubeIDE | 1.19+ | [ST website](https://www.st.com/en/development-tools/stm32cubeide.html) |
 | ARM GNU Toolchain | 14.3+ | [ARM Developer](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads) |
 
 ## Overview
 
-The deployment pipeline has three stages:
+`deploy` compiles the model, flashes the board and validates the result:
 
 ```mermaid
 flowchart LR
@@ -30,8 +32,8 @@ flowchart LR
 
 ## Step 1: Install ST Edge AI Core
 
-From 4.0, ST ships the toolchain as ST Edge AI Core with a modular online
-installer (it replaces the X-CUBE-AI zip). Download the Linux installer from the
+ST Edge AI Core comes with an online installer. Download the Linux installer
+from the
 [ST Edge AI Core page](https://www.st.com/en/development-tools/stedgeai-core.html)
 (a myST login is needed) and install the core plus its STM32 MCU/NPU component
 without a GUI:
@@ -72,29 +74,17 @@ Point ST's flash loader at your STM32CubeIDE. Edit
 }
 ```
 
-!!! note "What changed from X-CUBE-AI 10.2"
-    The project handles every difference itself, so the same commands work with
-    10.2, 4.0.1 and 4.1.0. With 4.x:
+!!! note "Toolchain versions"
+    The same commands work with X-CUBE-AI 10.2 and ST Edge AI Core 4.0.1 and
+    4.1.0; `board-test` and the firmware Makefile detect the layout of each.
 
-    - **Epoch controller.** `generate` and `validate` add
-      `--enable-epoch-controller`, which lets the NPU chain its epochs without
-      the Cortex-M55 between them: 2.0 Raw runs in 11.24 ms instead of
-      12.55 ms in `stedgeai validate --mode target`, with identical outputs,
-      and the NPU part of the board test takes 22 ms per chunk instead of 25.
-      With 10.2 the project leaves the option off.
-    - **Network name.** Generated C symbols are named after the network
-      (`LL_ATON_RT_Main(&NN_Instance_network)` instead of `..._Default`); the
-      firmware reads the name from the generated `network.c`.
-    - **Layout.** The HAL and BSP drivers moved to
-      `Projects/STM32N6570-DK/Applications/Drivers`, the NPU_Validation Makefile
-      lists its sources differently, and 4.1 moved `N6_scripts` from `scripts/`
-      to `Utilities/scripts/`. `board-test` and the standalone firmware
-      Makefile detect each layout.
-    - **Compiler.** One step of `stedgeai` calls `arm-none-eabi-gcc` from your
-      `PATH`; put the 14.3 toolchain first (Step 2). An older system compiler
-      prints `-mcpu=cortex-m55` errors there.
-
-    ST Edge AI Core 3.0 dropped the STM32N6; do not use it.
+    - With 4.x, `generate` and `validate` use `--enable-epoch-controller`,
+      which lets the NPU run its epochs without the Cortex-M55 between them.
+      With 10.2 the option is left off.
+    - One step of `stedgeai` calls `arm-none-eabi-gcc` from your `PATH`. Put
+      the 14.3 toolchain first (step 2). An older compiler prints
+      `-mcpu=cortex-m55` errors there.
+    - ST Edge AI Core 3.0 does not support the STM32N6.
 
 ## Step 2: Install ARM GNU Toolchain
 
@@ -155,9 +145,9 @@ Run `stedgeai` from `Utilities/linux` of the install:
 ```
 
 !!! tip "Analyze first"
-    Run `stedgeai analyze` instead of `generate` to get detailed model metrics
-    (size, memory, per-layer info) without generating output files. Always
-    analyze new model architectures to verify N6 NPU operator compatibility.
+    `stedgeai analyze` reports size, memory and per-layer information without
+    generating output files. Run it on a new model architecture to check that
+    the NPU supports every operator.
 
 The output includes `network_generate_report.txt` with model size and compute
 requirements.
@@ -212,9 +202,8 @@ Create `config_n6l.json` in the project root (required by ST's n6_loader):
 ```
 
 !!! warning
-    Both config files contain machine-local paths. They are listed in
-    `.gitignore` — do not commit them. Use `config.example.json` as a
-    reference template.
+    Both config files contain local paths and are listed in `.gitignore`. Do
+    not commit them.
 
 ### Run the full deploy pipeline
 
@@ -274,48 +263,37 @@ The validation runs inference on the physical board and compares results to the
 reference model. Results are saved to `network_validate_report.txt` in the
 output directory.
 
-Read the **cross-accuracy** block in that report, not just the exit status:
+Read the cross-accuracy block in that report as well as the exit status:
 
 ```text
 Output      acc      rmse          cos        tensor
 X-cross #1  99.00%   0.000000000   1.000000   'conversion_72', ...
 ```
 
-`cos` is the number that matters — 1.000000 means the device reproduces the
-host exactly. A model can flash, run, report plausible timings and still be
-numerically wrong, so this is the only check that proves the deployed artifact
-computes what the host does. Compare `m_outputs` (host reference) against
-`c_outputs` (target): if the target's range is visibly compressed relative to
-the reference, the graph is not computing correctly regardless of timing.
+Check two values:
 
-Check `mae` as well. Cosine is blind to a uniform gain error or a constant
-offset, so a layer can score cos 0.95 while being clearly wrong; the mean
-absolute error is not. A correct INT8 model stays under one output LSB
-(1/256 ≈ 0.0039) — the fixed 100-class raw model measures 0.0017. Prefer it
-to `l2r`, which divides by the reference norm and so reads high on sparse
-multi-label outputs even when the device is right (0.108 for that same model).
+- `cos`: 1.000000 means the device reproduces the host. A model can flash, run
+  and report plausible timings and still compute wrong values, so check this
+  for every model.
+- `mae`: cosine does not see a gain error or a constant offset. A correct INT8
+  model stays under one output step (1/256 ≈ 0.0039). Use `mae`, not `l2r`,
+  which reads high on sparse multi-label outputs.
 
-To localise a mismatch, cut the graph at a node index and validate the partial
-model — `--cut-output-layers N` (and `--cut-input-layers N` to start there
-instead). Bisecting on the first node whose `cos` falls away names the layer.
+To find the layer behind a mismatch, validate a partial model with
+`--cut-output-layers N` (or `--cut-input-layers N`) and bisect on the first
+node whose `cos` drops.
 
 !!! warning "`n6_loader.py` hangs with ST's stock `NPU_Validation` app"
     `--mode target` needs ST's stock validation app on the board, and flashing
     it with `n6_loader.py` hangs at *"Loading internal memories & Running the
     program"*.
 
-    `RISAF_Config()` programs `RISAF4_S`/`RISAF5_S`, the NPU master ports, and
-    its own comment notes that an IP must be clocked before its RISAF is set.
-    ST's stock `Core/Src/main.c` calls `RISAF_Config()` before anything clocks
-    the NPU, so the write stalls the bus, the app never reaches
-    `aiValidationInit()`, and the temporary GDB breakpoint `n6_loader` sets
-    there never hits — its `continue` then waits forever.
+    ST's stock `Core/Src/main.c` calls `RISAF_Config()` before the NPU is
+    clocked, which stalls the bus. Call `NPU_Config()` immediately before
+    `RISAF_Config()` in that file (keep a backup; it is a vendor file). This
+    project's firmware already does this.
 
-    Fix it by calling `NPU_Config()` immediately before `RISAF_Config()` in
-    ST's `Core/Src/main.c` (keep a backup; it is a vendor file). This project's
-    own firmware already does this and is unaffected.
-
-    Two related traps:
+    Two related problems:
 
     - `ST-LINK_gdbserver` reports *"Target unknown error 32"* if the probe has
       not been released after a CubeProgrammer session. Connect once with
@@ -324,22 +302,12 @@ instead). Bisecting on the first node whose `cos` falls away names the layer.
     - `pkill -f ST-LINK_gdbserver` kills the shell that runs it, because the
       pattern matches that shell's own command line. Kill by PID instead.
 
-## Demo application
-
-The demo application is under development. The planned pipeline:
-
-1. Record audio using the on-board microphone.
-2. Run FFT on 512-sample frames, accumulating into a ring buffer.
-3. Run inference every second on the last 3 seconds of audio.
-4. Map prediction scores to labels using `labels.txt`.
-5. Log top-5 predictions to the serial console.
-
 ## Board test
 
-The `board-test` command runs a standalone inference test on the STM32N6570-DK.
-The firmware reads WAV files from the SD card, computes the STFT on the
-Cortex-M55, runs the model on the NPU, and streams results over UART. This
-verifies the entire on-device pipeline end-to-end.
+`board-test` builds and flashes the firmware with your model. The firmware
+reads WAV files from the SD card, applies the model's frontend, runs the model
+on the NPU and sends the results over UART. All processing happens on the
+board.
 
 ```bash
 python -m birdnet_stm32 board-test --config config.json
@@ -350,8 +318,8 @@ python -m birdnet_stm32 board-test --config config.json
 1. Format a micro-SD card as FAT32.
 2. Create an `audio/` directory at the root.
 3. Copy mono or stereo 16-bit PCM `.wav` files into `audio/`. Each file should
-   be at least as long as the model's chunk duration (default 3 s). **The sample
-   rate must match the model's** (printed in `_model_config.json`).
+   be at least as long as the model's chunk duration. The sample rate must
+   match `sample_rate` in `_model_config.json`; other files are skipped.
 4. Insert the card into the STM32N6570-DK slot.
 
 ### Board-test arguments
@@ -373,44 +341,32 @@ python -m birdnet_stm32 board-test --config config.json
 
 ### Host x board parity
 
-The board test is only evidence if the board computes what the host computes.
-Pass `--host_audio_dir` a local copy of the files on the SD card and the same
-`.tflite` is run on the host over the same files, through the host's own
-evaluation preprocessing, on the first chunk of each file — the chunk the
-firmware reads. Every file is then checked:
+Pass `--host_audio_dir` a local copy of the files on the SD card. The same
+`.tflite` then runs on the host over the first chunk of each file, the chunk
+the firmware reads, and every file is checked:
 
-- the board's top-1 must be the host's top-1, or a label the host scores within
-  `--parity_tolerance` of its own top-1 (reported as a tie);
-- board and host must make the same call at `--detection_threshold` (0.5),
-  unless the host's score is within `--parity_tolerance` of it — NPU rounding
-  can tip a score that close, so the file passes but is flagged `borderline`.
+- The board's top-1 must be the host's top-1, or a label the host scores within
+  `--parity_tolerance` of its own top-1 (reported as a tie).
+- Board and host must make the same call at `--detection_threshold` (0.5),
+  unless the host's score is within `--parity_tolerance` of it. Such a file
+  passes and is flagged `borderline`.
 
-Score differences larger than the tolerance that change neither are flagged
-`drift`, not failed. On the V12 raw model the largest was 0.054, on a
-mid-range score where the sigmoid is steepest.
+Larger score differences that change neither are flagged `drift` and do not
+fail.
 
-The command prints a per-file table and a `PARITY PASS`/`PARITY FAIL` line, and
-exits nonzero on a failure. If a `manifest.csv` with `file` and `true_species`
-columns sits in or beside the audio folder, it also counts correct top-1
-detections for board and host.
+The command prints a table per file and a `PARITY PASS` or `PARITY FAIL` line,
+and exits nonzero on a failure. If a `manifest.csv` with `file` and
+`true_species` columns sits in or beside the audio folder, it also counts
+correct top-1 detections for board and host.
 
 Use audio the model classifies confidently, one file per species, with the
-vocalization in the first chunk. Background-only audio proves nothing: a broken
-model and a working one both return low scores on it, which is how the raw
-frontend's NPU defects went unnoticed.
-
-!!! warning "Board test is standalone"
-    The board-test command deploys real firmware that does all processing on
-    the board: read WAV from SD card → apply frontend-specific preprocessing
-    (`raw` normalization, `hybrid` STFT, or `librosa` STFT + mel) → run NPU
-    inference → stream results over UART. Do not precompute test inputs on the
-    host; that would bypass the integration path being tested.
+vocalization in the first chunk. Background-only audio does not test the model:
+a broken model also returns low scores on it.
 
 ## Firmware documentation
 
-For detailed documentation on the board firmware — hardware specs, build
-system, configuration, source module reference, UART protocol, and
-troubleshooting — see the [Firmware section](firmware/index.md).
+The [Firmware section](firmware/index.md) documents the hardware, the build,
+the configuration, the source modules, the UART protocol and troubleshooting.
 
 ## Further reading
 
