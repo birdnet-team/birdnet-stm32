@@ -26,6 +26,10 @@ Cache format (a directory):
   ``n_windows``, locating each recording's rows.
 - ``emb.npy`` (optional): float16 ``[n_windows, emb_dim]`` teacher embeddings,
   row-aligned with ``mapped.npy``. Needed only for embedding distillation.
+- ``final.npy`` (optional): bool ``[n_windows]``. A marked row of ``mapped.npy`` is a
+  complete target vector built offline (for example from human labels of a soundscape):
+  values in ``[0, 1]`` are targets and -1 marks a class whose presence is unknown, which the
+  loss leaves out. Such a row is used as it is, without the hard label.
 
 The large arrays are memory-mapped, so every worker shares one copy through
 the page cache.
@@ -86,6 +90,13 @@ class TeacherTargets:
             self.emb = _random_access(np.load(root / "emb.npy", mmap_mode="r"))
             if self.emb.shape[0] != self.mapped.shape[0]:
                 raise ValueError(f"emb.npy has {self.emb.shape[0]} rows, mapped.npy {self.mapped.shape[0]}")
+        # Rows whose stored scores are final targets (label blend built offline): used as they are, with -1 on the
+        # classes whose presence is unknown (left out of the loss).
+        self.final: np.ndarray | None = None
+        if (root / "final.npy").is_file():
+            self.final = np.load(root / "final.npy", mmap_mode="r")
+            if self.final.shape[0] != self.mapped.shape[0]:
+                raise ValueError(f"final.npy has {self.final.shape[0]} rows, mapped.npy {self.mapped.shape[0]}")
         index = np.load(root / "index.npz")
         self.index: dict[str, tuple[int, int]] = {
             str(sid): (int(off), int(n))
@@ -149,6 +160,22 @@ class TeacherTargets:
             return None
         return scores
 
+    def lookup_final(
+        self, sample_id: str, chunk_start_s: float, chunk_duration_s: float
+    ) -> tuple[np.ndarray | None, bool]:
+        """As :meth:`lookup`, plus whether the row holds final targets (``final.npy``).
+
+        A final row is a complete target vector: entries in ``[0, 1]`` are targets, ``MASKED`` (-1) marks a class
+        whose presence is unknown. The caller uses it without blending in the hard label.
+        """
+        row = self._nearest(sample_id, chunk_start_s, chunk_duration_s)
+        if row is None:
+            return None, False
+        scores = np.asarray(self.mapped[row], dtype=np.float32)
+        if not np.isfinite(scores).all():
+            return None, False
+        return scores, bool(self.final is not None and self.final[row])
+
     def embedding(self, sample_id: str, chunk_start_s: float, chunk_duration_s: float) -> np.ndarray | None:
         """Teacher embedding for the window nearest the chunk, as :meth:`lookup`.
 
@@ -169,6 +196,9 @@ class TeacherTargets:
         if not np.isfinite(vector).all():
             return None
         return vector
+
+
+MASKED = -1.0  # target value of a class whose presence is unknown: left out of the loss (masked_bce)
 
 
 # Background birds (``blend_targets(..., background=True)``): an unlabelled species takes the teacher's own score from

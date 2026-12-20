@@ -75,7 +75,11 @@ def mixup_batch(
     gains = gains / tf.reduce_sum(gains, axis=1, keepdims=True)
     extra = tf.ones([tf.rank(samples) - 1], tf.int32)
     blend = tf.reduce_sum(tf.reshape(gains, tf.concat([[b, 3], extra], 0)) * tf.gather(samples, sources), axis=1)
-    merged = tf.reduce_max(tf.gather(labels, sources) * active[:, :, None], axis=1)
+    gathered = tf.gather(labels, sources)
+    merged = tf.reduce_max(gathered * active[:, :, None], axis=1)
+    # A class one source does not know (target -1) stays unknown in the mix unless another source has it present.
+    unknown = tf.reduce_any((gathered < 0) & (active[:, :, None] > 0), axis=1)
+    merged = tf.where(unknown & (merged < 0.5), -1.0, merged)
     m = tf.reshape(mixed, tf.concat([[b], extra], 0))
     return m * blend + (1.0 - m) * samples, mixed[:, None] * merged + (1.0 - mixed[:, None]) * labels, mixed
 
@@ -339,6 +343,7 @@ def load_dataset(
         file_task_timeout_s=file_task_timeout_s,
         # Per-epoch class cap (train --class_cap_per_epoch): a balanced draw without repetition.
         class_cap=int(kwargs.get("class_cap_per_epoch", 0) or 0),
+        class_floor=int(kwargs.get("class_floor_per_epoch", 0) or 0),
         field=kwargs.get("field_table"),
         field_share=float(kwargs.get("field_share", 0.5)),
         per_recording=int(kwargs.get("field_per_recording", 2)),
@@ -426,6 +431,21 @@ def load_dataset(
             return mixed_s, out
 
         dataset = dataset.map(_apply_batch_mixup, num_parallel_calls=tf.data.AUTOTUNE)
+
+    # Opus round trip of a share of the windows. The clean batch rides along as the last label so an online teacher
+    # can score the uncoded audio.
+    opus_share = float(kwargs.get("opus_share", 0.0) or 0.0)
+    if opus_share > 0:
+        if not teacher_embeddings:
+            raise ValueError("opus_share needs the teacher-embedding label tuple")
+        from birdnet_stm32.audio.opus import opus_batch
+
+        def _apply_opus(samples, labels):
+            coded = tf.numpy_function(lambda x: opus_batch(x, worker_cfg["sr"], opus_share), [samples], tf.float32)
+            coded.set_shape(samples.shape)
+            return coded, tuple(labels) + (samples,)
+
+        dataset = dataset.map(_apply_opus, num_parallel_calls=4)
 
     dataset = dataset.prefetch(max(1, prefetch_batches))
     return dataset

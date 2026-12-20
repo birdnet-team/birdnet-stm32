@@ -56,7 +56,9 @@ During training, the data pipeline:
 2. **Caps** files per class if `--max_samples` is set.
 3. **Balances each epoch**: at most `--class_cap_per_epoch` (default 3,000)
    files per class, a different subset each epoch, so larger classes rotate
-   through all their files without repeating minority files.
+   through all their files without repeating minority files. With
+   `--class_floor_per_epoch` a class below the floor repeats its files, newly
+   cropped, up to the floor and at most 3 times its own count.
 4. **Chunks** each file into fixed-length segments (`--chunk_duration`,
    default 2.5 seconds) up to `--max_duration` (default 60 seconds).
 5. **Computes spectrograms** according to the selected `--audio_frontend`.

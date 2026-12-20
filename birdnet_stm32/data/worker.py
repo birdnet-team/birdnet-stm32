@@ -288,8 +288,10 @@ def _process_file(path: str):
     for item, start in selected:
         target = label
         if blend:
-            teacher = _teacher.lookup(sample_id, window_offset_s + start / sr, cd)
-            if teacher is not None:
+            teacher, final = _teacher.lookup_final(sample_id, window_offset_s + start / sr, cd)
+            if final:
+                target = np.where(teacher < 0, np.float32(-1.0), np.clip(teacher, 0.0, 1.0)).astype(np.float32)
+            elif teacher is not None:
                 mask = _teacher.mask if negatives is None else _teacher.mask & ~negatives
                 target = blend_targets(
                     label, teacher, mask, cfg["teacher_weight"], cfg.get("teacher_background", False)

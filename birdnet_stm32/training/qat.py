@@ -600,9 +600,9 @@ def run_qat(args: argparse.Namespace) -> None:
             f"QAT training data is missing configured classes: {[name for name in classes if name not in train_classes]}"
         )
     if args.data_path_val and val_classes != classes:
-        raise ValueError(
-            f"QAT validation data is missing configured classes: {[name for name in classes if name not in val_classes]}"
-        )
+        missing = [name for name in classes if name not in val_classes]
+        # a class too small for a recordist-disjoint split has no validation files: its AP counts as 0 (as in train)
+        print(f"QAT validation has no files for {len(missing)} of {len(classes)} classes, e.g. {missing[:5]}")
 
     if set(map(os.path.realpath, train_paths)) & set(map(os.path.realpath, val_paths)):
         raise ValueError("QAT training and validation manifests overlap")

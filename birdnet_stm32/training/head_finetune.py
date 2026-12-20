@@ -251,8 +251,11 @@ def fit_head(
     @tf.function
     def step(x, t, wt):
         with tf.GradientTape() as tape:
-            bce = tf.nn.sigmoid_cross_entropy_with_logits(labels=t, logits=tf.matmul(x, w) + b)
-            loss = tf.reduce_sum(bce * wt) / tf.reduce_sum(wt)
+            wt = wt * tf.cast(t >= 0.0, tf.float32)  # a target below 0 is unknown: no loss
+            bce = tf.nn.sigmoid_cross_entropy_with_logits(
+                labels=tf.clip_by_value(t, 0.0, 1.0), logits=tf.matmul(x, w) + b
+            )
+            loss = tf.reduce_sum(bce * wt) / tf.maximum(tf.reduce_sum(wt), 1.0)
         opt.apply_gradients(zip(tape.gradient(loss, [w, b]), [w, b], strict=True))
         return loss
 

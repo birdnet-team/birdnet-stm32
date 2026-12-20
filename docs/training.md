@@ -165,6 +165,15 @@ none died, and the widened model learned several times faster.
   for, and recordings missing from the cache, keep their hard label.
   Validation and checkpoint selection always use hard labels. The cache format
   is documented in `birdnet_stm32/data/teacher.py`.
+- **Final targets and unknown classes**: a cache may mark windows whose stored
+  row is a complete target vector (`final.npy`), built offline, for example for
+  soundscape segments with human annotations. Such a row is used as it is,
+  without the folder label. A value of -1 in it marks a class whose presence in
+  the window is unknown: a species the annotators did not label and the teacher
+  neither hears nor rules out. The loss leaves these entries out (the mean
+  still runs over all classes), mixup keeps a class unknown unless another
+  source of the mix has it present, and `finetune-head` skips them the same
+  way. Training metrics read an unknown class as absent.
 - **Teacher embeddings**: when the cache also holds the teacher's embedding of
   each window (`emb.npy`), training adds a cosine loss between the student's
   pooled embedding, mapped through a training-only linear projector, and that
@@ -195,11 +204,19 @@ none died, and the widened model learned several times faster.
   probabilities and the student's joins the loss at `--distill_weight` (default
   1.0). It is how a smaller model learns from a larger one without an offline
   pass over the training set. The teacher must take the student's input and
-  score the same classes in the same order (checked against its
-  `_labels.txt`); it costs one forward pass of the teacher per batch. It
+  score the student's classes, or the first of them, in the same order (checked
+  against its `_labels.txt`): with a teacher of fewer outputs only those classes
+  take the KL term. It costs one forward pass of the teacher per batch. It
   combines with the teacher-embedding loss above, applies to float training
   only (QAT distils from its own float model), and never reaches the
   checkpoint.
+- **Opus round trip** (`--opus_share`): this share of the training windows is
+  encoded with libopus and decoded again before it reaches the model, with
+  every encoder setting drawn per window: 12 to 48 kbit/s, VBR, constrained VBR
+  or CBR, the `audio` or `voip` application, frames of 10 to 60 ms, the
+  bandwidth and the complexity. It teaches the model audio that was sent over a
+  narrowband link. A `--distill_from` model scores the uncoded window. It needs
+  `ffmpeg` with libopus on the path and teacher embeddings in the cache.
 - **Smart crop**: long recordings (> 2 chunks) are automatically cropped to
   salient regions using short-time energy (STE) analysis, reducing label
   noise from silent or irrelevant segments. Energy ranking selects the loudest
@@ -526,6 +543,8 @@ The chunk PR-AUC metric is logged as `pr_auc` and does not select checkpoints.
 | `--steps_per_epoch` | 0 | Training steps per epoch; 0 = one pass over the training files. Fix it to keep a schedule unchanged when the dataset grows |
 | `--warmup_epochs` | 0.5 | Linear learning-rate warm-up before the cosine decay, in epochs; may be fractional |
 | `--class_cap_per_epoch` | 3000 | At most this many files per class in each epoch (0 = off): a larger class contributes a different subset each epoch, rotating through all its files, so the draw is more balanced without repeating or discarding files. Noise folders are not capped |
+| `--class_floor_per_epoch` | 0 | With `--class_cap_per_epoch`: a class with fewer files repeats them, newly cropped and augmented, up to this many draws per epoch and at most 3 times its own count (0 = off) |
+| `--opus_share` | 0 | Share of the training windows passed through an Opus round trip with random encoder settings (needs `ffmpeg` with libopus) |
 | `--learning_rate` | 2e-4 (1e-5 with `--qat`, 1e-3 with `--linear_probe`) | Initial learning rate |
 | `--val_split` | 0.2 | Validation split fraction when `--data_path_val` is not supplied |
 | `--checkpoint_path` | checkpoints/best_model.keras | Output path (.keras) |

@@ -38,6 +38,8 @@ _POOL_POLL_INTERVAL_S = 0.01
 
 # Batches the feeder may have handed to the trainer and not yet got back (a raw batch of 32 is ~8 MB).
 _BATCHES_AHEAD = 8
+# A class below the per-epoch floor repeats its drawn files at most this many times in one pass.
+FLOOR_MAX_REPEAT = 3
 
 # How often the feeder checks its files in flight for a timeout.
 _TIMEOUT_CHECK_S = 1.0
@@ -97,6 +99,11 @@ class ClassCappedPasses:
     recordings, with at most ``per_recording`` segments of one recording per pass (consecutive
     windows of a recording are near duplicates). Every recording rotates through its segments
     across passes. Focal files fill the remaining quota as above.
+
+    With a ``floor``, a class that draws fewer files than ``floor`` in a pass repeats its drawn
+    files (each repeat is cropped and augmented anew by the worker) up to ``floor`` draws, but at
+    most ``FLOOR_MAX_REPEAT`` times its own count, so rare classes keep a minimum share of a pass
+    when the cap is large.
     """
 
     def __init__(
@@ -107,8 +114,10 @@ class ClassCappedPasses:
         field: dict[str, tuple[str, str]] | None = None,
         field_share: float = 0.5,
         per_recording: int = 2,
+        floor: int = 0,
     ):
         self.cap = int(cap)
+        self.floor = max(0, int(floor))
         self.rng = rng or random
         self.field_share = float(field_share)
         self.per_recording = max(1, int(per_recording))
@@ -144,11 +153,17 @@ class ClassCappedPasses:
         target = max(target, self.cap - len(self.groups[k]))  # field fills what focal cannot
         return min(eligible, target, self.cap)
 
+    def _floored(self, k: str, n: int) -> int:
+        """Draws of class ``k`` after the floor, given ``n`` drawn files."""
+        if not self.floor or n >= self.floor or k.lower() in NOISE_CLASSES:
+            return n
+        return min(self.floor, FLOOR_MAX_REPEAT * n)
+
     def __len__(self) -> int:
         total = 0
         for k, paths in self.groups.items():
             n_field = self._field_plan(k)
-            total += n_field + min(len(paths), self._cap(k) - n_field)
+            total += self._floored(k, n_field + min(len(paths), self._cap(k) - n_field))
         return total
 
     def _draw_field(self, k: str, n: int) -> list[str]:
@@ -193,20 +208,27 @@ class ClassCappedPasses:
         out: list[str] = []
         for k, paths in self.groups.items():
             n_field = self._field_plan(k)
-            out.extend(self._draw_field(k, n_field))
+            drawn = self._draw_field(k, n_field)
             quota = self._cap(k) - n_field
             if len(paths) <= quota:
-                out.extend(paths)
-                continue
-            take: list[str] = []
-            while len(take) < quota:
-                if not self.order[k]:
-                    self.order[k] = list(paths)
-                    self.rng.shuffle(self.order[k])
-                n = quota - len(take)
-                take.extend(self.order[k][:n])
-                self.order[k] = self.order[k][n:]
-            out.extend(take)
+                drawn.extend(paths)
+            else:
+                take: list[str] = []
+                while len(take) < quota:
+                    if not self.order[k]:
+                        self.order[k] = list(paths)
+                        self.rng.shuffle(self.order[k])
+                    n = quota - len(take)
+                    take.extend(self.order[k][:n])
+                    self.order[k] = self.order[k][n:]
+                drawn.extend(take)
+            extra = self._floored(k, len(drawn)) - len(drawn)
+            while extra > 0:  # repeats: whole shuffled rounds of the drawn files, the last one partial
+                again = list(drawn)
+                self.rng.shuffle(again)
+                out.extend(again[:extra])
+                extra -= len(again[:extra])
+            out.extend(drawn)
         self.rng.shuffle(out)
         return out
 
@@ -266,6 +288,7 @@ def sample_stream(
     max_inflight_files: int,
     file_task_timeout_s: float,
     class_cap: int = 0,
+    class_floor: int = 0,
     field: dict[str, tuple[str, str]] | None = None,
     field_share: float = 0.5,
     per_recording: int = 2,
@@ -277,14 +300,16 @@ def sample_stream(
 
     Each pass covers ``file_paths`` once, or a class-capped draw of them (``class_cap``, see
     ``ClassCappedPasses``). Workers (or, without workers, this process) write each file's
-    chunks into cells taken from ``cells``; the consumer gives a cell back once it has read it.
+    chunks into cells taken from ``cells``; ``class_floor`` sets the capped draw's per-class floor; the consumer gives a cell back once it has read it.
     ``reclaim`` is called whenever the stream waits, to collect cells given back from elsewhere;
     ``inflight`` returns the current cap on files in flight (tuned online by the trainer);
     ``report`` receives loader events (skipped files, timeouts).
     """
     max_chunks_per_file = int(worker_cfg["max_chunks_per_file"])
     capped = (
-        ClassCappedPasses(file_paths, class_cap, field=field, field_share=field_share, per_recording=per_recording)
+        ClassCappedPasses(
+            file_paths, class_cap, field=field, field_share=field_share, per_recording=per_recording, floor=class_floor
+        )
         if class_cap > 0
         else None
     )

@@ -117,6 +117,10 @@ class FileCmap(tf.keras.callbacks.Callback):
         return macro_cmap(labels, scores)
 
     def on_epoch_end(self, epoch, logs=None):
+        for name in ("repaired_inputs", "dropped_updates"):
+            counter = getattr(self.model, name, None)
+            if counter is not None:
+                print(f"[nan-guard] epoch={epoch + 1} {name}={int(counter.numpy())}", flush=True)
         logs["val_cmap"] = self.score(self.keras_runner(self.model))
 
 
