@@ -18,6 +18,13 @@ make up half of each target and choose the training chunk. On a GPU, float
 training runs XLA-compiled in mixed precision. The 2.1 release then runs the
 [head fine-tune](#head-fine-tuning).
 
+The 2.5 release trains the default backbone for 30 epochs with
+`--no_spec_augment --class_cap_per_epoch 6000 --class_floor_per_epoch 1500
+--opus_share 0.1`, a teacher cache with final targets for its soundscape
+segments, and `--distill_from` a larger model of the first 1,013 classes at
+`--distill_weight 0.5`; then the head fine-tune, the frontend equalization and
+four epochs of quantization-aware training.
+
 For a leakage-safe precomputed validation split and stable output order, pass a
 separate validation root and a one-label-per-line classes file:
 
@@ -76,7 +83,7 @@ was removed in 1.3.0: best float of any raw model, worst INT8.
 
 `--backbone` picks the network behind the frontend. The default from 2.4 is
 `efficientnet_b0_n6` (4.9 M parameters, 539 M MACs, 62 ms per inference on the
-STM32N6570-DK), the backbone of 2.2 and 2.4. 2.3's `efficientnet_b0_n6w` is
+STM32N6570-DK), the backbone of 2.2, 2.4 and 2.5. 2.3's `efficientnet_b0_n6w` is
 the same with wider bottlenecks: expansion 4 in stages 2–4 and the residual
 stream doubled in stages 4–6 (12.1 M parameters, 1.18 G MACs, 91 ms), the more
 accurate and slower choice. **N6-B0** (`efficientnet_b0_n6`) is
@@ -506,7 +513,7 @@ The chunk PR-AUC metric is logged as `pr_auc` and does not select checkpoints.
 | `--depth_multiplier` | 1 | Block repeats per stage |
 | `--dw_kernel_size` | 5 | Depthwise kernel in stages 2–4: `5` or `3` |
 | `--stage_widths` | 32 86 342 683 | Base channels of the four stages, before `--alpha` (2.0: 32 64 128 256) |
-| `--backbone` | efficientnet_b0_n6 | `efficientnet_b0_n6` (2.2 and 2.4, N6-B0: EfficientNet-B0 with ReLU6, no squeeze-and-excite and a bounded residual stream), `efficientnet_b0_n6w` (2.3: N6-B0 with wider bottlenecks, expansion 4 in stages 2–4 and the residual stream ×2 in stages 4–6) or `dscnn` (releases up to 2.1); `--alpha`, `--depth_multiplier`, `--dw_kernel_size` and `--stage_widths` apply to `dscnn` only |
+| `--backbone` | efficientnet_b0_n6 | `efficientnet_b0_n6` (2.2, 2.4 and 2.5, N6-B0: EfficientNet-B0 with ReLU6, no squeeze-and-excite and a bounded residual stream), `efficientnet_b0_n6w` (2.3: N6-B0 with wider bottlenecks, expansion 4 in stages 2–4 and the residual stream ×2 in stages 4–6) or `dscnn` (releases up to 2.1); `--alpha`, `--depth_multiplier`, `--dw_kernel_size` and `--stage_widths` apply to `dscnn` only |
 | `--b0_blocks` | the backbone's own | Stage table for the EfficientNet backbones: `expand,kernel,repeats,channels,stride` per stage, separated by `/` |
 | `--attention_stages` | none | EfficientNet stages (1-based) followed by a channel-attention block |
 | `--raw_exposure_gain` | 16 (raw) | Gain of the raw filterbank's second, clamped exposure, mixed per band into a knee compressor; 1 = one exposure (raw only) |

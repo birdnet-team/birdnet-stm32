@@ -7,8 +7,85 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-20
+
+One model ships: `BirdNET_Tiny_N6_GLOBAL_3K_V2.5_Raw`, the 2.4 Raw model with
+2,819 outputs instead of 1,013: 2,518 bird species, 295 other animal species
+(143 amphibians, 106 mammals, 41 insects, 4 reptiles, 1 fish) and the six
+non-bird sounds. The first 1,013 outputs are those of 2.0 to 2.4 in the same
+order. It runs at 69 ms on the NPU per 2.5 s chunk (2.4 Raw: 62 ms) and takes
+7.9 MB (5.6 MB). 2.4 Raw stays available as the smaller model and 2.3 Raw as
+the most accurate one on the 1,007 species; `BirdNET_Tiny_N6_GLOBAL_1K_V2.0_Hybrid`
+(release v2.0) stays the hybrid model.
+
+### Model performance
+
+Scored on all 61 [WABAD](https://zenodo.org/records/14191524) sites on six
+continents, on the INT8 model that gets flashed. 2.5 Raw covers 671 WABAD
+species with 70,706 annotated calls; 2.4 Raw covers 437 with 59,652:
+
+| Model | Species | Event recall @0.5 | Macro recall @0.5 | Window cMAP | Window AUPRC | NPU time |
+|---|---:|---:|---:|---:|---:|---:|
+| v2.3 Raw | 434 | **0.547** | **0.424** | **0.362** | **0.510** | 91 ms |
+| v2.4 Raw | 437 | 0.519 | 0.394 | 0.341 | 0.492 | **62 ms** |
+| **v2.5 Raw**, the species of 2.4 | 437 | 0.477 | 0.358 | 0.348 | 0.494 | 69 ms |
+| **v2.5 Raw**, all its species | 671 | 0.445 | 0.280 | 0.296 | 0.459 | 69 ms |
+
+(The v2.3 row is on 59,418 calls and 434 species, as published.)
+
+On the species 2.4 covers, 2.5 has the same AUPRC and lower scores: at
+threshold 0.5 it finds 8% fewer calls, fewer in every region, and at 0.25 it
+finds 0.544 of them. Lower the threshold when moving from 2.4 to 2.5. The 234
+added WABAD species score lower than the first 437 (window AUPRC 0.307, cMAP
+0.199; 71 reach a class AP of 0.3). The six non-bird outputs improve: on 10,043
+clips from sites held out of training their mean AP is 0.614 against 0.498 for
+2.4 Raw, and of the clips without any of the six sounds 2.1% raise a non-bird
+output to 0.5 (2.4 Raw: 7.2%). Per region and per output:
+[Pre-trained Models](docs/pretrained-models.md#the-global-benchmark-20).
+
+**The model:** the 2.4 Raw model (two-exposure learned filterbank at 128
+bands into N6-B0) with a 2,819-output classifier, trained 30 epochs on dataset
+v0.8.0 with soft labels from the BirdNET+ V3.0 Global 12K release, a
+distillation term from a larger model of the first 1,013 classes, and an Opus
+round trip on 10% of the windows. v0.8.0 adds the recordings of the new
+species, soundscape segments with human annotations and more examples of the
+non-bird sounds. Then the classifier refit with `finetune-head` and four epochs
+of quantization-aware training (INT8 validation cMAP 0.629 -> 0.632). The INT8
+model keeps 97.2% of the float WABAD AUPRC (0.494 against 0.508). 7.19 M
+parameters, 7.9 MB as INT8, 542 M MACs. It passed the release gates:
+Keras/TFLite parity (cosine 0.9997), ONNX validation, INT8 catalog cMAP
+0.739 against 0.741 float before QAT on the 1,013 classes the catalog test
+covers (gate: at most 0.05 below), STM32N6 compilation (82 epochs, 2 in
+software; 1,751 kB of NPU activation memory, none in CPU RAM), on-target
+validation (cos 0.9999; 41.3 ms per inference on ST's validation firmware at
+800 MHz CPU and 1 GHz NPU) and a 25-file board test (25/25 agree with the host
+on the top species; the largest difference of a near-threshold score is 0.08).
+
+### Added
+
+- Final targets in a teacher cache (`final.npy`): marked rows are complete
+  target vectors, used without the folder label. A value of -1 marks a class
+  whose presence is unknown; the loss, mixup, the training metrics and
+  `finetune-head` leave such entries out. For soundscape segments with
+  incomplete annotations.
+- `train --opus_share`: a share of the training windows goes through a libopus
+  round trip with random encoder settings (needs `ffmpeg`). A `--distill_from`
+  model scores the uncoded window.
+- `train --class_floor_per_epoch`: a class below the floor repeats its files,
+  newly cropped, up to the floor and at most 3 times its count.
+- `train --distill_from` accepts a model with fewer outputs: it scores the
+  student's first classes and only those take the distillation term.
+
 ### Fixed
 
+- The firmware keeps its class-sized buffers in static memory. As locals they
+  took 8 bytes per class of a 16 kB stack: with 2,819 classes the firmware
+  faulted before its first print.
+- Training repairs non-finite input samples and drops the update of a step
+  whose loss is not finite. One such batch left NaN in the batch-norm
+  statistics and in every later validation pass.
+- `train` and QAT accept a validation set without files for some classes;
+  their AP counts as 0.
 - Compute times of 2.2, 2.3 and 2.4 Raw in the README and the docs: 62 ms, 91 ms and 62 ms per 2.5 s chunk in
   the firmware's 400 MHz clock profile, as the board test measures them. The 35 ms and 62 ms published for 2.2 and
   2.3 were inference times on ST's validation firmware, which runs the CPU at 800 MHz and the NPU at 1 GHz. The

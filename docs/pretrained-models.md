@@ -6,9 +6,10 @@ live in different releases:
 
 | Model | Release | Use it for |
 |---|---|---|
-| **`BirdNET_Tiny_N6_GLOBAL_1K_V2.4_Raw`** | [v2.4](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.4) (latest) | The recommended model: 1,007 bird species worldwide, all on the NPU, 62 ms per chunk, 5.6 MB |
+| **`BirdNET_Tiny_N6_GLOBAL_3K_V2.5_Raw`** | [v2.5](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.5) (latest) | The model with the most species: 2,518 birds, 295 other animals and six non-bird sounds, all on the NPU, 69 ms per chunk, 7.9 MB |
+| `BirdNET_Tiny_N6_GLOBAL_1K_V2.4_Raw` | [v2.4](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.4) | The small model: 1,007 bird species, 62 ms per chunk, 5.6 MB; 9% more of WABAD's calls than 2.5 Raw at threshold 0.5 on the species both cover |
 | `BirdNET_Tiny_N6_GLOBAL_1K_V2.3_Raw` | [v2.3](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.3) | The most accurate model: 5% more of WABAD's calls than 2.4 Raw, at 91 ms per chunk and 13.2 MB |
-| `BirdNET_Tiny_N6_GLOBAL_1K_V2.0_Hybrid` | [v2.0](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.0) | The current hybrid model; 2.1 to 2.4 have no hybrid model |
+| `BirdNET_Tiny_N6_GLOBAL_1K_V2.0_Hybrid` | [v2.0](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.0) | The current hybrid model; 2.1 to 2.5 have no hybrid model |
 | `BirdNET_Tiny_N6_USNE_90_V1.9_Raw` | [v1.9](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v1.9) | 90 species of the northeastern United States |
 
 ## What's in a bundle
@@ -153,22 +154,24 @@ and hop, INT8 model, pooled over all sites:
 | `..._1K_V2.1_Raw_INT8` | 0.355 | 0.274 | 0.220 | 0.241 | 0.356 |
 | `..._1K_V2.2_Raw_INT8` | 0.499 | 0.401 | 0.329 | 0.309 | 0.445 |
 | `..._1K_V2.3_Raw_INT8` | **0.616** | **0.547** | **0.424** | **0.362** | **0.510** |
-| **`..._1K_V2.4_Raw_INT8`** | 0.581 | 0.519 | 0.394 | 0.341 | 0.492 |
+| `..._1K_V2.4_Raw_INT8` | 0.581 | 0.519 | 0.394 | 0.341 | 0.492 |
+| **`..._3K_V2.5_Raw_INT8`** (the 437 species of 2.4) | 0.544 | 0.477 | 0.358 | 0.348 | 0.494 |
+| **`..._3K_V2.5_Raw_INT8`** (all 671 species, 70,706 calls) | 0.508 | 0.445 | 0.280 | 0.296 | 0.459 |
 | BirdNET+ V3.0 preview 3.1 | 0.695 | 0.545 | 0.450 | 0.459 | 0.597 |
 
 By region (event recall @0.5 / window AUPRC):
 
-| Region | Calls | Species | v2.0 Raw | v2.0 Hybrid | v2.1 Raw | v2.2 Raw | v2.3 Raw | v2.4 Raw | BirdNET+ V3.0 preview 3.1 |
-|---|---:|---:|---|---|---|---|---|---|---|
-| Europe | 29,344 | 163 | 0.225 / 0.382 | 0.250 / 0.404 | 0.341 / 0.440 | 0.469 / 0.524 | **0.597 / 0.574** | 0.563 / 0.556 | 0.603 / 0.650 |
-| North America | 6,319 | 74 | 0.215 / 0.404 | 0.249 / 0.447 | 0.361 / 0.498 | 0.491 / 0.574 | **0.624 / 0.621** | 0.564 / 0.580 | 0.681 / 0.709 |
-| South America | 7,594 | 96 | 0.142 / 0.216 | 0.172 / 0.242 | 0.259 / 0.291 | 0.387 / 0.364 | **0.531 / 0.449** | 0.495 / 0.413 | 0.578 / 0.569 |
-| Central America & Caribbean | 6,627 | 88 | 0.045 / 0.199 | 0.059 / 0.232 | 0.185 / 0.353 | 0.334 / 0.429 | **0.488 / 0.513** | 0.477 / 0.499 | 0.585 / 0.638 |
-| Oceania & Pacific | 5,517 | 15 | 0.060 / 0.621 | 0.024 / 0.615 | 0.071 / 0.654 | 0.217 / 0.690 | 0.516 / **0.732** | **0.546** / 0.713 | 0.258 / 0.754 |
-| Asia | 2,152 | 24 | 0.012 / 0.208 | 0.017 / 0.205 | 0.059 / 0.228 | 0.111 / 0.289 | 0.154 / **0.332** | **0.160** / **0.332** | 0.222 / 0.358 |
-| Africa | 1,865 | 25 | 0.054 / 0.243 | 0.060 / 0.292 | 0.146 / 0.297 | 0.210 / 0.346 | **0.318** / 0.382 | 0.284 / **0.430** | 0.135 / 0.351 |
+| Region | Calls | Species | v2.0 Raw | v2.0 Hybrid | v2.1 Raw | v2.2 Raw | v2.3 Raw | v2.4 Raw | v2.5 Raw | BirdNET+ V3.0 preview 3.1 |
+|---|---:|---:|---|---|---|---|---|---|---|---|
+| Europe | 29,344 | 163 | 0.225 / 0.382 | 0.250 / 0.404 | 0.341 / 0.440 | 0.469 / 0.524 | **0.597 / 0.574** | 0.563 / 0.556 | 0.520 / 0.543 | 0.603 / 0.650 |
+| North America | 6,319 | 74 | 0.215 / 0.404 | 0.249 / 0.447 | 0.361 / 0.498 | 0.491 / 0.574 | **0.624 / 0.621** | 0.564 / 0.580 | 0.528 / 0.574 | 0.681 / 0.709 |
+| South America | 7,594 | 96 | 0.142 / 0.216 | 0.172 / 0.242 | 0.259 / 0.291 | 0.387 / 0.364 | **0.531 / 0.449** | 0.495 / 0.413 | 0.455 / 0.428 | 0.578 / 0.569 |
+| Central America & Caribbean | 6,627 | 88 | 0.045 / 0.199 | 0.059 / 0.232 | 0.185 / 0.353 | 0.334 / 0.429 | **0.488 / 0.513** | 0.477 / 0.499 | 0.393 / 0.506 | 0.585 / 0.638 |
+| Oceania & Pacific | 5,517 | 15 | 0.060 / 0.621 | 0.024 / 0.615 | 0.071 / 0.654 | 0.217 / 0.690 | 0.516 / **0.732** | **0.546** / 0.713 | 0.537 / 0.718 | 0.258 / 0.754 |
+| Asia | 2,152 | 24 | 0.012 / 0.208 | 0.017 / 0.205 | 0.059 / 0.228 | 0.111 / 0.289 | 0.154 / 0.332 | **0.160** / 0.332 | 0.138 / **0.336** | 0.222 / 0.358 |
+| Africa | 1,865 | 25 | 0.054 / 0.243 | 0.060 / 0.292 | 0.146 / 0.297 | 0.210 / 0.346 | **0.318** / 0.382 | 0.284 / **0.430** | 0.254 / 0.419 | 0.135 / 0.351 |
 
-![WABAD precision-recall curves by region for 2.3 Raw, 2.4 Raw, BirdNET+ V3.0 Release and BirdNET V2.4](assets/wabad_pr_by_region.png)
+![WABAD precision-recall curves by region for 2.3 Raw, 2.4 Raw, 2.5 Raw, BirdNET+ V3.0 Release and BirdNET V2.4](assets/wabad_pr_by_region.png)
 
 The same comparison as curves: precision against recall over every
 window-species decision, on the 434 species every plotted model covers, with the
@@ -266,6 +269,51 @@ scored on the current WABAD annotation mapping (59,652 calls, 437 species inside
 the output list; 0.4% more calls than the counts in the table, 8% more in
 Africa).
 
+v2.5 is the 2.4 model with a larger classifier: **2,819 outputs** instead of
+1,013. The first 1,013 are the outputs of 2.0 to 2.4 in the same order; 1,511
+more bird species and 295 amphibians, mammals, insects, reptiles and a fish are
+added. It scores 671 WABAD species, 234 more than 2.4, and 70,706 annotated
+calls instead of 59,652. What changed from 2.4:
+
+- **Dataset v0.8.0:** the recordings of the new species, soundscape segments
+  with human annotations from 38 collections, and more examples of the six
+  non-bird sounds. A class the annotators of a soundscape did not label and the
+  teacher neither hears nor rules out is left out of the loss for that
+  segment.
+- **Opus round trips:** 10% of the training windows are encoded with Opus at
+  random settings and decoded again, for audio sent over a narrowband link.
+- **A second teacher:** a larger model of this family, trained on the 1,013
+  classes, runs on every training batch and adds a distillation term on the
+  first 1,013 outputs.
+
+The v2.5 column and the first v2.5 row are scored on the 437 species of 2.4, so
+they compare like for like. There v2.5 has 2.4's AUPRC (0.494 against 0.492)
+and a higher cMAP, but lower scores: at threshold 0.5 it finds 8% fewer calls
+(0.477 against 0.519), fewer in every region. At 0.25 it finds 0.544. A
+deployment that moves from 2.4 to 2.5 should lower its threshold. The 234 added
+species score lower than the first 437: window AUPRC 0.307 against 0.494 and
+cMAP 0.199 against 0.348; 71 of them reach a class AP of 0.3. Most have a few
+hundred training recordings.
+
+The non-bird outputs improve. On 10,043 clips from sites held out of training
+(3,475 with one of the six sounds, 6,568 without), the mean AP of the six
+outputs is 0.614 against 0.498 for 2.4 Raw:
+
+| Output | Clips | v2.4 Raw AP | v2.5 Raw AP | v2.5 recall @0.5 |
+|---|---:|---:|---:|---:|
+| Human | 550 | 0.552 | 0.614 | 0.355 |
+| Engine | 755 | 0.327 | 0.435 | 0.121 |
+| Power tools | 1,526 | 0.303 | 0.577 | 0.117 |
+| Siren | 78 | 0.809 | 0.856 | 0.795 |
+| Gun | 497 | 0.570 | 0.743 | 0.539 |
+| Dog | 69 | 0.430 | 0.460 | 0.304 |
+
+Engine and power tools rank well but rarely reach 0.5; use a lower threshold
+for them. On the 6,568 clips without any of the sounds, 3.5% raise a species
+output to 0.5 (2.4 Raw: 4.4%) and 2.1% a non-bird output (7.2%).
+
+INT8 keeps 97.2% of the float AUPRC (0.494 against 0.508).
+
 The INT8 conversion sets each activation's range at the 99.999th percentile of
 its values on the calibration data rather than at its min/max (see
 [Conversion](conversion.md#activation-ranges)). On this benchmark that took
@@ -311,7 +359,8 @@ firmware's 400 MHz times for every model.
 | `..._1K_V2.1_Raw_INT8` | 3,701,957 | 392.11 M | 32 ms | 0 ms | 32 ms | 49 (2 sw) |
 | `..._1K_V2.2_Raw_INT8` | 4,877,013 | 539.27 M | 62 ms | 0 ms | 62 ms | 82 (2 sw) |
 | `..._1K_V2.3_Raw_INT8` | 12,149,045 | 1,194.83 M | 91 ms | 0 ms | 91 ms | 82 (2 sw) |
-| **`..._1K_V2.4_Raw_INT8`** | 4,877,013 | 539.27 M | **62 ms** | 0 ms | **62 ms** | 82 (2 sw) |
+| `..._1K_V2.4_Raw_INT8` | 4,877,013 | 539.27 M | 62 ms | 0 ms | 62 ms | 82 (2 sw) |
+| **`..._3K_V2.5_Raw_INT8`** | 7,190,499 | 541.59 M | **69 ms** | 0 ms | **69 ms** | 82 (2 sw) |
 | BirdNET+ V3.0 preview 3.1 | 135,228,889 | — | — | — | — | — |
 
 The teacher is listed for scale only: **11x the parameters** of the largest model
@@ -326,7 +375,7 @@ device timings because it does not run on this class of hardware at all.
 - **Compute per chunk excludes reading the audio.** The board test also reports
   59 ms of SD-card read per chunk, which a deployment does not pay: a recorder's
   audio arrives from the microphone over DMA, already in RAM. Including it, the
-  test harness measures 81 ms (raw), 92 ms (2.1 Raw), 121 ms (2.2 and 2.4 Raw),
+  test harness measures 81 ms (raw), 92 ms (2.1 Raw), 121 ms (2.2 and 2.4 Raw), 128 ms (2.5 Raw),
   150 ms (2.3 Raw) and 112 ms per file (hybrid).
 - **NPU epochs** are the compiler's scheduling units; the software ones are the
   input quantize and output dequantize, which have run on the M55 in every
@@ -354,11 +403,18 @@ device timings because it does not run on this class of hardware at all.
 - **2.4 is 2.2's N6-B0 again:** the same 4.88 M parameters, 539 M MACs, 62 ms,
   5.6 MB as INT8 and 1,751 kB of NPU RAM, none in CPU RAM. Everything it gains
   over 2.2 comes from the data and the teacher.
+- **2.5 adds outputs, not layers:** the classifier grows from 1,013 to 2,819
+  outputs (7.19 M parameters, 542 M MACs, 7.9 MB as INT8, 8.2 MB of weights in
+  external flash). The backbone and its 1,751 kB of NPU RAM are 2.4's. The NPU
+  time rises from 62 to 69 ms: the larger classifier and the dequantization of
+  2,819 scores on the M55. The firmware keeps its score buffers in static
+  memory from 2.5.0, since 2,819 outputs overflow the 16 kB stack of earlier
+  firmware.
 - **The 2.0 hybrid build nearly fills the application SRAM:** code, labels and
   every buffer share 1 MB, and its 384 KB spectrogram buffer leaves 14 KB free
   (see [Hardware](firmware/hardware.md)).
 - At 22 ms per 2.5 s chunk, raw is **114x faster than real time** (2.1 Raw at
-  32 ms: 78x; 2.2 and 2.4 Raw at 62 ms: 40x; 2.3 Raw at 91 ms: 27x), so duty cycle rather
+  32 ms: 78x; 2.2 and 2.4 Raw at 62 ms: 40x; 2.5 Raw at 69 ms: 36x; 2.3 Raw at 91 ms: 27x), so duty cycle rather
   than throughput sets a recorder's power budget.
 
 ## Running a bundle on the board

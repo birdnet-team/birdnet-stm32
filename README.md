@@ -9,7 +9,7 @@
   <a href="https://github.com/birdnet-team/birdnet-stm32/actions/workflows/lint.yml"><img src="https://github.com/birdnet-team/birdnet-stm32/actions/workflows/lint.yml/badge.svg?branch=master" alt="Lint"></a>
   <a href="https://birdnet-team.github.io/birdnet-stm32"><img src="https://github.com/birdnet-team/birdnet-stm32/actions/workflows/docs.yml/badge.svg?branch=master" alt="Documentation build"></a>
   <a href="https://github.com/birdnet-team/birdnet-stm32/releases/latest"><img src="https://img.shields.io/github/v/release/birdnet-team/birdnet-stm32?display_name=tag&sort=semver" alt="Latest release"></a>
-  <a href="https://github.com/birdnet-team/birdnet-stm32/releases/latest"><img src="https://img.shields.io/badge/bird%20species-1%2C007-orange.svg" alt="Latest release: 1,007 bird species"></a>
+  <a href="https://github.com/birdnet-team/birdnet-stm32/releases/latest"><img src="https://img.shields.io/badge/bird%20species-2%2C518-orange.svg" alt="Latest release: 2,518 bird species"></a>
 </p>
 
 Bird sound classification for edge deployment on the [STM32N6570-DK](https://www.st.com/en/evaluation-tools/stm32n6570-dk.html) development board with neural processing unit (NPU).
@@ -28,7 +28,9 @@ from around the world. Release 2.4 ships a raw model on the N6-B0 backbone of
 2.2, trained on more data with the BirdNET+ V3.0 release as its teacher: 29%
 more of WABAD's annotated calls than 2.2 Raw at the same 62 ms and 5.6 MB, and
 95% of the calls of 2.3 Raw at 68% of its NPU time and 42% of its size; the
-hybrid model stays 2.0 Hybrid.
+hybrid model stays 2.0 Hybrid. Release 2.5 gives the 2.4 model 2,819 outputs:
+2,518 bird species, 295 amphibians, mammals, insects and reptiles, and six
+non-bird sounds, at 69 ms and 7.9 MB.
 
 ## Running the models anywhere: the reference implementation
 
@@ -112,17 +114,18 @@ ships every frontend, so the current models live in different releases:
 
 | Model | Release | Use it for |
 |---|---|---|
-| **`BirdNET_Tiny_N6_GLOBAL_1K_V2.4_Raw`** | [v2.4](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.4) (latest) | The recommended model: 1,007 bird species worldwide, all on the NPU, 62 ms per chunk, 5.6 MB |
+| **`BirdNET_Tiny_N6_GLOBAL_3K_V2.5_Raw`** | [v2.5](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.5) (latest) | The model with the most species: 2,518 birds, 295 other animals and six non-bird sounds, all on the NPU, 69 ms per chunk, 7.9 MB |
+| `BirdNET_Tiny_N6_GLOBAL_1K_V2.4_Raw` | [v2.4](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.4) | The small model: 1,007 bird species, 62 ms per chunk, 5.6 MB; 9% more of WABAD's calls than 2.5 Raw at threshold 0.5 on the species both cover |
 | `BirdNET_Tiny_N6_GLOBAL_1K_V2.3_Raw` | [v2.3](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.3) | The most accurate model: 5% more of WABAD's calls than 2.4 Raw, at 91 ms per chunk and 13.2 MB |
-| `BirdNET_Tiny_N6_GLOBAL_1K_V2.0_Hybrid` | [v2.0](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.0) | The current hybrid model; 2.1 to 2.4 have no hybrid model |
+| `BirdNET_Tiny_N6_GLOBAL_1K_V2.0_Hybrid` | [v2.0](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.0) | The current hybrid model; 2.1 to 2.5 have no hybrid model |
 
 ### What's in a bundle
 
 Every file shares one basename, `BirdNET_Tiny_N6_<REGION>_<SPECIES>_V<VERSION>`,
 with a `_Raw` or `_Hybrid` frontend suffix:
 
-- **`_Raw`** takes 2.5 s of audio; the whole pipeline runs on the NPU (121 ms per
-  file on the board for 2.4 Raw, 150 ms for 2.3 Raw, 82 ms for 2.0 Raw, including
+- **`_Raw`** takes 2.5 s of audio; the whole pipeline runs on the NPU (128 ms per
+  file on the board for 2.5 Raw, 121 ms for 2.4 Raw, 150 ms for 2.3 Raw, 82 ms for 2.0 Raw, including
   the SD-card read). This is the reference release model, and from 2.1 the most
   accurate one.
 - **`_Hybrid`** takes a spectrogram the firmware computes on the Cortex-M55
@@ -225,10 +228,12 @@ a public passive acoustic monitoring benchmark — 59,418 annotated calls across
 | `BirdNET_Tiny_N6_GLOBAL_1K_V2.1_Raw_INT8` | 0.274 | 0.241 | 0.356 | 3.70 M | 32 ms (all NPU) |
 | `BirdNET_Tiny_N6_GLOBAL_1K_V2.2_Raw_INT8` | 0.401 | 0.309 | 0.445 | 4.88 M | 62 ms (all NPU) |
 | `BirdNET_Tiny_N6_GLOBAL_1K_V2.3_Raw_INT8` | **0.547** | **0.362** | **0.510** | 12.15 M | 91 ms (all NPU) |
-| **`BirdNET_Tiny_N6_GLOBAL_1K_V2.4_Raw_INT8`** | 0.519 | 0.341 | 0.492 | 4.88 M | 62 ms (all NPU) |
+| `BirdNET_Tiny_N6_GLOBAL_1K_V2.4_Raw_INT8` | 0.519 | 0.341 | 0.492 | 4.88 M | 62 ms (all NPU) |
+| **`BirdNET_Tiny_N6_GLOBAL_3K_V2.5_Raw_INT8`**, the 437 species of 2.4 | 0.477 | 0.348 | 0.494 | 7.19 M | 69 ms (all NPU) |
+| **`BirdNET_Tiny_N6_GLOBAL_3K_V2.5_Raw_INT8`**, all 671 species it covers (70,706 calls) | 0.445 | 0.296 | 0.459 | 7.19 M | 69 ms (all NPU) |
 | BirdNET+ V3.0 preview 3.1, the teacher | 0.545 | 0.459 | 0.597 | 135 M | does not run on this hardware |
 
-![WABAD precision-recall curves by region for 2.3 Raw, 2.4 Raw, BirdNET+ V3.0 Release and BirdNET V2.4](docs/assets/wabad_pr_by_region.png)
+![WABAD precision-recall curves by region for 2.3 Raw, 2.4 Raw, 2.5 Raw, BirdNET+ V3.0 Release and BirdNET V2.4](docs/assets/wabad_pr_by_region.png)
 
 Precision against recall over every window-species decision, on the 434 species
 every plotted model covers; the BirdNET Tiny models in INT8 as flashed, the
@@ -257,8 +262,13 @@ trains it on dataset v0.6.0 with the BirdNET+ V3.0 Global 12K release as the
 teacher: 29% more calls than 2.2 Raw at the same 62 ms per chunk and 5.6 MB,
 and 5% fewer than 2.3 Raw (AUPRC 0.492 against 0.510) at 68% of its NPU time,
 keeping 98.0% of its float AUPRC in INT8. 2.4 Raw is scored on the current
-WABAD annotation mapping (59,652 calls, 437 species; +0.4%). 2.0 Hybrid stays
-the hybrid model.
+WABAD annotation mapping (59,652 calls, 437 species; +0.4%). 2.5 is the 2.4
+model with 2,819 outputs, trained on dataset v0.8.0: it scores 671 WABAD
+species, 234 more than 2.4. On the 437 species both cover it has the same AUPRC
+(0.494 against 0.492) but lower scores: at threshold 0.5 it finds 8% fewer
+calls, at 0.25 it finds 0.544 of them. The added species score lower (AUPRC
+0.307). It keeps 97.2% of its float AUPRC in INT8 and takes 69 ms per chunk and
+7.9 MB. 2.0 Hybrid stays the hybrid model.
 
 Per-version history and what each metric means:
 [Pre-trained Models](https://birdnet-team.github.io/birdnet-stm32/pretrained-models/#benchmark-results).
