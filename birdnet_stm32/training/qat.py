@@ -653,6 +653,8 @@ def run_qat(args: argparse.Namespace) -> None:
                 field_table=load_field_table(args.field_table),
                 field_share=args.field_share,
                 field_per_recording=args.field_per_recording,
+                field_set_cap=args.field_set_cap,
+                field_empty_cap=args.field_empty_cap,
             )
         print(
             f"[QAT] Class cap {args.class_cap_per_epoch} per epoch"

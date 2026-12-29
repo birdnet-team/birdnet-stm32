@@ -44,6 +44,7 @@ from birdnet_stm32.data.worker import _init_worker, _process_file
 
 EMBED_BATCH = 256
 FIT_BATCH = 1024
+RANGE_SAMPLES = 200  # recordings per class that measure each output's highest logit
 
 
 # ----------------------------------------------------------------------------------------------- metrics
@@ -315,6 +316,21 @@ def capped_epochs(
         return rng.permutation(np.array([row_of[p] for p in files], dtype=np.int64))
 
     return epoch_rows
+
+
+def class_logit_max(
+    emb, ok: np.ndarray, cls: np.ndarray, w: np.ndarray, b: np.ndarray, per_class: int = RANGE_SAMPLES, seed: int = 0
+) -> np.ndarray:
+    """Highest logit of every class over up to ``per_class`` cached recordings of each class (and of noise)."""
+    rows = np.random.default_rng(seed).permutation(np.flatnonzero(ok == 1))
+    rows = rows[np.argsort(cls[rows], kind="stable")]
+    sizes = np.unique(cls[rows], return_counts=True)[1]
+    rank = np.concatenate([np.arange(n) for n in sizes])
+    rows = np.sort(rows[rank < per_class])
+    top = np.full(w.shape[1], -np.inf, np.float32)
+    for i in range(0, len(rows), FIT_BATCH):
+        top = np.maximum(top, (np.asarray(emb[rows[i : i + FIT_BATCH]], np.float32) @ w + b).max(axis=0))
+    return top
 
 
 def replace_head(model: tf.keras.Model, w: np.ndarray, b: np.ndarray) -> tf.keras.Model:

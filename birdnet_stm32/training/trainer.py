@@ -165,6 +165,7 @@ def train_model(
     weight_decay: float = 0.0,
     loss_fn: str | tf.keras.losses.Loss | None = None,
     gradient_clip_norm: float = 1.0,
+    embedding_gain_cap: float = 0.0,
     resume: bool = False,
     prepare_model: Callable[[tf.keras.Model], None] | None = None,
     extra_callbacks: list[tf.keras.callbacks.Callback] | None = None,
@@ -206,6 +207,7 @@ def train_model(
         weight_decay: Weight decay factor (only used by 'adamw').
         loss_fn: Optional custom loss function. Defaults to ``binary_crossentropy``.
         gradient_clip_norm: Max gradient norm for clipping (0 = disabled).
+        embedding_gain_cap: Largest gain of the batch norm in front of the embedding (0 = no cap).
         prepare_model: Called on the model before training, also on one a resume reloaded (training-only
             settings that the checkpoint does not carry).
         resume: If True, reload the model from the checkpoint and continue from
@@ -300,6 +302,11 @@ def train_model(
     print(f"LR schedule: {warmup_epochs:g} warmup epoch(s) -> cosine decay over {epochs} epochs.")
 
     opt = _build_optimizer(optimizer, lr_schedule, weight_decay, gradient_clip_norm)
+
+    from birdnet_stm32.training.embedding_gain import EmbeddingGainMonitor, cap_embedding_gain
+
+    if embedding_gain_cap > 0:
+        cap_embedding_gain(model, embedding_gain_cap)
 
     if loss_fn is None or loss_fn == "binary_crossentropy":
         from birdnet_stm32.training.masked_loss import masked_bce
@@ -444,6 +451,7 @@ def train_model(
     if not any(isinstance(callback, FileCmap) for callback in callbacks):
         callbacks.insert(0, ExactCmap(val_dataset, val_steps))
     callbacks += [
+        EmbeddingGainMonitor(),
         tf.keras.callbacks.EarlyStopping(
             monitor=checkpoint_monitor,
             patience=patience,

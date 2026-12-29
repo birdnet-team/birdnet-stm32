@@ -57,31 +57,34 @@ def mixup_batch(
     b = tf.shape(samples)[0]
     if alpha <= 0 or probability <= 0:
         return samples, labels, tf.zeros([b], tf.float32)
-    num_mix = tf.cast(tf.floor(tf.cast(b, tf.float32) * probability), tf.int32)
-    chosen = tf.random.shuffle(tf.range(b))[:num_mix]
-    mixed = tf.scatter_nd(chosen[:, None], tf.ones([num_mix], tf.float32), [b])
+    n = tf.cast(tf.floor(tf.cast(b, tf.float32) * probability), tf.int32)
+    chosen = tf.random.shuffle(tf.range(b))[:n]
+    mixed = tf.scatter_nd(chosen[:, None], tf.ones([n], tf.float32), [b])
     if cooccurrence is None:
-        partners = tf.random.uniform([b, 2], maxval=b, dtype=tf.int32)
+        partners = tf.random.uniform([n, 2], maxval=b, dtype=tf.int32)
     else:
         primary = tf.argmax(labels, axis=1, output_type=tf.int32)
         labelled = tf.reduce_max(labels, axis=1) > 0
-        ok = tf.gather(tf.gather(cooccurrence, primary), primary, axis=1) > 0  # [B, B]
-        ok = ok | ~(labelled[:, None] & labelled[None, :])
+        ok = tf.gather(tf.gather(cooccurrence, tf.gather(primary, chosen)), primary, axis=1) > 0  # [n, B]
+        ok = ok | ~(tf.gather(labelled, chosen)[:, None] & labelled[None, :])
         partners = tf.random.categorical(tf.where(ok, 0.0, -1e9), 2, dtype=tf.int32)
-    sources = tf.concat([tf.range(b)[:, None], partners], axis=1)
-    third = tf.cast(tf.random.uniform([b]) < 0.5, tf.float32)
-    active = tf.stack([tf.ones([b]), tf.ones([b]), third], axis=1)
-    gains = tf.random.gamma([b, 3], alpha) * active + 1e-12 * active
+    sources = tf.concat([chosen[:, None], partners], axis=1)  # [n, 3]
+    third = tf.cast(tf.random.uniform([n]) < 0.5, tf.float32)
+    active = tf.stack([tf.ones([n]), tf.ones([n]), third], axis=1)
+    gains = tf.random.gamma([n, 3], alpha) * active + 1e-12 * active
     gains = gains / tf.reduce_sum(gains, axis=1, keepdims=True)
     extra = tf.ones([tf.rank(samples) - 1], tf.int32)
-    blend = tf.reduce_sum(tf.reshape(gains, tf.concat([[b, 3], extra], 0)) * tf.gather(samples, sources), axis=1)
+    blend = tf.reduce_sum(tf.reshape(gains, tf.concat([[n, 3], extra], 0)) * tf.gather(samples, sources), axis=1)
     gathered = tf.gather(labels, sources)
     merged = tf.reduce_max(gathered * active[:, :, None], axis=1)
     # A class one source does not know (target -1) stays unknown in the mix unless another source has it present.
     unknown = tf.reduce_any((gathered < 0) & (active[:, :, None] > 0), axis=1)
     merged = tf.where(unknown & (merged < 0.5), -1.0, merged)
-    m = tf.reshape(mixed, tf.concat([[b], extra], 0))
-    return m * blend + (1.0 - m) * samples, mixed[:, None] * merged + (1.0 - mixed[:, None]) * labels, mixed
+    return (
+        tf.tensor_scatter_nd_update(samples, chosen[:, None], blend),
+        tf.tensor_scatter_nd_update(labels, chosen[:, None], merged),
+        mixed,
+    )
 
 
 def estimate_samples_per_epoch(n_files: int, max_chunks_per_file: int = 1) -> int:
@@ -347,6 +350,8 @@ def load_dataset(
         field=kwargs.get("field_table"),
         field_share=float(kwargs.get("field_share", 0.5)),
         per_recording=int(kwargs.get("field_per_recording", 2)),
+        set_cap=int(kwargs.get("field_set_cap", 0) or 0),
+        empty_cap=int(kwargs.get("field_empty_cap", 0) or 0),
     )
     layout = chunk_layout(sample_shape, num_classes, embedding_dim, aux_dim)
 

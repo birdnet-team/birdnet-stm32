@@ -518,6 +518,12 @@ def get_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument("--dropout", type=float, default=0.5, help="Dropout rate before classifier head")
+    parser.add_argument(
+        "--drop_connect",
+        type=float,
+        default=0.2,
+        help="Stochastic-depth rate of the EfficientNet backbones' last block, rising linearly from 0 at the first",
+    )
     parser.add_argument("--optimizer", type=str, default="adam", choices=["adam", "sgd", "adamw"], help="Optimizer")
     parser.add_argument("--weight_decay", type=float, default=0.0, help="Weight decay (adamw only)")
     parser.add_argument("--val_split", type=float, default=0.2, help="Validation split ratio")
@@ -525,6 +531,12 @@ def get_args() -> argparse.Namespace:
         "--checkpoint_path", type=str, default="checkpoints/best_model.keras", help="Output checkpoint path (.keras)"
     )
     parser.add_argument("--grad_clip", type=float, default=1.0, help="Max gradient norm for clipping (0 = disabled)")
+    parser.add_argument(
+        "--embedding_gain_cap",
+        type=float,
+        default=0.0,
+        help="Largest gain of the batch norm in front of the embedding, with its offset at most 0 (0 = no cap)",
+    )
     parser.add_argument(
         "--field_table",
         type=str,
@@ -536,6 +548,18 @@ def get_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--field_per_recording", type=int, default=2, help="Max segments of one field recording per class and epoch"
+    )
+    parser.add_argument(
+        "--field_set_cap",
+        type=int,
+        default=0,
+        help="Max labeled field clips of one dataset offered per epoch, rotating (needs the table's set column; 0 = off)",
+    )
+    parser.add_argument(
+        "--field_empty_cap",
+        type=int,
+        default=0,
+        help="Max field clips without a positive label (noise folder) offered per epoch, over all datasets (0 = off)",
     )
     parser.add_argument(
         "--opus_share",
@@ -656,6 +680,8 @@ def get_args() -> argparse.Namespace:
         parser.error("--teacher_embedding_weight > 0 needs a --teacher_cache that holds emb.npy")
     if args.field_table and args.class_cap_per_epoch <= 0:
         parser.error("--field_table shapes the per-epoch class cap: it needs --class_cap_per_epoch > 0")
+    if (args.field_set_cap > 0 or args.field_empty_cap > 0) and not args.field_table:
+        parser.error("--field_set_cap and --field_empty_cap need a --field_table with a set column")
     if args.teacher_embedding_weight > 0 and (args.qat or args.linear_probe):
         parser.error("--teacher_embedding_weight applies to float training only (not --qat or --linear_probe)")
     if args.aux_table:
@@ -844,6 +870,8 @@ def main():
             field=load_field_table(args.field_table),
             field_share=args.field_share,
             per_recording=args.field_per_recording,
+            set_cap=args.field_set_cap,
+            empty_cap=args.field_empty_cap,
         )
         print(
             f"Field table: {len(field_kwargs['field'])} field clips, share {args.field_share}, {args.field_per_recording} per recording"
@@ -856,11 +884,22 @@ def main():
                 field_table=field_kwargs["field"],
                 field_share=args.field_share,
                 field_per_recording=args.field_per_recording,
+                field_set_cap=args.field_set_cap,
+                field_empty_cap=args.field_empty_cap,
             )
         floor_note = f", floor {args.class_floor_per_epoch}" if args.class_floor_per_epoch else ""
+        epoch_files = len(
+            ClassCappedPasses(
+                train_paths,
+                args.class_cap_per_epoch,
+                rng=random.Random(args.seed),
+                floor=args.class_floor_per_epoch,
+                **field_kwargs,
+            )
+        )
         print(
             f"Per-epoch class cap {args.class_cap_per_epoch}{floor_note}: "
-            f"{len(ClassCappedPasses(train_paths, args.class_cap_per_epoch, floor=args.class_floor_per_epoch, **field_kwargs))} "
+            f"{epoch_files} "
             f"draws from {len(train_paths)} training files per epoch"
         )
     if train_loader_control is not None:
@@ -953,11 +992,8 @@ def main():
         **val_kwargs,
     )
 
-    epoch_files = (
-        len(ClassCappedPasses(train_paths, args.class_cap_per_epoch, floor=args.class_floor_per_epoch, **field_kwargs))
-        if args.class_cap_per_epoch > 0
-        else len(train_paths)
-    )
+    if args.class_cap_per_epoch <= 0:
+        epoch_files = len(train_paths)
     steps_per_epoch = args.steps_per_epoch or max(
         1, math.ceil(estimate_samples_per_epoch(epoch_files, args.max_chunks_per_file) / float(args.batch_size))
     )
@@ -989,6 +1025,7 @@ def main():
         raw_exposure_gain=args.raw_exposure_gain,
         raw_exposure_mode="compress",
         dropout_rate=args.dropout,
+        drop_connect=args.drop_connect,
     )
     # Per-layer MACs and N6 compatibility, rather than a plain Keras summary:
     # on this target the MAC budget and op support decide whether the model is
@@ -1175,6 +1212,7 @@ def main():
             optimizer=args.optimizer,
             weight_decay=args.weight_decay,
             gradient_clip_norm=args.grad_clip,
+            embedding_gain_cap=args.embedding_gain_cap,
             resume=args.resume,
             prepare_model=_arm_raw_spec_augment,
             extra_callbacks=extra_callbacks,

@@ -104,6 +104,12 @@ class ClassCappedPasses:
     files (each repeat is cropped and augmented anew by the worker) up to ``floor`` draws, but at
     most ``FLOOR_MAX_REPEAT`` times its own count, so rare classes keep a minimum share of a pass
     when the cap is large.
+
+    ``set_cap`` and ``empty_cap`` keep one large dataset from filling a pass. They apply to field
+    clips whose table entry names a dataset (site, recording, set): a pass offers the class draw at
+    most ``set_cap`` labeled clips of one set, and at most ``empty_cap`` clips without a positive
+    label (noise folders) over all sets. Larger pools rotate: each pass continues through a shuffled
+    order, so every clip is offered over successive passes.
     """
 
     def __init__(
@@ -115,6 +121,8 @@ class ClassCappedPasses:
         field_share: float = 0.5,
         per_recording: int = 2,
         floor: int = 0,
+        set_cap: int = 0,
+        empty_cap: int = 0,
     ):
         self.cap = int(cap)
         self.floor = max(0, int(floor))
@@ -123,15 +131,28 @@ class ClassCappedPasses:
         self.per_recording = max(1, int(per_recording))
         groups: dict[str, list[str]] = {}
         sites: dict[str, dict[str, dict[str, list[str]]]] = {}
+        pools: dict[str | None, list[tuple]] = {}  # set (None: no positive label) -> (class, site, recording, path)
         for p in file_paths:
             parts = p.replace("\\", "/").split("/")
             k = parts[-2]
             info = field.get(os.path.splitext(parts[-1])[0]) if field else None
-            if info is not None and k.lower() not in NOISE_CLASSES:
-                site, rec = info
+            empty = k.lower() in NOISE_CLASSES
+            if info is not None and len(info) > 2 and (empty_cap if empty else set_cap) > 0:
+                pools.setdefault(None if empty else info[2], []).append((k, info[0], info[1], p))
+            elif info is not None and not empty:
+                site, rec = info[:2]
                 sites.setdefault(k, {}).setdefault(site, {}).setdefault(rec, []).append(p)
             else:
                 groups.setdefault(k, []).append(p)
+        self.pools: list[tuple[int, list[tuple]]] = []  # pools above their cap: (cap, clips)
+        for name, clips in pools.items():
+            limit = int(empty_cap if name is None else set_cap)
+            if len(clips) > limit:
+                self.pools.append((limit, clips))
+                for k, *_ in clips:
+                    groups.setdefault(k, [])
+            else:
+                self._add(groups, sites, clips)
         for k in sites:
             groups.setdefault(k, [])
         self.groups = groups  # focal (or all, without a field table) files per class
@@ -139,6 +160,47 @@ class ClassCappedPasses:
         self.order = {k: [] for k in groups}
         self.rec_order: dict[tuple[str, str, str], list[str]] = {}
         self.rec_start: dict[tuple[str, str], int] = {}
+        self.pool_order: list[list[tuple]] = [[] for _ in self.pools]
+        self.offered: list[tuple] = []
+        if self.pools:
+            self._rotate()
+
+    @staticmethod
+    def _add(groups: dict, sites: dict, clips: list[tuple]) -> None:
+        for k, site, rec, p in clips:
+            if k.lower() in NOISE_CLASSES:
+                groups.setdefault(k, []).append(p)
+            else:
+                sites.setdefault(k, {}).setdefault(site, {}).setdefault(rec, []).append(p)
+
+    def _rotate(self) -> None:
+        """Replace the offered clips of the capped pools by the next ones, for the coming pass."""
+        gone = {c[3] for c in self.offered}
+        for k in {c[0] for c in self.offered if c[0].lower() in NOISE_CLASSES}:
+            self.groups[k] = [p for p in self.groups[k] if p not in gone]
+        for k, site, rec in {c[:3] for c in self.offered if c[0].lower() not in NOISE_CLASSES}:
+            recs = self.sites[k][site]
+            recs[rec] = [p for p in recs[rec] if p not in gone]
+            self.rec_order.pop((k, site, rec), None)
+            if not recs[rec]:
+                del recs[rec]
+            if not recs:
+                del self.sites[k][site]
+        self.offered = []
+        for i, (limit, clips) in enumerate(self.pools):
+            take: list[tuple] = []
+            while len(take) < limit:
+                if not self.pool_order[i]:
+                    # A new round starts within this pass: clips already taken go to its end.
+                    taken = {c[3] for c in take}
+                    order = [c for c in clips if c[3] not in taken]
+                    self.rng.shuffle(order)
+                    self.pool_order[i] = order + take
+                n = limit - len(take)
+                take = take + self.pool_order[i][:n]
+                self.pool_order[i] = self.pool_order[i][n:]
+            self.offered += take
+        self._add(self.groups, self.sites, self.offered)
 
     def _cap(self, k: str) -> int:
         return len(self.groups[k]) if k.lower() in NOISE_CLASSES else self.cap
@@ -160,6 +222,7 @@ class ClassCappedPasses:
         return min(self.floor, FLOOR_MAX_REPEAT * n)
 
     def __len__(self) -> int:
+        """Draws of the coming pass (with rotating pools, passes differ slightly)."""
         total = 0
         for k, paths in self.groups.items():
             n_field = self._field_plan(k)
@@ -230,6 +293,8 @@ class ClassCappedPasses:
                 extra -= len(again[:extra])
             out.extend(drawn)
         self.rng.shuffle(out)
+        if self.pools:
+            self._rotate()
         return out
 
 
@@ -292,6 +357,8 @@ def sample_stream(
     field: dict[str, tuple[str, str]] | None = None,
     field_share: float = 0.5,
     per_recording: int = 2,
+    set_cap: int = 0,
+    empty_cap: int = 0,
     inflight: Callable[[], int] | None = None,
     report: Callable[[str, Any], None] | None = None,
     reclaim: Callable[[], None] | None = None,
@@ -308,7 +375,14 @@ def sample_stream(
     max_chunks_per_file = int(worker_cfg["max_chunks_per_file"])
     capped = (
         ClassCappedPasses(
-            file_paths, class_cap, field=field, field_share=field_share, per_recording=per_recording, floor=class_floor
+            file_paths,
+            class_cap,
+            field=field,
+            field_share=field_share,
+            per_recording=per_recording,
+            floor=class_floor,
+            set_cap=set_cap,
+            empty_cap=empty_cap,
         )
         if class_cap > 0
         else None

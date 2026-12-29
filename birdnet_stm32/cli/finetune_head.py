@@ -6,7 +6,6 @@ Run it on a trained float checkpoint, before ``equalize`` and ``convert``. Only 
 import argparse
 import json
 import os
-import shutil
 from pathlib import Path
 
 from birdnet_stm32.cli.train import CLASS_CAP_PER_EPOCH, TEACHER_WEIGHT
@@ -51,6 +50,8 @@ def get_args() -> argparse.Namespace:
     p.add_argument("--field_table", default="", help="Field clips table, as in train (the class cap's field share)")
     p.add_argument("--field_share", type=float, default=0.5)
     p.add_argument("--field_per_recording", type=int, default=2)
+    p.add_argument("--field_set_cap", type=int, default=0, help="As in train")
+    p.add_argument("--field_empty_cap", type=int, default=0, help="As in train")
     p.add_argument("--class_cap_per_epoch", type=int, default=CLASS_CAP_PER_EPOCH, help="0 = every file every epoch")
     p.add_argument("--epochs", type=int, default=HEAD_EPOCHS)
     p.add_argument("--patience", type=int, default=HEAD_PATIENCE, help="Epochs without validation gain before stopping")
@@ -78,7 +79,7 @@ def main() -> None:
         args.model_config = os.path.splitext(args.checkpoint_path)[0] + "_model_config.json"
     if not os.path.isfile(args.model_config):
         raise FileNotFoundError(f"Model config JSON not found: {args.model_config}")
-    cfg = json.loads(Path(args.model_config).read_text())  # read as is: the config is copied verbatim
+    cfg = json.loads(Path(args.model_config).read_text())
     classes = cfg["class_names"]
     if args.teacher_weight is None:
         args.teacher_weight = TEACHER_WEIGHT if args.teacher_cache else 0.0
@@ -143,6 +144,8 @@ def main() -> None:
             field=load_field_table(args.field_table),
             field_share=args.field_share,
             per_recording=args.field_per_recording,
+            set_cap=args.field_set_cap,
+            empty_cap=args.field_empty_cap,
         )
     epoch_rows = hf.capped_epochs(
         (t / "files.txt").read_text().splitlines(), ok, args.class_cap_per_epoch, field_kwargs, seed=args.seed
@@ -176,7 +179,9 @@ def main() -> None:
     hf.replace_head(model, w, b)
     model.save(out)
     out_cfg = out.with_name(out.stem + "_model_config.json")
-    shutil.copyfile(args.model_config, out_cfg)  # only pred's weights changed
+    # The config stays as it is but for each output's highest logit, from which convert sets an output step per class.
+    cfg["class_logit_max"] = [round(float(v), 2) for v in hf.class_logit_max(emb, ok, cls, w, b)]
+    out_cfg.write_text(json.dumps(cfg, indent=2) + "\n")
     report = {
         "checkpoint": str(args.checkpoint_path),
         "training_files": int((ok == 1).sum()),
