@@ -10,7 +10,9 @@ tf = pytest.importorskip("tensorflow", reason="TensorFlow required for the augme
 from test_input_lengths import TestOptions as LengthOptions
 from test_input_lengths import audio, dataset, recording
 
-from birdnet_edge.audio.augmentation import AUDIO_STEP, round_audio
+from birdnet_edge.audio.augmentation import round_audio
+
+AUDIO_STEP = 2 / 255  # the input step of a released INT8 model: 0.0078431, zero point 0
 
 
 class TestAudioRounding:

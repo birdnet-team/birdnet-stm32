@@ -14,7 +14,7 @@ from test_builder import tiny_model
 
 from birdnet_edge.data.feeder import LengthPlan
 from birdnet_edge.data.generator import load_dataset, mixup_batch
-from birdnet_edge.models.any_length import MapGeometry, StretchPooling, any_length_network
+from birdnet_edge.models.any_length import MapGeometry, StretchPooling, any_length_network, stretch_frames
 from birdnet_edge.training.input_lengths import (
     InputLength,
     InputLengthModel,
@@ -29,8 +29,30 @@ LENGTHS = "1.25:0.2,2.5:0.3,3:0.2,5:0.2,10:0.1"
 
 
 def model_at(chunk_duration=2.5, spec_width=128):
-    """A tiny model with a hop of 150 samples at 8 kHz: 128 frames fill 2.5 s, 160 frames 3 s."""
-    return tiny_model(sample_rate=SR, chunk_duration=chunk_duration, spec_width=spec_width)
+    """A tiny model with a hop of 150 samples at 8 kHz: 128 frames fill 2.5 s, 160 frames 3 s.
+
+    Untrained, it gives 0.5 for every input. Its batch norm statistics are therefore those of its own activations and
+    its final layer is scaled up, so that its scores differ between inputs and stretches.
+    """
+    m = tiny_model(sample_rate=SR, chunk_duration=chunk_duration, spec_width=spec_width)
+    for layer in m.layers:
+        if isinstance(layer, tf.keras.layers.BatchNormalization):
+            layer.momentum = 0.0
+    for _ in range(2 * len(m.layers)):
+        m(audio(chunk_duration, 8, seed=1), training=True)
+    for layer in m.layers:
+        if isinstance(layer, tf.keras.layers.BatchNormalization):
+            layer.momentum = 0.99
+    head = m.get_layer("pred")
+    spread = np.std(tf.keras.Model(m.inputs, m.get_layer("gap").output)(audio(chunk_duration, 8)), axis=0).mean()
+    head.kernel.assign(head.kernel / spread)
+    return m
+
+
+def assert_varied(scores):
+    """The scores differ from row to row, so a comparison with them can fail."""
+    ordered = np.sort(np.asarray(scores).reshape(-1, np.shape(scores)[-1]), axis=0)
+    assert np.diff(ordered, axis=0).max(axis=1).min() > 1e-3 and np.std(ordered, axis=0).min() > 0.02
 
 
 @pytest.fixture(scope="module")
@@ -40,7 +62,13 @@ def model():
 
 
 def audio(seconds, n=3, seed=0):
-    x = np.random.default_rng(seed).uniform(-1, 1, (n, int(seconds * SR), 1)).astype(np.float32)
+    """Noise in bursts of random loudness and color, peak-normalized."""
+    rng = np.random.default_rng(seed)
+    x = rng.uniform(-1, 1, (n, int(seconds * SR)))
+    burst = rng.uniform(0, 1, (n, x.shape[1] // 2000 + 1)) ** 4
+    x *= np.repeat(burst, 2000, axis=1)[:, : x.shape[1]]
+    x += np.sin(np.cumsum(np.repeat(rng.uniform(0.2, 2.5, burst.shape), 2000, axis=1), axis=1))[:, : x.shape[1]] * 0.3
+    x = x[:, :, None].astype(np.float32)
     return x / np.abs(x).max(axis=1, keepdims=True)
 
 
@@ -57,6 +85,7 @@ class TestParse:
 class TestNetwork:
     def test_equals_the_model_at_the_chunk_length(self, model):
         scores, embedding = any_length_network(model)(audio(2.5), training=False)
+        assert_varied(scores)
         pooled = tf.keras.Model(model.inputs, model.get_layer("gap").output)
         np.testing.assert_allclose(scores, model(audio(2.5), training=False), atol=1e-6)
         np.testing.assert_allclose(embedding, pooled(audio(2.5), training=False), atol=1e-6)
@@ -66,6 +95,7 @@ class TestNetwork:
         assert fixed.get_layer("audio_frontend").geom.hop == model.get_layer("audio_frontend").geom.hop
         fixed.set_weights(model.get_weights())
         scores, _ = any_length_network(model)(audio(3), training=False)
+        assert_varied(scores)
         np.testing.assert_allclose(scores, fixed(audio(3), training=False), atol=1e-6)
 
     @pytest.mark.parametrize("seconds", [5, 7, 10])
@@ -74,7 +104,7 @@ class TestNetwork:
         network = any_length_network(model)
         width = geometry.frames(x.shape[1])
         last = width - geometry.stretch
-        first = [*range(0, last, geometry.step), last]
+        first = [f for f in range(0, last, geometry.step) if f == 0 or last - f >= 4] + [last]
         assert len(geometry.stretch_starts(x.shape[1])) == len(first)
         # The feature map from the shared layers, pooled by hand.
         feature_map = tf.keras.Model(network.inputs, network.get_layer("stretch_pooling").input)(x, training=False)
@@ -83,11 +113,14 @@ class TestNetwork:
             [head(tf.reduce_mean(feature_map[:, :, f : f + geometry.stretch], axis=[1, 2])) for f in first], 1
         )
         scores, embedding = network(x, training=False)
+        assert_varied(want)
         np.testing.assert_allclose(scores, want.reshape(-1, 3), atol=1e-6)
         assert embedding.shape == (len(x) * len(first), 32)
 
-    def test_starts_are_the_audio_of_the_stretches(self, model):
+    def test_starts_are_the_audio_of_the_stretches(self):
         """A stretch of a long input scores about like the chunk cut there (the borders of the convolutions differ)."""
+        tf.keras.utils.set_random_seed(0)
+        model = tiny_model(sample_rate=SR, chunk_duration=2.5, spec_width=128)  # linear in its input, near enough
         t = np.arange(10 * SR) / SR
         x = np.where((t > 6) & (t < 6.4), np.sin(2 * np.pi * 900 * t), 1e-3 * np.sin(2 * np.pi * 300 * t))
         geometry = MapGeometry.of(model)
@@ -109,12 +142,19 @@ class TestNetwork:
         assert [len(geometry.stretch_starts(int(s * SR))) for s in (1.25, 2, 2.5, 3)] == [1, 1, 1, 1]
         assert len(geometry.stretch_starts(4 * SR)) > 1
 
-    def test_no_stretch_twice_when_the_steps_end_at_the_border(self):
-        pooled = StretchPooling(4, 2, 5)(tf.reshape(tf.range(8.0), [1, 1, 8, 1]))
-        np.testing.assert_allclose(pooled[:, 0], [1.5, 3.5, 5.5])
-        np.testing.assert_allclose(
-            StretchPooling(4, 2, 5)(tf.reshape(tf.range(7.0), [1, 1, 7, 1]))[:, 0], [1.5, 3.5, 4.5]
-        )
+    @pytest.mark.parametrize(
+        "width, first",
+        [
+            (7, [0]), (14, [0]), (17, [0]), (18, [0, 4]), (28, [0, 7, 14]), (29, [0, 7, 15]), (31, [0, 7, 17]),
+            (32, [0, 7, 14, 18]), (37, [0, 7, 14, 23]), (40, [0, 7, 14, 21, 26]), (58, [0, 7, 14, 21, 28, 35, 44]),
+        ],
+    )  # fmt: skip
+    def test_the_last_stretch_replaces_one_that_starts_close_to_it(self, width, first):
+        """The feature map of the released design: 14 frames per chunk, one mean up to 17."""
+        starts, size = stretch_frames(width, 14, 7, 17)
+        assert starts.numpy().tolist() == first and int(size) == (14 if len(first) > 1 else width)
+        pooled = StretchPooling(14, 7, 17)(tf.reshape(tf.range(float(width)), [1, 1, width, 1]))
+        np.testing.assert_allclose(pooled[:, 0], [f + (int(size) - 1) / 2 for f in first], rtol=1e-6)
 
     def test_the_saved_model_keeps_its_length(self, tmp_path):
         from birdnet_edge.models.runners import load_keras_model
@@ -125,6 +165,7 @@ class TestNetwork:
         m.save(tmp_path / "m.keras")
         loaded = load_keras_model(str(tmp_path / "m.keras"))
         assert loaded.input_shape == (None, int(2.5 * SR), 1)
+        assert_varied(m(audio(2.5), training=False))
         np.testing.assert_allclose(loaded(audio(2.5), training=False), m(audio(2.5), training=False), atol=1e-6)
 
     def test_frames_that_do_not_fill_the_chunk_are_refused(self):
@@ -213,8 +254,39 @@ class TestLoader:
         assert seen == {1.25, 2.5, 3.0, 5.0, 10.0}
         assert len(positions) > 50 and min(checked.values()) > 20
 
-    def test_a_stretch_without_a_teacher_window_takes_the_label(self, model, tmp_path, cache):
+    @pytest.mark.parametrize("seconds", [2.5, 10.0])
+    def test_the_label_counts_where_the_teacher_hears_it_best(self, model, tmp_path, cache, seconds):
+        """Call at 14 to 15 s and a weaker one at 20 s: one stretch has the label, the others the teacher's score."""
+        lengths = plan_input_lengths([(seconds, 1.0)], model)
+        rows = np.zeros((len(GRID), 3), np.float16)
+        rows[:, 0] = np.where((GRID < 15) & (GRID + 3 > 14), 0.9, np.where((GRID < 21) & (GRID + 3 > 20), 0.4, 0.05))
+        rows[:, 2] = 0.05  # named by the sidecar, never heard
+        np.save(cache / "mapped.npy", rows)
+        np.save(cache / "final.npy", np.zeros(len(GRID), bool))
+        meta = json.loads((cache / "meta.json").read_text())
+        (cache / "meta.json").write_text(json.dumps({**meta, "teacher_mask": [True, False, True]}))
+        ds = dataset(
+            [recording(tmp_path)], CLASSES, lengths, teacher_cache=cache, teacher_weight=0.5, teacher_embeddings=True,
+            teacher_background=True, crop_policy="energy", label_sidecar={"rec": ((1, 2), ())},
+        )  # fmt: skip
+        n, held = len(lengths[0].starts), 0
+        for _, (y, emb, _) in ds.take(60):
+            y, heard = y.numpy().reshape(2, n, 3), emb.numpy()[:, 0].reshape(2, n).astype(int)
+            for target, windows in zip(y, heard, strict=True):
+                scores = rows[windows, 0].astype(np.float32)
+                best = int(np.argmax(scores))
+                want = np.where(scores >= 0.8, 1.0, np.where(scores >= 0.3, scores, 0.5 * scores))
+                want[best] = 0.5 + 0.5 * scores[best]
+                np.testing.assert_allclose(target[:, 0], want, atol=1e-6)
+                np.testing.assert_array_equal(target[:, 1], 1.0)  # the teacher does not know this one
+                np.testing.assert_allclose(target[:, 2], [0.525] + [0.025] * (n - 1), atol=1e-4)
+                held += scores.max() > 0.8
+        assert held > 10
+
+    def test_a_stretch_without_a_teacher_window_is_masked(self, model, tmp_path, cache):
         lengths = plan_input_lengths([(10.0, 1.0)], model)
+        meta = json.loads((cache / "meta.json").read_text())
+        (cache / "meta.json").write_text(json.dumps({**meta, "teacher_mask": [True, False, True]}))
         ds = dataset(
             [recording(tmp_path, seconds=60.0)], CLASSES, lengths, teacher_cache=cache, teacher_weight=0.5,
             teacher_embeddings=True, crop_policy="energy",
@@ -225,7 +297,7 @@ class TestLoader:
                 for j, offset in enumerate(lengths[0].starts):
                     if start_of(x[i].numpy()) + offset > 31:
                         k = i * len(lengths[0].starts) + j
-                        np.testing.assert_array_equal(y[k], [1, 0, 0])
+                        np.testing.assert_array_equal(y[k], [-1, 0, -1])
                         assert valid[k] == 0
                         found += 1
         assert found
@@ -370,6 +442,22 @@ class TestTraining:
         assert len(traces) == after_one_step
         assert np.abs(student.get_layer("pred").kernel.numpy() - before).max() > 0
         assert wrapped(audio(2.5), training=False).shape == (3, 3)
+
+    def test_a_bad_batch_leaves_the_weights_finite(self):
+        tf.keras.utils.set_random_seed(0)
+        student = model_at()
+        wrapped = InputLengthModel(student, any_length_network(student))
+        wrapped.compile(optimizer="adam", loss=masked_bce)
+        x, y = audio(5.0, 2), np.full((4, 3), 0.5, np.float32)
+        broken, unlabeled = x.copy(), np.full_like(y, np.nan)
+        broken[0, 100] = np.nan
+        wrapped.train_step((tf.constant(broken), tf.constant(y)))
+        assert (int(wrapped.repaired_inputs), int(wrapped.dropped_updates)) == (1, 0)
+        head = student.get_layer("pred").kernel.numpy()
+        loss = wrapped.train_step((tf.constant(x), tf.constant(unlabeled)))["loss"]
+        assert int(wrapped.dropped_updates) == 1 and np.isfinite(loss)
+        assert all(np.isfinite(w).all() for w in student.get_weights())
+        assert np.abs(student.get_layer("pred").kernel.numpy() - head).max() < 0.01
 
     def test_a_batch_weighs_the_same_whatever_its_length(self, model):
         """The loss is the mean over the rows, so eight times the rows give the same loss."""
