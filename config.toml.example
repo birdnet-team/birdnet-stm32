@@ -1,4 +1,4 @@
-# BirdNet-STM32 deployment configuration
+# BirdNET Edge deployment configuration
 # Copy this file to config.toml and fill in your local paths.
 # Values can also be set via environment variables (X_CUBE_AI_PATH, BIRDNET_MODEL_PATH)
 # or CLI arguments, which take highest priority.
