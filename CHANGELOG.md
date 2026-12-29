@@ -74,6 +74,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A teacher cache can have a second part with more recordings and classes, so it can
   grow without being rewritten. It can also name the part of a clip that its human
   labels belong to; training chunks are drawn there.
+- `train` accepts a `--chunk_duration` of 65,536 samples or more, which the STM32N6
+  does not take; it prints a warning.
 
 ## [2.6.0] - 2026-12-29
 

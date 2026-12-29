@@ -52,17 +52,11 @@ def build_model(
         Uncompiled Keras model on ``[B, sample_rate * chunk_duration, 1]``.
 
     Raises:
-        ValueError: If the chunk is 65,536 samples or longer (the STM32N6 input limit), or on an
-            unknown backbone.
+        ValueError: On an unknown backbone.
     """
     if backbone not in BACKBONES:
         raise ValueError(f"backbone '{backbone}' not in {BACKBONES}")
     samples = int(sample_rate * chunk_duration)
-    if samples >= (1 << 16):
-        raise ValueError(
-            f"STM32N6 constraint: input length (sample_rate*chunk_duration={samples}) must be < 65536.\n"
-            f"Use --sample_rate 16000 or --chunk_duration 2."
-        )
 
     inputs = tf.keras.Input(shape=(samples, 1), name="raw_audio_input")
     x = AudioFrontendLayer(

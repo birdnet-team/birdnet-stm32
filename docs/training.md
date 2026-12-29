@@ -83,9 +83,9 @@ compression, a piecewise-linear curve. The whole pipeline is one model; see
 [Audio Frontend](dev/audio-frontends.md).
 
 !!! warning "Length of a chunk"
-    `train` refuses chunks of 65,536 samples or more, about 2.7 s at 24 kHz.
-    This is a [limit of the STM32N6](platforms/stm32n6/limits.md#summary);
-    2.5 s is the tested setting.
+    A model for the STM32N6 needs a `--chunk_duration` with
+    [fewer than 65,536 samples](platforms/stm32n6/limits.md#summary), about
+    2.7 s at 24 kHz. 2.5 s is the tested setting.
 
 ## Model architecture
 

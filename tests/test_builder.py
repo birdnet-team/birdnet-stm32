@@ -54,16 +54,8 @@ class TestBuildModel:
         assert model.output_shape == (None, 5)
         assert model.get_layer("audio_frontend").output.shape[1:] == (64, 256, 1)
 
-    def test_exceeds_n6_limit(self):
-        with pytest.raises(ValueError, match="STM32N6 constraint"):
-            build_model(
-                num_mels=64,
-                spec_width=256,
-                sample_rate=22050,
-                chunk_duration=3,
-                embeddings_size=128,
-                num_classes=10,
-            )
+    def test_a_chunk_may_exceed_the_input_limit_of_the_stm32n6(self):
+        assert tiny_model(sample_rate=24000, chunk_duration=3).input_shape == (None, 72000, 1)
 
     def test_sigmoid_head(self):
         model = small_model()

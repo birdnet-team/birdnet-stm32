@@ -688,11 +688,9 @@ def main():
             os.environ["TF_DETERMINISTIC_OPS"] = "1"
             print(f"Deterministic mode enabled (seed={seed}).")
 
-    # Early warning for the STM32N6 input limit
     T = int(args.sample_rate * args.chunk_duration)
     if T >= (1 << 16):
-        print(f"[WARN] STM32N6 constraint: input length {T} >= 65536.")
-        print("       Use --sample_rate 16000 or --chunk_duration 2.")
+        print(f"[WARN] A chunk has {T} samples: the STM32N6 takes fewer than 65,536, so the model will not run on it.")
 
     # Mixed precision
     if args.mixed_precision:
