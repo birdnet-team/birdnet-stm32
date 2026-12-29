@@ -261,3 +261,43 @@ def test_a_missing_extra_is_named_in_one_sentence(command, module, extra):
 def test_every_command_has_a_module():
     for command in entry.COMMANDS:
         assert (ROOT / "birdnet_edge" / "cli" / f"{command.replace('-', '_')}.py").is_file()
+
+
+@pytest.mark.parametrize("rate", [24000, 44100, 48000, 22050, 96000])
+@pytest.mark.parametrize("length", [0, 100, 24000, 55001, 100000])
+def test_blocks_joined_equal_the_file_in_one_piece(tmp_path, rate, length):
+    x = np.random.default_rng(0).uniform(-0.5, 0.5, (length, 2))
+    sf.write(tmp_path / "x.wav", x, rate, subtype="FLOAT")
+    whole = detection.fast_resample(sf.read(tmp_path / "x.wav", dtype="float32")[0].mean(axis=1), rate, 24000)
+    for seconds in (0.1, 0.5, 60):
+        blocks = list(detection.audio_blocks(tmp_path / "x.wav", 24000, seconds))
+        assert len(blocks) > 3 or length < 55000 or seconds > 0.1
+        np.testing.assert_array_equal(np.concatenate([np.zeros(0, np.float32), *blocks]), whole)
+
+
+@pytest.mark.parametrize("samples", [0, 1000, 60000, 60001, 90000, 250000])
+@pytest.mark.parametrize("overlap", [None, 0.0, 2.4])
+def test_scores_do_not_depend_on_the_blocks(bundle, samples, overlap):
+    detector = detection.Detector(detection.find_model(bundle))
+    audio = np.random.default_rng(1).uniform(-1, 1, samples).astype(np.float32) * np.linspace(0.1, 1, samples)
+    audio = audio.astype(np.float32)
+    whole = list(detector.score(audio, overlap))
+    starts = detection.chunk_start_samples(samples, 24000, 2.5, 1.25 if overlap is None else overlap)
+    assert [start for start, _ in whole] == starts.tolist()
+    for size in (7000, 60000, 100000):
+        parts = list(detector.score((audio[i : i + size] for i in range(0, samples, size)), overlap))
+        assert [start for start, _ in parts] == starts.tolist()
+        for (_, a), (_, b) in zip(whole, parts, strict=True):
+            np.testing.assert_array_equal(a, b)
+
+
+def test_a_long_recording_is_read_in_blocks(bundle, tmp_path, monkeypatch):
+    sf.write(tmp_path / "long.wav", np.random.default_rng(2).uniform(-0.5, 0.5, 200 * 48000), 48000)
+    held = []
+    resample = detection.fast_resample
+    monkeypatch.setattr(detection, "fast_resample", lambda x, *rates: (held.append(len(x)), resample(x, *rates))[1])
+    detector = detection.Detector(detection.find_model(bundle))
+    args = types.SimpleNamespace(overlap=0.0, threshold=0.0, top_k=1)
+    duration, found = detect.detect_file(detector, tmp_path / "long.wav", args)
+    assert duration == 200 and len(found) == 80 and found[-1].end == 200
+    assert len(held) == 4 and max(held) < 61 * 48000

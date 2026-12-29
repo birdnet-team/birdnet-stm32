@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import importlib
 import warnings
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from math import gcd
 from pathlib import Path
 
 import numpy as np
@@ -121,10 +122,35 @@ def split_label(label: str) -> tuple[str, str]:
     return "", label.replace("_", " ")
 
 
+def audio_blocks(path: str | Path, sample_rate: int, seconds: float = 60.0) -> Iterator[np.ndarray]:
+    """Read a file as mono float32 at ``sample_rate``, about ``seconds`` at a time: channels averaged, polyphase
+    resampling. The blocks joined are the file resampled in one piece.
+    """
+    with sf.SoundFile(str(path)) as f:
+        common = gcd(f.samplerate, sample_rate)
+        up, down = sample_rate // common, f.samplerate // common
+        # Whole multiples of ``down`` keep the resampler's phase. Its filter reaches 10 * max(up, down) / up samples
+        # to each side, so that many are read around a block and their output is dropped.
+        size = down * max(1, round(f.samplerate * seconds / down))
+        margin = 0 if up == down else down * -(-(10 * max(up, down) // up + 1) // down)
+        held, before = np.zeros(0, np.float32), 0  # samples not yet put out, after ``before`` samples of context
+        while True:
+            new = f.read(size + margin - (len(held) - before), dtype="float32", always_2d=True)
+            held = np.concatenate([held, new.mean(axis=1)]) if len(new) else held
+            last = len(held) - before < size + margin
+            end = None if last else (before + size) * up // down
+            block = fast_resample(held, f.samplerate, sample_rate)[before * up // down : end]
+            if len(block):
+                yield block
+            if last:
+                return
+            keep = before + size - margin
+            held, before = held[max(0, keep) :], min(margin, before + size)
+
+
 def read_audio(path: str | Path, sample_rate: int) -> np.ndarray:
-    """Read a file as mono float32 at ``sample_rate``: channels averaged, polyphase resampling."""
-    audio, file_rate = sf.read(str(path), dtype="float32", always_2d=True)
-    return fast_resample(audio.mean(axis=1), file_rate, sample_rate)
+    """A whole file from :func:`audio_blocks`."""
+    return np.concatenate([np.zeros(0, np.float32), *audio_blocks(path, sample_rate)])
 
 
 @dataclass(frozen=True)
@@ -177,17 +203,31 @@ class Detector:
             return np.asarray(1.0 / (1.0 + np.exp(-output.astype(np.float64))), dtype=np.float32)
         return np.asarray(output, dtype=np.float32)
 
-    def score(self, audio: np.ndarray, overlap: float | None = None) -> Iterator[tuple[int, np.ndarray]]:
+    def score(
+        self, audio: np.ndarray | Iterable[np.ndarray], overlap: float | None = None
+    ) -> Iterator[tuple[int, np.ndarray]]:
         """Yield the start sample and the scores of every window of a recording.
 
         Args:
-            audio: Mono float32 at ``sample_rate``.
+            audio: Mono float32 at ``sample_rate``, whole or in blocks (:func:`audio_blocks`).
             overlap: Overlap of the windows in seconds; default: half a window.
         """
-        overlap = self.window / 2 if overlap is None else overlap
-        for start in chunk_start_samples(len(audio), self.sample_rate, self.window, overlap):
-            window = audio[start : start + self.window_samples]
-            yield int(start), self.score_window(np.pad(window, (0, self.window_samples - len(window))))
+        size, windows = self.window_samples, (self.sample_rate, self.window, overlap)
+        if overlap is None:
+            windows = (self.sample_rate, self.window, self.window / 2)
+        step = int(chunk_start_samples(3 * size, *windows)[1])
+        held, first, start = np.zeros(0, np.float32), 0, 0  # samples from ``first`` on; the next window's start
+        for block in [audio] if isinstance(audio, np.ndarray) else audio:
+            held = np.concatenate([held, block])
+            end = first + len(held)
+            while start + size <= end:
+                yield start, self.score_window(held[start - first : start - first + size])
+                start += step
+            drop = max(0, min(start, end - size) - first)  # the last window ends with the recording
+            held, first = held[drop:], first + drop
+        for tail in chunk_start_samples(first + len(held), *windows)[start // step :]:
+            window = held[tail - first : tail - first + size]
+            yield int(tail), self.score_window(np.pad(window, (0, size - len(window))))
 
     def detections(
         self, scores: np.ndarray, start: float, end: float, threshold: float = 0.5, top_k: int | None = None

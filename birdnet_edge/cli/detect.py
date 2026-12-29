@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from birdnet_edge.audio.io import fast_resample
-from birdnet_edge.detection import Detection, Detector, find_model, read_audio
+from birdnet_edge.detection import Detection, Detector, audio_blocks, find_model
 
 AUDIO_EXTENSIONS = {".wav", ".flac", ".ogg", ".opus", ".mp3", ".aif", ".aiff"}
 CSV_COLUMNS = ("file", "start", "end", "scientific_name", "common_name", "score")
@@ -74,14 +74,20 @@ def audio_files(paths: list[str]) -> list[Path]:
 
 def detect_file(detector: Detector, path: Path, args: argparse.Namespace) -> tuple[float, list[Detection]]:
     """Duration of a recording in seconds, and its detections in time order."""
-    audio = read_audio(path, detector.sample_rate)
-    duration = len(audio) / detector.sample_rate
+    read = 0  # samples so far: all of the file when a window reaches beyond its end
+
+    def blocks():
+        nonlocal read
+        for block in audio_blocks(path, detector.sample_rate):
+            read += len(block)
+            yield block
+
     found: list[Detection] = []
-    for sample, scores in detector.score(audio, args.overlap):
+    for sample, scores in detector.score(blocks(), args.overlap):
         start = sample / detector.sample_rate
-        end = min(start + detector.window, duration)
+        end = min(start + detector.window, read / detector.sample_rate)
         found += detector.detections(scores, start, end, args.threshold, args.top_k)
-    return duration, found
+    return read / detector.sample_rate, found
 
 
 def microphone_windows(sd, detector: Detector, device: str, overlap: float) -> Iterator[tuple[float, np.ndarray]]:
