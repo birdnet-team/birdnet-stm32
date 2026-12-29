@@ -69,8 +69,8 @@ In addition:
   has the precision-recall plot and the compute plot; the rest is in
   `docs/benchmarks.md`.
 - `docs/assets/header.png`, the header of the README and the docs home page, shows
-  numbers of the newest model (size, classes, time on a PC core). It is redrawn
-  with each release.
+  numbers of the newest model (size, classes, shapes). `scripts/make_header.py`
+  redraws it from the released bundle; run it for each release.
 - Published scores are from the INT8 model as flashed, on WABAD with 2.5 s
   windows at a 1.25 s hop, with three decimals. Name the species and call
   counts a row was scored on when they differ between rows.
