@@ -92,7 +92,8 @@ Per-file timing in milliseconds (1 ms resolution from `HAL_GetTick()`):
 ```
   [SKIP] Sample rate 22050 != 24000
   [SKIP] Cannot open file
-  [SKIP] Invalid WAV format
+  [SKIP] Not a mono or stereo 16-bit PCM WAV
+  [SKIP] Read error
   [ERROR] Inference failed
 ```
 

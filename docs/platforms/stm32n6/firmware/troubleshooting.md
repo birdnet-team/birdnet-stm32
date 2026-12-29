@@ -175,7 +175,8 @@ Without a debugger, the symptom is that UART output stops before the
 | `[ERROR] NPU network init failed` | NPU can't load model, or RISAF not configured | Check XSPI init order, RISAF config |
 | `[ERROR] SD card mount failed` | SD card not inserted, not FAT32, or hardware issue | Re-insert card, reformat as FAT32 |
 | `[SKIP] Sample rate X != Y` | WAV sample rate doesn't match model | Resample audio to correct rate |
-| `[SKIP] Invalid WAV format` | Not a valid RIFF/WAVE PCM file | Convert to 16-bit PCM WAV |
+| `[SKIP] Not a mono or stereo 16-bit PCM WAV` | Another format, or a broken header | Convert to 16-bit PCM WAV |
+| `[SKIP] Read error` | The card returned an error or too few bytes | Check the card and the file |
 | `[SKIP] Cannot open file` | FatFs can't open the file | Check 8.3 filename, card speed |
 | `[ERROR] Inference failed` | NPU runtime error | Check model compatibility with `stedgeai analyze` |
 | No output at all | Board not running, wrong serial port, wrong baud rate | Check USB connection, use 921600 baud |

@@ -84,22 +84,6 @@ static float audio_buf[APP_CHUNK_SAMPLES]
 
 /* The waveform is fed to the NPU as it is: no extra buffer. */
 
-static void peak_normalize(float *audio, uint32_t num_samples)
-{
-    float peak = 0.0f;
-
-    for (uint32_t i = 0; i < num_samples; i++) {
-        float magnitude = fabsf(audio[i]);
-        if (magnitude > peak)
-            peak = magnitude;
-    }
-
-    /* Match the raw-audio preprocessing used for training and PTQ calibration. */
-    float scale = peak + 1.0e-6f;
-    for (uint32_t i = 0; i < num_samples; i++)
-        audio[i] /= scale;
-}
-
 /* ---- NPU inference ------------------------------------------------------- */
 
 /* The runtime and the network instance are initialised once at start-up; each
@@ -407,7 +391,7 @@ int main(void)
 
         WavInfo wav;
         if (!wav_parse_header(&fp, &wav)) {
-            printf("  [SKIP] Invalid WAV format\n");
+            printf("  [SKIP] Not a mono or stereo 16-bit PCM WAV\n");
             f_close(&fp);
             errors++;
             continue;
@@ -427,8 +411,13 @@ int main(void)
 
         /* Read first chunk */
         uint32_t t0 = HAL_GetTick();
-        wav_read_chunk_f32(&fp, &wav, 0, APP_CHUNK_SAMPLES, audio_buf);
+        bool read_ok = wav_read_chunk_f32(&fp, &wav, 0, APP_CHUNK_SAMPLES, audio_buf);
         f_close(&fp);
+        if (!read_ok) {
+            printf("  [SKIP] Read error\n");
+            errors++;
+            continue;
+        }
         uint32_t read_ms = HAL_GetTick() - t0;
         total_read_ms += read_ms;
 

@@ -71,13 +71,15 @@ Parses standard RIFF/WAVE files with PCM encoding.
 
 ### How It Works
 
-1. Reads 12-byte RIFF header, validates `"RIFF"` and `"WAVE"` magic.
-2. Walks sub-chunks looking for `"fmt "` and `"data"`:
-   - `fmt ` — extracts channels, sample rate, bits per sample.
-   - `data` — records the file offset and byte count.
-   - Unknown chunks are skipped by reading their size and seeking past them.
-3. Validates: PCM format (tag 1), 16-bit, correct sample rate.
-4. Returns a `WavInfo` struct with all parsed metadata.
+1. Reads the 12-byte RIFF header and checks `"RIFF"` and `"WAVE"`.
+2. Walks the sub-chunks up to `"data"`:
+   - `fmt ` gives channels, sample rate and bits per sample. It must come before
+     `data`.
+   - `data` gives the offset and the byte count, at most up to the end of the file.
+   - Other chunks are skipped. A size beyond the end of the file is an error.
+3. Accepts PCM (tag 1) with 16 bits and 1 or 2 channels; `main.c` checks the
+   sample rate.
+4. Fills a `WavInfo` struct.
 
 ### `wav_read_chunk_f32()`
 
@@ -85,8 +87,14 @@ Reads a chunk of PCM16 audio from the file and converts to float32:
 
 - Reads `num_samples × num_channels × 2` bytes via FatFs `f_read()`.
 - Converts each `int16_t` sample to `float32` by dividing by 32768.
-- For stereo: extracts channel 0 only (every other sample).
+- Averages the two channels of a stereo file, as the host does.
 - Zero-pads if the file is shorter than `num_samples`.
+- Returns `false` when the card gives an error or fewer bytes than the file has.
+  The file is then skipped and counted as an error.
+
+### `peak_normalize()`
+
+Divides the samples by their peak: `x / (max|x| + 1e-6)`.
 
 ### Data Structures
 
