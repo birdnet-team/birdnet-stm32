@@ -1,6 +1,6 @@
 # BirdNET Edge
 
-![How BirdNET Edge works: 2.5 s of sound pass a learned frontend, an EfficientNet-B0 backbone and a classifier in INT8 and give a score per species](assets/header.png)
+![BirdNET Edge architecture: raw audio, Gabor filterbank frontend, EfficientNet-B0 backbone and dense head in INT8, float32 input and logits](assets/header.png)
 
 *Recording: site BIAL of [WABAD](https://zenodo.org/records/14191524).*
 
@@ -34,7 +34,7 @@ has the conditions.
 
 ## Features
 
-- Three audio frontends: `raw` (waveform into a learned filterbank, default),
+- Three audio frontends: `raw` (waveform into a filterbank inside the model, default),
   `hybrid` (linear STFT into a learned mel mixer) and `librosa` (precomputed
   mel).
 - Three backbones: N6-B0 (`efficientnet_b0_n6`, default), a wider N6-B0

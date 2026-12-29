@@ -162,7 +162,7 @@ SD card → SDMMC2 → FatFs → f_read() → PCM16 buffer → float32 conversio
 The branch is selected at build time from the model configuration:
 
 - **raw**: peak-normalize the waveform and send it directly to the NPU. The
-  learned Gabor filterbank and PWL magnitude transform are in the model.
+  Gabor filterbank and PWL magnitude transform are in the model.
 - **hybrid**: compute the STFT below on the Cortex-M55 and min-max normalize it
   to [0, 1]. Mel projection and PWL scaling are in the model.
 - **librosa**: compute the STFT and mel filterbank on the Cortex-M55, then send

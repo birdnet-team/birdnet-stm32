@@ -71,7 +71,7 @@ zero-padded once. With 6 s of audio: starts at 0, 1.25, 2.5 and 3.5 s.
 ### Step 3, `raw`: peak normalization
 
 `x / (max|x| + 1e-6)`, per window. That is the whole host-side job: the model
-computes its own spectrogram with a learned filterbank inside the network, and
+computes its own spectrogram with a filterbank inside the network, and
 on the STM32N6 that runs on the NPU. Do not normalize a `raw` window any other
 way; the model is trained on exactly this.
 
@@ -140,5 +140,5 @@ and the training package build identical model inputs),
 the host). Timings per 2.5 s window at the firmware's 400 MHz clock: `raw` 16 ms
 on the NPU; `hybrid` 33 ms of STFT on the M55 plus 19 ms on the NPU.
 
-The `raw` model's in-network frontend (learned Gabor filterbank, magnitude,
+The `raw` model's in-network frontend (Gabor filterbank, magnitude,
 smoothing) is described in [docs/dev/audio-frontends.md](../docs/dev/audio-frontends.md).

@@ -82,7 +82,7 @@ For `hybrid` and `librosa` models, skip step 3. The released hybrid models also 
 
 | Frontend | Input to model | Description |
 |---|---|---|
-| `raw` (default) | Peak-normalized waveform | The model computes its spectrogram with a trainable Gabor filterbank, so the whole pipeline is one model. |
+| `raw` (default) | Peak-normalized waveform | The model computes its spectrogram with a fixed Gabor filterbank and learned band mixing and compression, so the whole pipeline is one model. |
 | `hybrid` | Linear magnitude STFT | The model applies a learned mel mixer and magnitude scaling. The STFT runs outside the model. |
 | `librosa` | Mel spectrogram | The mel spectrogram is computed outside the model. |
 
