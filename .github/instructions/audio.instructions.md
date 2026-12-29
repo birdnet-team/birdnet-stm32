@@ -1,5 +1,5 @@
 ---
-description: "Use when modifying audio ingestion, spectrograms, data generator pipelines, and augmentations."
+description: "Use when modifying audio ingestion, data generator pipelines, and augmentations."
 applyTo: "birdnet_edge/audio/**/*.py"
 ---
 
@@ -13,14 +13,10 @@ When working in `birdnet_edge/audio/`, strictly observe these rules:
 - Avoid passing integers to downstream `tf.keras.layers`.
 
 ## Signal Processing & Shape Rules
-- Keep STFT operations isolated (e.g. `get_spectrogram_from_audio`). Wait, STFT on the host is usually `librosa.stft` or `tf.signal.stft`. If building a layer, it's `get_spectrogram_from_audio`.
-- Audio Frontend Modes (`librosa`, `hybrid`, `raw`):
-  - `librosa`: Host-side computationally intensive Mel transform.
-  - `hybrid`: Offline STFT (Cortex-M55) + Mel mixer on NPU.
-  - `raw`: No STFT, pure waveform feeding an NPU 1D-like layout.
-- The `raw` frontend supports lengths <= 65536 samples on STM32N6 (e.g., 24000Hz * 2s = 48000). Avoid going above.
+- The model takes the peak-normalized waveform and computes its spectrogram itself; the data pipeline does no spectrogram work.
+- The input is limited to fewer than 65536 samples on STM32N6 (e.g., 24000Hz * 2s = 48000). Avoid going above.
 
 ## Dtypes & Scaling Constraints
 - `tf.float32` must be used throughout the network build until PTQ (quantization) converts internals to `tf.int8`.
 - Model I/O remains `tf.float32`. Do not force inputs to be integer values in the Python data pipeline before feeding `model.predict`.
-- Keep the `pwl` (piecewise-linear) scaling path as the default since it's quantization friendly for ST edge AI deployment. Avoid `db` (log) as it produces poor INT8 ranges.
+- The magnitude curve is piecewise linear (`pwl`) because it quantizes well. Avoid a log (`db`) curve as it produces poor INT8 ranges.

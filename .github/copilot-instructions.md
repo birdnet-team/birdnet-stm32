@@ -28,10 +28,9 @@ python -m birdnet_edge board-test --config config.json
 
 ## Architecture
 
-- **Audio frontend** (`birdnet_edge/models/frontend.py`): Three modes — `librosa` (precomputed mel), `hybrid` (linear STFT + mel mixer), `raw` (waveform → fixed Gabor quadrature filterbank). All three are supported by the firmware. `mfcc` and `log_mel` were removed in 1.2.0.
-- **Magnitude scaling**: `pwl` (learned piecewise-linear, default, quantization-friendly) and `none` (pass-through baseline). Decoupled in `birdnet_edge/models/magnitude.py`. `pcen` and `db` were removed in 1.2.0; do not reintroduce a log op here, its dynamic range is what breaks INT8.
-- **Model**: DS-CNN (depthwise-separable CNN) with 4 stages, ReLU6, global avg pool → dropout → dense. Scaled via `alpha` (channel multiplier) and `depth_multiplier` (block repeats).
-- **Building blocks** (`birdnet_edge/models/blocks.py`): channel alignment.
+- **Audio frontend** (`birdnet_edge/models/frontend.py`): waveform → fixed Gabor quadrature filterbank, two exposures, L1 envelope, exposure mix and PWL curve, all inside the model. One frontend, no options.
+- **Magnitude curve**: learned piecewise-linear (`birdnet_edge/models/magnitude.py`). Do not introduce a log op here, its dynamic range is what breaks INT8.
+- **Model** (`birdnet_edge/models/builder.py`): the frontend, N6-B0 (EfficientNet-B0 with ReLU6) or its wide variant, global avg pool → dropout → dense.
 - **Model profiler** (`birdnet_edge/models/profiler.py`): Per-layer MACs, params, activation memory, N6 compatibility check. Printed by `train` in place of `model.summary()`.
 - **Quantization**: Post-training quantization (PTQ) with representative dataset calibration (stratified sampling + SNR filtering). Float32 I/O, INT8 internals. Per-channel (default) or per-tensor (`--per_tensor`). Dynamic range mode (`--quantization dynamic`). Batch validation (`--batch_validate N`). ONNX export (`--export_onnx`). JSON conversion report (`--report_json`).
 - **QAT**: Quantization-aware training via shadow-weight fake-quantization (`--qat`). Freezes BN, injects INT8 noise into kernels during fine-tuning. No FakeQuant ops in saved model — N6 compatible. Implemented in `birdnet_edge/training/qat.py`.
@@ -52,16 +51,16 @@ python -m birdnet_edge board-test --config config.json
 - **Dataset layout**: `data/{train,test}/<species_name>/*.wav`. Special folder names (`noise`, `silence`, `background`, `other`) get all-zero label vectors.
 - **Checkpoint outputs**: `{name}.keras`, `{name}_model_config.json`, `{name}_labels.txt`, `{name}_history.csv`, `{name}_curves.png`, `{name}_train_state.json`, `{name}_quantized.tflite`, `{name}_quantized_validation_data.npz`.
 - **Public model names**: `BirdNET_Tiny_N6_<REGION>_<SPECIES_COUNT>_V<MAJOR.MINOR>`. The count excludes nuisance outputs. Release `.keras`, `.tflite`, and `.onnx` files share the exact basename; stage them under gitignored `release/<basename>/` only after validation passes.
-- **Model config**: `ModelConfig` dataclass in `birdnet_edge/training/config.py` — validated, JSON-serializable, backward-compatible with legacy configs.
+- **Model config**: `ModelConfig` dataclass in `birdnet_edge/training/config.py` — validated, JSON-serializable, reads the configs of release 2.6.
 - **Config files**: `config.json` (gcc/CubeIDE paths), `config_n6l.json` (N6 loader mappings). These are machine-local — don't hardcode paths.
-- **Eval runs**: CSV results stored in `report/eval_runs/` with naming `{run_number}_{frontend}_{mag}_{alpha}_{depth}_{embed}_{batch}_{maxsamples}.csv`.
+- **Eval runs**: CSV results stored in `report/eval_runs/` with naming `{run_number}_{backbone}_{embed}_{batch}_{maxsamples}.csv`.
 
 ## Pitfalls
 
 - **N6 compatibility is the absolute priority.** Every model, layer, and quantization decision must be verified against the STM32N6 NPU operator set. Verify via `stedgeai analyze` / `stedgeai generate`.
-- **Raw frontend sizes**: The N6 limits standard input arrays dynamically transferring from M55 to 65536 samples (16-bit size limit). E.g., `24kHz × 2.5s` is safe. Exceeding (like `24kHz × 3s`) requires falling back to `hybrid` / `librosa` or shorter chunks.
+- **Input size**: The N6 limits the input array transferred from the M55 to 65536 samples (16-bit size limit). E.g., `24kHz × 2.5s` is safe. Exceeding it (like `24kHz × 3s`) requires shorter chunks.
 - **NPU conv strides**: measured with `stedgeai analyze`, the N6 runs convolutions with stride > 2 in **software**. Any large-hop "learned STFT" must be expressed as a folded stride-2 convolution (see `raw_filterbank_geometry`), or the whole filterbank lands on the Cortex-M55.
 - **Quantization similarity**: Overly diverse representative datasets widen INT8 ranges → worse cosine similarity. Target > 0.95 cosine sim in `convert` output.
 - **Channel alignment**: Keep channel counts as multiples of 8 for NPU vectorization.
 - **On-device validation**: Requires physical USB at 921600 baud to STM32N6570-DK.
-- **Board test firmware must be standalone.** The `board-test` command deploys real firmware that reads WAV from SD, applies frontend-specific preprocessing on the board, runs NPU inference, and streams results over UART. Do not precompute test inputs on the host.
+- **Board test firmware must be standalone.** The `board-test` command deploys real firmware that reads WAV from SD, peak-normalizes the chunk on the board, runs NPU inference, and streams results over UART. Do not precompute test inputs on the host.
