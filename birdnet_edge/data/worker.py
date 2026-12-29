@@ -23,7 +23,7 @@ from birdnet_edge.audio.io import (
     split_audio_into_chunks,
 )
 from birdnet_edge.data.aux_targets import AuxTargets
-from birdnet_edge.data.teacher import TeacherTargets, blend_targets, labeled_starts
+from birdnet_edge.data.teacher import MASKED, TeacherTargets, blend_targets, labeled_starts, stretch_labels
 
 # ---------------------------------------------------------------------------
 # Multiprocessing worker — module-level for pickling
@@ -164,7 +164,8 @@ def _process_file(path: str, length: tuple[float, int, list[float]] | None = Non
     ``length`` draws chunks of another length than the model's: seconds, samples and the start of
     every stretch the network scores separately (``birdnet_edge.models.any_length``). The label, the
     embedding and ``valid`` then have a leading axis over the stretches, each with the target of its
-    own position.
+    own position. With several stretches and teacher scores, the file's label counts in one of them
+    (``stretch_labels``), and a stretch without a teacher window is masked on the teacher's classes.
     """
     cfg = _worker_cfg
     label_str = path.split("/")[-2]
@@ -302,18 +303,31 @@ def _process_file(path: str, length: tuple[float, int, list[float]] | None = Non
     blend = _teacher is not None and cfg.get("teacher_weight", 0.0) > 0
     embed = _teacher is not None and bool(cfg.get("teacher_embeddings", False))
 
-    def targets(start_s):
-        """The target of ``stretch_s`` seconds from ``start_s``, then the teacher embedding and its flag if used."""
-        target = label
-        if blend:
-            teacher, final = _teacher.lookup_final(sample_id, start_s, stretch_s)
+    mask = None if not blend else _teacher.mask if negatives is None else _teacher.mask & ~negatives
+
+    def labels(starts_s):
+        """The target of ``stretch_s`` seconds from each of ``starts_s``."""
+        if not blend:
+            return [label] * len(starts_s)
+        found = [_teacher.lookup_final(sample_id, s, stretch_s) for s in starts_s]
+        hard = [label]
+        if len(found) > 1:
+            hard = stretch_labels(label, [None if final else teacher for teacher, final in found], mask)
+        rows = []
+        for (teacher, final), own in zip(found, hard, strict=True):
             if final:
-                target = np.where(teacher < 0, np.float32(-1.0), np.clip(teacher, 0.0, 1.0)).astype(np.float32)
+                row = np.where(teacher < 0, np.float32(-1.0), np.clip(teacher, 0.0, 1.0)).astype(np.float32)
             elif teacher is not None:
-                mask = _teacher.mask if negatives is None else _teacher.mask & ~negatives
-                target = blend_targets(
-                    label, teacher, mask, cfg["teacher_weight"], cfg.get("teacher_background", False)
-                )
+                row = blend_targets(own, teacher, mask, cfg["teacher_weight"], cfg.get("teacher_background", False))
+            elif len(found) > 1:
+                row = np.where(mask, np.float32(MASKED), own)
+            else:
+                row = own
+            rows.append(row)
+        return rows
+
+    def described(start_s, target):
+        """The target, then the teacher embedding of its position and its flag if used."""
         if not embed:
             return (target,)
         vector = _teacher.embedding(sample_id, start_s, stretch_s)
@@ -323,13 +337,14 @@ def _process_file(path: str, length: tuple[float, int, list[float]] | None = Non
 
     results = []
     for item, start in selected:
-        rows = [targets(window_offset_s + start / sr + s) for s in stretches]
-        described = rows[0] if length is None else tuple(np.stack(column) for column in zip(*rows, strict=True))
+        starts_s = [window_offset_s + start / sr + s for s in stretches]
+        rows = [described(s, target) for s, target in zip(starts_s, labels(starts_s), strict=True)]
+        columns = rows[0] if length is None else tuple(np.stack(column) for column in zip(*rows, strict=True))
         x = item[:T]
         if x.shape[0] < T:
             x = np.pad(x, (0, T - x.shape[0]))
         sample = peak_normalize(x)
         sample = np.expand_dims(sample, axis=-1).astype(np.float32)
-        results.append((sample, *described, *(aux or ())))
+        results.append((sample, *columns, *(aux or ())))
 
     return results if results else None

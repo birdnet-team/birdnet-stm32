@@ -256,6 +256,22 @@ def labeled_starts(
     return rng.uniform(lo, hi, size=n)
 
 
+def stretch_labels(label: np.ndarray, scores: list[np.ndarray | None], mask: np.ndarray) -> np.ndarray:
+    """The hard label of every stretch of a long input, ``[stretches, n_classes]``.
+
+    The file's label says that a species calls somewhere in the input. It counts in the stretch where the teacher scores
+    the species highest (the first one of several); in the others the species is one the file does not name. A species
+    without a teacher score (outside ``mask``, or no usable row in ``scores``) keeps its label in every stretch.
+    """
+    out = np.tile(label, (len(scores), 1))
+    heard = [i for i, row in enumerate(scores) if row is not None]
+    if heard:
+        for c in np.flatnonzero((label > 0) & mask):
+            out[:, c] = 0.0
+            out[heard[int(np.argmax([scores[i][c] for i in heard]))], c] = label[c]
+    return out
+
+
 MASKED = -1.0  # target value of a class whose presence is unknown: left out of the loss (masked_bce)
 
 

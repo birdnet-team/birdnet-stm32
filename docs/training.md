@@ -115,7 +115,7 @@ The weights of the model fit inputs of any length. `--input_lengths` trains on
 several lengths, each with its share of the batches:
 
 ```bash
---input_lengths 1.25:0.06,2:0.14,2.5:0.35,3:0.30,5:0.12,7:0.02,10:0.01
+--input_lengths 1.25:0.04,2:0.16,2.5:0.35,3:0.30,5:0.12,7:0.02,10:0.01
 ```
 
 Every batch has one length, drawn at random with the shares. A recording goes
@@ -124,15 +124,22 @@ through the network in one pass, peak-normalized once.
 | Length | Embedding | Target |
 |---|---|---|
 | Up to 3 s | Mean over the whole input | One, from the teacher window nearest the input |
-| Above 3 s | Mean over each 2.5 s stretch, one every 1.2 s, the last one at the end of the input | One per stretch, from the teacher window nearest the stretch |
+| Above 3 s | Mean over each 2.5 s stretch, one every 1.2 s, the last one at the end of the input (5 s: at 0, 1.2 and 2.5 s) | One per stretch, from the teacher window nearest the stretch |
 
+- The label of a recording counts in the one stretch where the teacher scores the
+  species highest. The other stretches treat it as a species the recording does
+  not name, because the call may be elsewhere. A class the teacher does not cover
+  keeps its label in every stretch. A stretch without a teacher window is left
+  out of the loss for the teacher's classes.
 - The loss is the mean over all targets of a batch, so batches of every length
   weigh the same.
 - Recordings are not padded. One that is too short for the length it was drawn
   for goes into a batch of a shorter length, and another recording takes its
-  place. Every recording of an epoch is still used once, so the classes keep
-  their shares. A class with only short recordings has no long inputs. A
-  recording shorter than every length is replaced by another one of its class.
+  place. Every recording of an epoch is used once and the classes keep their
+  shares, as long as the shares of the short lengths have room for the short
+  recordings; the rest is left out, and each epoch prints how many. A class with
+  only short recordings has no long inputs. A recording shorter than every length
+  is replaced by another one of its class.
 - The saved model, checkpoint selection and all later steps use
   `--chunk_duration`. `--validation_3s` also scores 3 s windows every epoch and
   logs them as `val_cmap_3s`.
