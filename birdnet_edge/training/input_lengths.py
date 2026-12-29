@@ -7,6 +7,7 @@ from typing import NamedTuple
 import tensorflow as tf
 
 from birdnet_edge.models.any_length import MapGeometry
+from birdnet_edge.training.embedding_distillation import finite_audio
 
 
 class InputLength(NamedTuple):
@@ -72,15 +73,25 @@ class InputLengthModel(tf.keras.Model):
     def __init__(self, student: tf.keras.Model, network: tf.keras.Model):
         super().__init__(inputs=student.inputs, outputs=student.outputs, name=student.name)
         self.network = network
+        # As in EmbeddingDistilledModel: steps with a repaired input, and steps whose update was dropped.
+        self.repaired_inputs = tf.Variable(0, dtype=tf.int64, trainable=False, name="repaired_inputs")
+        self.dropped_updates = tf.Variable(0, dtype=tf.int64, trainable=False, name="dropped_updates")
 
     def train_step(self, data):
-        """The default Keras step through the any-length network."""
+        """The default Keras step through the any-length network, without the update when the loss is not finite."""
         x, y = data
+        x, bad = finite_audio(x)
+        self.repaired_inputs.assign_add(tf.cast(bad, tf.int64))
         with tf.GradientTape() as tape:
             y_pred, _ = self.network(x, training=True)
             loss = self.compute_loss(x=x, y=y, y_pred=y_pred, training=True)
-            self._loss_tracker.update_state(loss, sample_weight=tf.shape(x)[0])
+            ok = tf.math.is_finite(loss)
+            self._loss_tracker.update_state(
+                tf.where(ok, loss, 0.0), sample_weight=tf.shape(x)[0] * tf.cast(ok, tf.int32)
+            )
             scaled = self.optimizer.scale_loss(loss)
         variables = self.trainable_weights
-        self.optimizer.apply_gradients(zip(tape.gradient(scaled, variables), variables, strict=True))
+        gradients = [g if g is None else tf.where(ok, g, tf.zeros_like(g)) for g in tape.gradient(scaled, variables)]
+        self.optimizer.apply_gradients(zip(gradients, variables, strict=True))
+        self.dropped_updates.assign_add(tf.cast(tf.logical_not(ok), tf.int64))
         return self.compute_metrics(x, y, y_pred)
