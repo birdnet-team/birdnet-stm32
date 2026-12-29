@@ -1,13 +1,14 @@
-"""Opus round trip of training windows (needs ffmpeg with libopus)."""
+"""Opus round trip of training windows (needs the libopus system library)."""
 
-import shutil
+import ctypes.util
+from dataclasses import replace
 
 import numpy as np
 import pytest
 
 from birdnet_stm32.audio import opus
 
-pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
+pytestmark = pytest.mark.skipif(ctypes.util.find_library("opus") is None, reason="libopus not installed")
 SR = 24000
 
 
@@ -18,16 +19,27 @@ def tone(seconds=1.0, freq=2000.0):
 
 def test_round_trip_keeps_length_and_signal():
     x = tone()
-    y = opus.round_trip(x, SR, ["-c:a", "libopus", "-b:a", "24k"])
+    y = opus.round_trip(x, SR, opus.OpusSettings(kbps=24))
     assert y.shape == x.shape and y.dtype == np.float32
     assert not np.array_equal(x, y)
     spectrum = np.abs(np.fft.rfft(y))
     assert abs(np.argmax(spectrum) * SR / len(y) - 2000.0) < 20.0
 
 
+@pytest.mark.parametrize("rate", [16000, 24000, 48000])
+@pytest.mark.parametrize("frame_ms", [10, 60])
+def test_the_result_is_aligned_with_the_input(rate, frame_ms):
+    x = np.random.default_rng(1).normal(0, 0.1, SR).astype(np.float32)
+    x = np.convolve(x, np.ones(8) / 8, "same").astype(np.float32)  # low-pass: energy in every bandwidth
+    y = opus.round_trip(x, SR, opus.OpusSettings(rate=rate, frame_ms=frame_ms, kbps=48))
+    lags = range(-40, 41)
+    corr = [float(np.dot(x[100:-100], np.roll(y, -lag)[100:-100])) for lag in lags]
+    assert abs(lags[int(np.argmax(corr))]) <= 1
+
+
 def test_a_failing_encoder_returns_the_input():
     x = tone(0.2)
-    np.testing.assert_array_equal(opus.round_trip(x, SR, ["-c:a", "no_such_codec"]), x)
+    np.testing.assert_array_equal(opus.round_trip(x, SR, replace(opus.OpusSettings(), rate=22050)), x)
 
 
 def test_random_settings_are_valid_encoder_options():
