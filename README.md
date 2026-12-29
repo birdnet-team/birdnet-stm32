@@ -67,10 +67,11 @@ BirdNET is built to support biodiversity research and conservation. [ACCEPTABLE_
 ## Citation
 
 ```bibtex
-@article{kahl2025birdnetstm32,
-  title={A quantization-friendly audio classification pipeline for embedded bioacoustics on microcontroller NPUs},
+@software{kahl2026birdnetedge,
+  title={BirdNET Edge: A quantization-friendly audio classification pipeline for bioacoustics on edge devices},
   author={Kahl, Stefan and Marshall, Isabella and Chaopricha, Patrick T. and Aceto, Jordan and Klinck, Holger},
-  year={2025}
+  year={2026},
+  url={https://github.com/birdnet-team/birdnet-stm32}
 }
 ```
 

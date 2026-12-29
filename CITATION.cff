@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "BirdNET Edge: Bird Sound Classification for Edge Deployment"
+title: "BirdNET Edge: A quantization-friendly audio classification pipeline for bioacoustics on edge devices"
 message: >-
   If you use this software, please cite it using the metadata from this file.
 type: software
@@ -29,8 +29,7 @@ license:
 keywords:
   - bioacoustics
   - bird sound classification
-  - edge deployment
-  - STM32
+  - edge devices
   - neural processing unit
   - quantization
   - TFLite
