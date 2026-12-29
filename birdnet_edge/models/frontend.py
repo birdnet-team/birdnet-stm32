@@ -128,7 +128,7 @@ class RawGeometry(NamedTuple):
 def raw_filterbank_geometry(num_samples: int, spec_width: int) -> RawGeometry:
     """Lay out the raw filterbank so its convolution runs on the NPU.
 
-    A learned STFT wants a long kernel and a hop of a few hundred samples. Fed
+    A filterbank wants a long kernel and a hop of a few hundred samples. Fed
     to the N6 directly that is a large-stride convolution, which the compiler
     hands to the Cortex-M55 (measured).
 

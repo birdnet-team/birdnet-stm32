@@ -1,4 +1,4 @@
-"""Two-exposure PWL: a float-exact rewrite of the raw frontend's compressor for INT8 (2.2).
+"""Two-exposure PWL: a float-exact rewrite of the raw frontend's compressor for INT8.
 
 The raw frontend's band magnitude x = relu(bn(mix(smooth(|filterbank|)))) and
 its PWL compressor y = k0 x + sum_i k_i relu(s_i x + b_i) are per-tensor INT8

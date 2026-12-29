@@ -401,11 +401,10 @@ def build_qat_model(
     """Build an activation-fake-quant graph sharing deployment model weights.
 
     A sigmoid head is simulated as the release converts it: INT8 logits, the
-    sigmoid applied after (``convert --output_activation logit``, every release
-    from 1.5). ``logit_output=False`` also puts the probabilities on the INT8
+    sigmoid applied after (``convert --output_activation logit``, the default). ``logit_output=False`` also puts the probabilities on the INT8
     output grid of a sigmoid-output conversion (1/256 steps), which floors every
-    score below ~0.002: QAT trained against that grid while the releases shipped
-    logits (2.2's N6-B0: simulated logits -15 where the float model has -9).
+    score below ~0.002: QAT would train against that grid while the converted model emits
+    logits (N6-B0: simulated logits -15 where the float model has -9).
     """
 
     def clone_function(layer):

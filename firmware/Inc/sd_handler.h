@@ -11,7 +11,7 @@
 
 /** Maximum path length for SD card files, including the directory and the
  *  terminating NUL. 128 rather than FatFs's 255: the list lives in the same
- *  1 MB SRAM as the code and every buffer, and a hybrid build with 1,013
+ *  1 MB SRAM as the code and every buffer, and a model with 1,013
  *  classes needs the 64 KB this saves. Longer names are skipped, not cut. */
 #define SD_MAX_PATH 128
 

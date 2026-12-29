@@ -20,7 +20,7 @@ def get_args() -> argparse.Namespace:
         description="Rescale a raw-frontend model's bands and its embedding's outlier channels so that the INT8 grids "
         "are used evenly. Run it on a trained float checkpoint before QAT or conversion."
     )
-    parser.add_argument("--checkpoint_path", type=str, required=True, help="Trained float .keras model (raw frontend)")
+    parser.add_argument("--checkpoint_path", type=str, required=True, help="Trained float .keras model")
     parser.add_argument("--model_config", type=str, default="", help="Path to model config JSON")
     parser.add_argument("--data_path_train", type=str, required=True, help="Training data directory")
     parser.add_argument("--output_path", type=str, required=True, help="Output .keras path")
@@ -45,7 +45,7 @@ def get_args() -> argparse.Namespace:
 
 
 def main():
-    """Equalize a raw-frontend checkpoint and save it with its config and a report."""
+    """Equalize a checkpoint and save it with its config and a report."""
     args = get_args()
     if not args.model_config:
         args.model_config = os.path.splitext(args.checkpoint_path)[0] + "_model_config.json"
