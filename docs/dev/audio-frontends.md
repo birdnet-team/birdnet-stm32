@@ -67,6 +67,6 @@ statistics.
 
 Go through the
 [checklist for the STM32N6](../platforms/stm32n6/limits.md#checklist-for-a-new-model)
-and check that the cosine similarity after quantization is above 0.95. Verify
-any change on the board with `stedgeai validate --mode target` on trained
+and check that `convert` passes its [parity gate](../conversion.md#validation-metrics).
+Verify any change on the board with `stedgeai validate --mode target` on trained
 weights.

@@ -19,7 +19,9 @@ This produces:
 | File | Content |
 |---|---|
 | `my_model_quantized.tflite` | Quantized TFLite model |
+| `my_model_quantized_logit.keras` | The Keras model without the final sigmoid; not with `--output_activation sigmoid` |
 | `my_model_quantized_labels.txt` | Ordered output labels |
+| `my_model_quantized_model_config.json` | Model config of the converted model |
 | `my_model_quantized_validation_data.npz` | Validation inputs for a comparison on a device |
 
 `--split_head` adds the [backbone and classifier](#backbone-and-classifier-split)
@@ -43,7 +45,8 @@ flowchart TD
 ```
 
 The conversion writes to a temporary file. The final `.tflite` appears only
-after validation passes, so a failed conversion leaves no model behind.
+after validation passes, so a failed conversion leaves no model behind. The
+checkpoint is only read.
 
 ## Validation metrics
 
@@ -52,13 +55,25 @@ samples:
 
 | Metric | Target | Description |
 |---|---|---|
-| Mean cosine similarity | ≥ 0.95 | Average directional agreement of output vectors |
-| Fifth-percentile cosine | ≥ 0.90 | Agreement on the worst samples |
-| MSE | Low | Mean squared error |
-| MAE | Low | Mean absolute error |
-| Pearson r | > 0.95 | Linear correlation |
+| Mean cosine similarity of the probabilities | ≥ 0.85 | Average agreement of the score vectors |
+| Fifth percentile of the same | ≥ 0.40 | Agreement on the worst samples |
+| Cosine similarity, MSE, MAE and Pearson r of the outputs | none | For information |
 
-The command fails if either cosine target is missed. Common causes:
+The command fails if either target is missed. The logits of a model with many
+classes are nearly all far below 0. Their cosine similarity is therefore above
+0.95 for any two recordings, and even for a model with a constant output, so it
+decides nothing. On 2.6 and its regional models:
+
+| Compared with the float model (256 recordings) | Mean | Fifth percentile |
+|---|---:|---:|
+| INT8 model | 0.924 to 0.953 | 0.619 to 0.844 |
+| Constant output | up to 0.616 | up to 0.123 |
+| Output for another recording | up to 0.374 | up to 0.017 |
+| Classes shifted by one | up to 0.295 | up to 0.002 |
+
+The limits find a broken conversion. They do not measure accuracy: a constant
+offset of 0.5 logits passes. Compare the converted model with
+[`evaluate`](evaluation.md) for that. Common causes of a failure:
 
 - a representative dataset so diverse that it widens the INT8 ranges,
 - activation ranges that are too wide for INT8.
@@ -74,11 +89,12 @@ again.
 | `--checkpoint_path` | *(required)* | Path to trained `.keras` model |
 | `--model_config` | *(inferred)* | Path to `_model_config.json` |
 | `--output_path` | *(inferred)* | Output `.tflite` path |
-| `--data_path_train` | None | Training data for representative dataset |
+| `--data_path_train` | *(required)* | Training audio for calibration and validation |
+| `--random_calibration` | off | Calibrate and validate on random noise instead, for tests of the toolchain; the report records it |
 | `--num_samples` | 1024 | Number of representative samples |
 | `--validate_samples` | 256 | Samples for Keras vs. TFLite validation |
-| `--min_cosine_sim` | 0.95 | Fail conversion if cosine similarity is below this |
-| `--min_cosine_p05` | 0.90 | Fail conversion if fifth-percentile cosine is below this |
+| `--min_cosine_sim` | 0.85 | Fail if the mean cosine similarity of the probabilities is below this |
+| `--min_cosine_p05` | 0.40 | Fail if its fifth percentile is below this |
 | `--per_tensor` | off | Use per-tensor quantization instead of per-channel |
 | `--batch_validate` | 0 | Run validation N times with different seeds, report worst-case |
 | `--export_onnx` | off | Export and validate ONNX (requires `tf2onnx`, `onnx`, and `onnxruntime`) |
@@ -108,7 +124,7 @@ or conversion.
 
 | Stage | What it rescales |
 |---|---|
-| `fb`, `pwl_in`, `hinge` | The raw frontend's bands. Exact in float |
+| `pwl_in`, `hinge` | The frontend's bands. Exact in float |
 | `embedding` | Channels of the pooled embedding that peak above 4 times the median channel. Their batch-norm gain goes down and their weights in the final layer go up. Exact except where a channel had reached the ReLU6 limit |
 
 A few strong embedding channels coarsen the INT8 step of all the others. On an
@@ -116,7 +132,7 @@ NPU that sums the final layer in 16 bits, this also makes its scores differ from
 the host's; see
 [Precision of the final layer](platforms/stm32n6/limits.md#precision-of-the-final-layer).
 
-`--stages` selects the stages; the default is all four.
+`--stages` selects the stages; the default is all three.
 
 ## Quantization details
 

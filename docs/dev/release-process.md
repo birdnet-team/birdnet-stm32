@@ -105,10 +105,11 @@ Metric gates:
 - **INT8 catalog cMAP is at most 0.05 below the float checkpoint before
   compression**, that is, after training and the head fine-tune. Equalization
   is exact in float.
-- **Keras-to-TFLite cosine parity is a breakage check.** The converter's
-  default gates are mean cosine 0.95 and p05 0.90. A sparse multi-label head
-  can give a low p05 without a defect, so p05 is recorded in the audit and the
-  mean keeps its floor. Whether the device computes what the host computes is
+- **Keras-to-TFLite parity is a breakage check.** The converter compares the
+  probabilities of both models: mean cosine similarity at least 0.85, fifth
+  percentile at least 0.40. See
+  [Validation metrics](../conversion.md#validation-metrics) for how the limits
+  were set. Whether the device computes what the host computes is
   answered by step 7 (`cos >= 0.99`, `mae <= 1/256`) and step 8.
 - There are no absolute accuracy floors and no operational floors.
   `measure-operational` is reported, measured per file with overlapping chunks

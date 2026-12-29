@@ -87,14 +87,15 @@ The calibration dataset:
 - **Holdout**: validation paths are stratified and disjoint from calibration.
 - **Provenance**: conversion reports include manifest counts, class coverage,
   and SHA-256 identities.
-- **Target**: mean cosine similarity ≥ 0.95 and fifth percentile ≥ 0.90.
+- **Target**: the parity limits in
+  [Validation metrics](../conversion.md#validation-metrics).
 
 ## Cosine similarity troubleshooting
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| Cosine sim 0.90–0.95 | Activation outliers or weak QAT coverage | Compare deterministic sample-count sweeps and inspect task-level deltas |
-| Cosine sim varies across runs | Input manifest or preprocessing changed | Compare the recorded calibration and validation manifests |
+| Cosine similarity of the probabilities below 0.90 | Activation outliers or weak QAT coverage | Compare deterministic sample-count sweeps and inspect task-level deltas |
+| Cosine similarity varies across runs | Input manifest or preprocessing changed | Compare the recorded calibration and validation manifests |
 | stedgeai analyze fails | Unsupported op in model | Check operator, simplify model |
 
 ## Channel alignment
@@ -109,7 +110,7 @@ After conversion:
 ```mermaid
 flowchart LR
     A[".keras model"] --> B["birdnet_edge convert\nPTQ → .tflite"]
-    B --> C{"Cosine sim\n> 0.95?"}
+    B --> C{"Parity\ngate?"}
     C -->|Yes| D["stedgeai analyze\nN6 compatibility"]
     C -->|No| E["Audit calibration\nor run QAT"]
     E --> B

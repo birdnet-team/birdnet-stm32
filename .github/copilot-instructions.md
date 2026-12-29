@@ -60,7 +60,7 @@ python -m birdnet_edge board-test --config config.json
 - **N6 compatibility is the absolute priority.** Every model, layer, and quantization decision must be verified against the STM32N6 NPU operator set. Verify via `stedgeai analyze` / `stedgeai generate`.
 - **Input size**: The N6 limits the input array transferred from the M55 to 65536 samples (16-bit size limit). E.g., `24kHz × 2.5s` is safe. Exceeding it (like `24kHz × 3s`) requires shorter chunks.
 - **NPU conv strides**: measured with `stedgeai analyze`, the N6 runs convolutions with stride > 2 in **software**. Any large-hop "learned STFT" must be expressed as a folded stride-2 convolution (see `raw_filterbank_geometry`), or the whole filterbank lands on the Cortex-M55.
-- **Quantization similarity**: Overly diverse representative datasets widen INT8 ranges → worse cosine similarity. Target > 0.95 cosine sim in `convert` output.
+- **Quantization similarity**: Overly diverse representative datasets widen INT8 ranges → worse cosine similarity. `convert` gates on the cosine similarity of the probabilities.
 - **Channel alignment**: Keep channel counts as multiples of 8 for NPU vectorization.
 - **On-device validation**: Requires physical USB at 921600 baud to STM32N6570-DK.
 - **Board test firmware must be standalone.** The `board-test` command deploys real firmware that reads WAV from SD, peak-normalizes the chunk on the board, runs NPU inference, and streams results over UART. Do not precompute test inputs on the host.

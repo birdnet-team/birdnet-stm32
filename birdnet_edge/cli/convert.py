@@ -14,6 +14,7 @@ import tensorflow as tf
 from tqdm import tqdm
 
 from birdnet_edge.audio.activity import pick_random_samples
+from birdnet_edge.audio.io import peak_normalize
 from birdnet_edge.conversion.pwl_split import SPLIT_YT, can_split, split_pwl
 from birdnet_edge.conversion.quantize import (
     ACTIVATION_RANGE_PERCENTILE,
@@ -34,7 +35,14 @@ from birdnet_edge.conversion.split import (
     split_model,
     write_fingerprint,
 )
-from birdnet_edge.conversion.validate import cosine_similarity, parity_metrics, validate_models
+from birdnet_edge.conversion.validate import (
+    MIN_COSINE_MEAN,
+    MIN_COSINE_P05,
+    cosine_similarity,
+    gate_failures,
+    parity_metrics,
+    validate_models,
+)
 from birdnet_edge.data.dataset import load_file_paths_from_directory
 from birdnet_edge.models.runners import ChainedTFLiteRunner, TFLiteRunner, load_keras_model
 from birdnet_edge.training.config import ModelConfig
@@ -64,20 +72,26 @@ def get_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument("--output_path", type=str, default="", help="Output .tflite path")
-    parser.add_argument("--data_path_train", type=str, default="", help="Training data directory for rep. dataset")
+    parser.add_argument("--data_path_train", type=str, default="", help="Training audio for calibration and validation")
+    parser.add_argument(
+        "--random_calibration",
+        action="store_true",
+        default=False,
+        help="Calibrate and validate on random noise instead of --data_path_train. For tests of the toolchain only",
+    )
     parser.add_argument("--num_samples", type=int, default=1024, help="Representative dataset samples")
     parser.add_argument("--validate_samples", type=int, default=256, help="Validation samples")
     parser.add_argument(
         "--min_cosine_sim",
         type=float,
-        default=0.95,
-        help="Minimum mean cosine similarity threshold. Conversion fails if below (0 to disable).",
+        default=MIN_COSINE_MEAN,
+        help="Smallest mean cosine similarity of the Keras and TFLite probabilities; below it the conversion fails (0 = off)",
     )
     parser.add_argument(
         "--min_cosine_p05",
         type=float,
-        default=0.90,
-        help="Minimum fifth-percentile cosine similarity (0 to disable).",
+        default=MIN_COSINE_P05,
+        help="Smallest fifth percentile of the same similarity (0 = off)",
     )
     parser.add_argument(
         "--per_tensor",
@@ -319,13 +333,10 @@ def _convert_split_head(
             chained.predict,
             rep_data_gen_val,
             label="chained",
+            logits=args.output_activation == "logit",
         )
 
-        failures = []
-        if args.min_cosine_sim > 0 and chained_metrics["cosine_mean"] < args.min_cosine_sim:
-            failures.append(f"chained mean cosine {chained_metrics['cosine_mean']:.6f} < {args.min_cosine_sim:.4f}")
-        if args.min_cosine_p05 > 0 and chained_metrics["cosine_p05"] < args.min_cosine_p05:
-            failures.append(f"chained p05 cosine {chained_metrics['cosine_p05']:.6f} < {args.min_cosine_p05:.4f}")
+        failures = gate_failures(chained_metrics, args.min_cosine_sim, args.min_cosine_p05)
         if failures:
             raise RuntimeError("Split-model quality check failed: " + "; ".join(failures))
 
@@ -495,13 +506,10 @@ def _convert_head_only(
             chained.predict,
             rep_data_gen_val,
             label="chained",
+            logits=args.output_activation == "logit",
         )
 
-        failures = []
-        if args.min_cosine_sim > 0 and chained_metrics["cosine_mean"] < args.min_cosine_sim:
-            failures.append(f"chained mean cosine {chained_metrics['cosine_mean']:.6f} < {args.min_cosine_sim:.4f}")
-        if args.min_cosine_p05 > 0 and chained_metrics["cosine_p05"] < args.min_cosine_p05:
-            failures.append(f"chained p05 cosine {chained_metrics['cosine_p05']:.6f} < {args.min_cosine_p05:.4f}")
+        failures = gate_failures(chained_metrics, args.min_cosine_sim, args.min_cosine_p05)
         if failures:
             raise RuntimeError("Head-only quality check failed: " + "; ".join(failures))
 
@@ -554,12 +562,23 @@ def main():
     if args.backbone_path and not os.path.isfile(args.backbone_path):
         raise FileNotFoundError(f"Backbone model not found: {args.backbone_path}")
 
+    if args.random_calibration == bool(args.data_path_train):
+        raise SystemExit(
+            "Give the training audio with --data_path_train, or --random_calibration for a test without audio"
+        )
+    if args.data_path_train and not os.path.isdir(args.data_path_train):
+        raise SystemExit(f"--data_path_train: no such folder: {args.data_path_train}")
+
     # Resolve config path
     if not args.model_config:
         args.model_config = os.path.splitext(args.checkpoint_path)[0] + "_model_config.json"
     if not os.path.isfile(args.model_config):
         raise FileNotFoundError(f"Model config JSON not found: {args.model_config}")
     cfg = ModelConfig.load(args.model_config).to_dict()
+
+    if not args.output_path:
+        args.output_path = os.path.splitext(args.checkpoint_path)[0] + "_quantized.tflite"
+    os.makedirs(os.path.dirname(os.path.abspath(args.output_path)), exist_ok=True)
 
     # Load model
     model = load_keras_model(args.checkpoint_path)
@@ -578,13 +597,6 @@ def main():
         head.activation = tf.keras.activations.linear
         cfg["output_activation"] = "logit"
         print("Output activation: logit (the final sigmoid is left to the caller)")
-        # Every artifact this command writes then emits logits: the TFLite model,
-        # the ONNX export (exported from this same stripped model), and this
-        # checkpoint. A bundle whose .keras returned probabilities while its
-        # .tflite returned logits would need two contracts to describe one model.
-        logit_keras = os.path.splitext(args.output_path)[0] + ".keras"
-        model.save(logit_keras)
-        print(f"Logit checkpoint saved to {logit_keras}")
 
     # Only the deployed model's output step depends on it; the converted model's config does not carry it.
     class_logit_max = cfg.pop("class_logit_max") or None
@@ -593,7 +605,7 @@ def main():
 
     # Build representative dataset generator
     data_manifests: dict[str, dict] = {}
-    if os.path.isdir(args.data_path_train):
+    if not args.random_calibration:
         configured_classes = cfg.get("class_names") or None
         file_paths, classes = load_file_paths_from_directory(args.data_path_train, classes=configured_classes)
         if not file_paths:
@@ -633,7 +645,7 @@ def main():
         def rep_data_gen_val():
             return representative_data_gen(val_paths_subset, cfg, num_samples=len(val_paths_subset))
     else:
-        print("No training data directory provided; generating random representative dataset.")
+        print("Calibrating and validating on random noise: the model is not fit for use.")
 
         def rep_data_gen(num_samples: int | None = None):
             count = args.num_samples if num_samples is None else num_samples
@@ -641,20 +653,15 @@ def main():
             cd = cfg["chunk_duration"]
             T = int(sr * cd)
             for _ in tqdm(range(count), desc="Random samples", unit="sample"):
-                yield [np.random.randn(1, T, 1).astype(np.float32)]
+                yield [peak_normalize(np.random.randn(1, T).astype(np.float32))[..., None]]
 
         def rep_data_gen_val():
             return rep_data_gen(num_samples=args.validate_samples)
-
-    # Output path
-    if not args.output_path:
-        args.output_path = os.path.splitext(args.checkpoint_path)[0] + "_quantized.tflite"
 
     # Conversion is staged beside the destination and promoted atomically only
     # after every numerical quality gate passes.  A failed conversion must
     # never leave a release-looking .tflite artifact behind.
     output_dir = os.path.dirname(os.path.abspath(args.output_path))
-    os.makedirs(output_dir, exist_ok=True)
     with tempfile.NamedTemporaryFile(
         prefix=".quantizing-", suffix=".tflite", dir=output_dir, delete=False
     ) as tmp_handle:
@@ -667,6 +674,7 @@ def main():
         "pwl_split": {"yt": SPLIT_YT} if can_split(model) else None,
         "per_tensor": args.per_tensor,
         "output_step_per_class": class_logit_max is not None,
+        "random_calibration": args.random_calibration,
         "quality_gate_passed": False,
         "data_manifests": data_manifests,
     }
@@ -689,33 +697,27 @@ def main():
         for run_idx in range(n_runs):
             if n_runs > 1:
                 print(f"\n--- Validation run {run_idx + 1}/{n_runs} ---")
-            val_metrics = validate_models(model, tmp_path, rep_data_gen_val)
+            val_metrics = validate_models(model, tmp_path, rep_data_gen_val, logits=args.output_activation == "logit")
             all_metrics.append(val_metrics)
 
         # Aggregate metrics across runs. Input manifests are deterministic, so
         # repeated runs measure runtime repeatability rather than resampling.
         if n_runs > 1:
             print(f"\n--- Batch validation summary ({n_runs} runs) ---")
-            for key in ["cosine_mean", "cosine_p05", "mse_mean", "mae_mean", "pearson_mean"]:
+            gated = ["probability_cosine_mean", "probability_cosine_p05"]
+            for key in [*gated, "cosine_mean", "cosine_p05", "mse_mean", "mae_mean", "pearson_mean"]:
                 vals = [m[key] for m in all_metrics]
                 worst = min(vals) if "cosine" in key or "pearson" in key else max(vals)
                 mean = np.mean(vals)
                 print(f"  {key}: mean={mean:.6f}  worst={worst:.6f}")
             report["batch_validation"] = {"n_runs": n_runs, "all_metrics": all_metrics}
             val_metrics = dict(all_metrics[0])
-            val_metrics["cosine_mean"] = min(m["cosine_mean"] for m in all_metrics)
-            val_metrics["cosine_p05"] = min(m["cosine_p05"] for m in all_metrics)
+            val_metrics.update({key: min(m[key] for m in all_metrics) for key in gated})
         else:
             val_metrics = all_metrics[0]
         report["validation"] = val_metrics
 
-        failures = []
-        cos_mean = val_metrics["cosine_mean"]
-        cos_p05 = val_metrics["cosine_p05"]
-        if args.min_cosine_sim > 0 and cos_mean < args.min_cosine_sim:
-            failures.append(f"mean cosine {cos_mean:.6f} < {args.min_cosine_sim:.4f}")
-        if args.min_cosine_p05 > 0 and cos_p05 < args.min_cosine_p05:
-            failures.append(f"p05 cosine {cos_p05:.6f} < {args.min_cosine_p05:.4f}")
+        failures = gate_failures(val_metrics, args.min_cosine_sim, args.min_cosine_p05)
         if failures:
             report["quality_gate_failures"] = failures
             _write_report(args.report_json, report)
@@ -725,6 +727,13 @@ def main():
         os.replace(tmp_path, args.output_path)
         tmp_path = ""
         print(f"TFLite model validated and saved to {args.output_path}")
+
+        # Every artifact this command writes emits logits then: the TFLite model, the ONNX export and this checkpoint.
+        # A bundle whose .keras returned probabilities while its .tflite returned logits would need two contracts.
+        if args.output_activation == "logit":
+            logit_keras = os.path.splitext(args.output_path)[0] + "_logit.keras"
+            model.save(logit_keras)
+            print(f"Logit checkpoint saved to {logit_keras}")
 
         # A config beside the model, so a bundle carries how it must be driven:
         # the frontend, the input geometry, and whether it emits logits.

@@ -295,6 +295,7 @@ class TestSplitConversion:
             per_tensor=False,
             min_cosine_sim=0.90,
             min_cosine_p05=0.80,
+            output_activation="sigmoid",
         )
         defaults.update(overrides)
         return argparse.Namespace(**defaults)
@@ -401,6 +402,7 @@ class TestHeadOnlyConversion:
             per_tensor=False,
             min_cosine_sim=0.90,
             min_cosine_p05=0.80,
+            output_activation="sigmoid",
         )
         defaults.update(overrides)
         return argparse.Namespace(**defaults)

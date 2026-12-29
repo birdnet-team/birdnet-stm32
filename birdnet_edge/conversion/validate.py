@@ -4,6 +4,15 @@ from collections.abc import Callable, Iterable
 
 import numpy as np
 import tensorflow as tf
+from scipy.special import expit
+
+# Smallest cosine similarity between the probabilities of the float and the INT8 model, on class-stratified recordings.
+# Release 2.6 and its regional models, 256 recordings: mean 0.92 to 0.95, fifth percentile 0.62 to 0.84. A constant
+# output, the output for another recording and classes shifted by one reach a mean of 0.62 and a fifth percentile of
+# 0.12 at most. The limits lie between the two groups, nearer the good models in the mean.
+# On logits all of these are above 0.97: nearly every logit is far below 0, so all vectors point the same way.
+MIN_COSINE_MEAN = 0.85
+MIN_COSINE_P05 = 0.40
 
 
 def cosine_similarity(a: np.ndarray, b: np.ndarray, eps: float = 1e-8) -> float:
@@ -55,6 +64,7 @@ def parity_metrics(
     candidate: Callable[[np.ndarray], np.ndarray],
     rep_data_gen: Callable[[], Iterable[list[np.ndarray]]],
     label: str = "",
+    logits: bool | None = None,
 ) -> dict[str, float]:
     """Compare two prediction functions sample by sample and summarize the gap.
 
@@ -66,12 +76,15 @@ def parity_metrics(
         candidate: Callable mapping the same batch to the candidate output.
         rep_data_gen: Callable returning an iterable of ``[input_tensor]``.
         label: Optional prefix for the printed summary lines.
+        logits: Whether class scores are logits (``True``) or probabilities (``False``); ``None`` for other outputs,
+            such as embeddings.
 
     Returns:
         Distribution statistics for cosine similarity, MSE, MAE, and Pearson
-        correlation.
+        correlation. For class scores also ``probability_cosine_*``, the similarity of the probabilities, which
+        :func:`gate_failures` reads.
     """
-    cos_list, mse_list, mae_list, pcc_list = [], [], [], []
+    cos_list, mse_list, mae_list, pcc_list, probability_list = [], [], [], [], []
 
     for sample in rep_data_gen():
         inputs = np.asarray(sample[0], dtype=np.float32)
@@ -82,6 +95,8 @@ def parity_metrics(
         mse_list.append(float(np.mean((a - b) ** 2)))
         mae_list.append(float(np.mean(np.abs(a - b))))
         pcc_list.append(pearson_correlation(a, b))
+        if logits is not None:
+            probability_list.append(cosine_similarity(expit(a), expit(b)) if logits else cos_list[-1])
 
     prefix = f"{label} " if label else ""
 
@@ -92,6 +107,7 @@ def parity_metrics(
                 f"min={np.min(vals):.6f}  max={np.max(vals):.6f}"
             )
 
+    _summ("cosine of the probabilities", probability_list)
     _summ("cosine", cos_list)
     _summ("mse", mse_list)
     _summ("mae", mae_list)
@@ -124,13 +140,27 @@ def parity_metrics(
     metrics.update(_stats("mse", mse_list, float("inf")))
     metrics.update(_stats("mae", mae_list, float("inf")))
     metrics.update(_stats("pearson", pcc_list, 0.0))
+    if logits is not None:
+        metrics.update(_stats("probability_cosine", probability_list, 0.0))
     return metrics
+
+
+def gate_failures(metrics: dict[str, float], min_mean: float, min_p05: float) -> list[str]:
+    """What keeps a converted model from passing: one line per limit missed (a limit of 0 is off)."""
+    limits = {"mean": min_mean, "p05": min_p05}
+    values = {name: metrics[f"probability_cosine_{name}"] for name in limits}
+    return [
+        f"{name} cosine of the probabilities {values[name]:.4f} < {limit:.4f}"
+        for name, limit in limits.items()
+        if limit > 0 and not values[name] >= limit
+    ]
 
 
 def validate_models(
     keras_model: tf.keras.Model,
     tflite_model_path: str,
     rep_data_gen: Callable[[], Iterable[list[np.ndarray]]],
+    logits: bool,
 ) -> dict[str, float]:
     """Compare Keras vs. TFLite predictions and print summary statistics.
 
@@ -140,10 +170,10 @@ def validate_models(
         keras_model: Loaded Keras model.
         tflite_model_path: Path to the converted .tflite model.
         rep_data_gen: Callable returning an iterable of [input_tensor].
+        logits: Whether the models emit logits (else probabilities).
 
     Returns:
-        Distribution statistics for cosine similarity, MSE, MAE, and Pearson
-        correlation.  Tail statistics are included so a high mean cannot hide
+        The statistics of :func:`parity_metrics`.  Tail statistics are included so a high mean cannot hide
         badly quantized inputs.
     """
     # Go through the shared runner so INT8-I/O models are quantized/dequantized
@@ -163,4 +193,5 @@ def validate_models(
         lambda inputs: keras_model(inputs, training=False).numpy(),
         runner.predict,
         rep_data_gen,
+        logits=logits,
     )

@@ -196,8 +196,8 @@ class TestConversionDefaults:
 
     def test_parity_gates_keep_their_thresholds(self):
         args = _convert()
-        assert args.min_cosine_sim == pytest.approx(0.95)
-        assert args.min_cosine_p05 == pytest.approx(0.90)
+        assert args.min_cosine_sim == pytest.approx(0.85)
+        assert args.min_cosine_p05 == pytest.approx(0.40)
 
     def test_logit_output_by_default(self):
         assert _convert().output_activation == "logit"
