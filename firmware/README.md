@@ -12,5 +12,4 @@ prints the detections over UART.
 
 Documentation: [Firmware overview](../docs/platforms/stm32n6/firmware/index.md),
 [building](../docs/platforms/stm32n6/firmware/building.md),
-[configuration](../docs/platforms/stm32n6/firmware/configuration.md),
-[UART protocol](../docs/platforms/stm32n6/firmware/protocol.md).
+[configuration](../docs/platforms/stm32n6/firmware/configuration.md).
