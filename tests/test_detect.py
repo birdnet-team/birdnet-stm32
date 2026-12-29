@@ -1,0 +1,269 @@
+"""Tests for `detect`: the same scores as reference/, without TensorFlow, from files or a microphone."""
+
+import csv
+import importlib.util
+import json
+import shutil
+import subprocess
+import sys
+import types
+from pathlib import Path
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+from birdnet_stm32 import __main__ as entry
+from birdnet_stm32 import detection
+from birdnet_stm32.cli import detect
+
+ROOT = Path(__file__).resolve().parent.parent
+SIGNAL = ROOT / "reference" / "vectors" / "test_signal.wav"
+LABELS = ["Parus major_Great Tit", "Engine_Engine", "Turdus merula_Eurasian Blackbird"]
+CONFIGS = {
+    "raw": {"audio_frontend": "raw", "spec_width": 256},
+    "hybrid": {"audio_frontend": "hybrid", "spec_width": 384, "input_compression": "sqrt"},
+}
+
+
+@pytest.fixture(scope="module")
+def reference():
+    pytest.importorskip("tensorflow", reason="TensorFlow required to build the test model")
+    spec = importlib.util.spec_from_file_location("reference", ROOT / "reference" / "birdnet_tiny_reference.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture(scope="module", params=["raw", "hybrid"])
+def bundle(request, tmp_path_factory):
+    """A bundle folder with a small untrained logit model."""
+    tf = pytest.importorskip("tensorflow", reason="TensorFlow required to build the test model")
+    tf.keras.utils.set_random_seed(3)
+    x = inputs = tf.keras.Input((60000, 1) if request.param == "raw" else (256, 384, 1), batch_size=1)
+    x = tf.keras.layers.Reshape((-1, 96))(x)
+    x = tf.keras.layers.Dense(8, activation="relu")(x)
+    x = tf.keras.layers.GlobalMaxPooling1D()(x)
+    model = tf.keras.Model(inputs, tf.keras.layers.Dense(3)(x))
+    folder = tmp_path_factory.mktemp(request.param)
+    (folder / "Tiny_INT8.tflite").write_bytes(tf.lite.TFLiteConverter.from_keras_model(model).convert())
+    config = {
+        "sample_rate": 24000,
+        "chunk_duration": 2.5,
+        "fft_length": 512,
+        "output_activation": "logit",
+        "num_classes": 3,
+        "class_names": LABELS,
+        **CONFIGS[request.param],
+    }
+    (folder / "Tiny_model_config.json").write_text(json.dumps(config))
+    (folder / "Tiny_labels.txt").write_text("\n".join(LABELS) + "\n")
+    return folder
+
+
+def _run(monkeypatch, *argv):
+    monkeypatch.setattr(sys, "argv", ["birdnet-stm32", "detect", *map(str, argv)])
+    entry.main()
+
+
+@pytest.mark.parametrize("rate", [24000, 44100])
+def test_scores_match_the_reference(bundle, reference, tmp_path, rate):
+    audio, _ = sf.read(str(SIGNAL), dtype="float32")
+    path = tmp_path / "stereo.wav"
+    sf.write(str(path), np.stack([audio, 0.5 * audio], axis=1), rate)
+    expected = reference.run(bundle, path)
+    detector = detection.Detector(detection.find_model(bundle))
+    starts, scores = zip(*detector.score(detection.read_audio(path, 24000)), strict=True)
+    assert list(starts) == reference.window_starts(len(expected["audio"]), 60000, 30000)
+    # Raw is the same arithmetic. The hybrid STFT runs in float32 here and in float64 in the reference.
+    tolerance = 0 if detector.config.audio_frontend == "raw" else 1e-4
+    np.testing.assert_allclose(np.stack(scores), expected["probabilities"], rtol=0, atol=tolerance)
+
+
+def test_a_folder_gives_a_table_and_a_csv(bundle, tmp_path, monkeypatch, capsys):
+    audio, rate = sf.read(str(SIGNAL), dtype="float32")
+    (tmp_path / "in" / "sub").mkdir(parents=True)
+    sf.write(str(tmp_path / "in" / "long.wav"), audio, rate)
+    sf.write(str(tmp_path / "in" / "sub" / "short.flac"), audio[:rate], rate)
+    (tmp_path / "in" / "notes.txt").write_text("not audio")
+    table = tmp_path / "out" / "found.csv"
+    _run(monkeypatch, tmp_path / "in", "--bundle", bundle, "--threshold", 0, "--save_csv", table, "--threads", 1)
+    rows = list(csv.DictReader(table.open(encoding="utf-8")))
+    assert tuple(rows[0]) == detect.CSV_COLUMNS
+    assert len(rows) == (4 + 1) * 3
+    assert sorted({float(r["start"]) for r in rows if "long" in r["file"]}) == [0, 1.25, 2.5, 3.5]
+    assert {r["end"] for r in rows if "short" in r["file"]} == {"1.000"}
+    assert {(r["scientific_name"], r["common_name"]) for r in rows} == {tuple(x.split("_")) for x in LABELS}
+    out = capsys.readouterr().out
+    assert "Great Tit (Parus major)" in out
+    assert "Detections: 15, files: 2, audio: 7.0 s" in out
+
+
+def test_threshold_top_k_and_overlap(bundle, tmp_path, monkeypatch):
+    table = tmp_path / "found.csv"
+    paths = ["--model_path", bundle / "Tiny_INT8.tflite", "--save_csv", table]
+    _run(monkeypatch, SIGNAL, *paths, "--threshold", 0, "--top_k", 1, "--overlap", 0)
+    best = list(csv.DictReader(table.open(encoding="utf-8")))
+    assert [float(r["start"]) for r in best] == [0, 2.5, 3.5]
+    _run(monkeypatch, SIGNAL, *paths, "--threshold", 1)
+    assert list(csv.DictReader(table.open(encoding="utf-8"))) == []
+
+
+def test_unreadable_files_are_skipped_and_reported(bundle, tmp_path, monkeypatch, capsys):
+    (tmp_path / "broken.wav").write_text("no audio")
+    with pytest.raises(SystemExit) as stop:
+        _run(monkeypatch, tmp_path / "broken.wav", SIGNAL, "--bundle", bundle)
+    assert stop.value.code == 1
+    captured = capsys.readouterr()
+    assert "Skipped" in captured.err and "files: 1" in captured.out
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        [SIGNAL],
+        ["--bundle", "b"],
+        [SIGNAL, "--microphone", "--bundle", "b"],
+        [SIGNAL, "--bundle", "b", "--threshold", 2],
+        [SIGNAL, "--bundle", "b", "--threads", 0],
+        [SIGNAL, "--bundle", "does-not-exist"],
+    ],
+)
+def test_wrong_options_are_refused(monkeypatch, options):
+    with pytest.raises(SystemExit) as stop:
+        _run(monkeypatch, *options)
+    assert stop.value.code not in (0, None)
+
+
+def test_an_overlap_as_long_as_the_window_is_refused(bundle, monkeypatch):
+    with pytest.raises(SystemExit, match="--overlap"):
+        _run(monkeypatch, SIGNAL, "--bundle", bundle, "--overlap", 2.5)
+
+
+def test_the_microphone_gives_the_windows_of_a_recording(bundle, tmp_path, monkeypatch):
+    """A stand-in for sounddevice plays the test signal; Ctrl+C at its end stops the command."""
+    audio, rate = sf.read(str(SIGNAL), dtype="float32")
+
+    class InputStream:
+        def __init__(self, device, samplerate, channels, dtype):
+            assert (device, samplerate, channels, dtype) == (2, rate, 1, "float32")
+            self.position = 0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def read(self, frames):
+            if self.position + frames > len(audio):
+                raise KeyboardInterrupt
+            self.position += frames
+            return audio[self.position - frames : self.position, None], False
+
+    fake = types.SimpleNamespace(InputStream=InputStream, query_devices=lambda *_: {"default_samplerate": float(rate)})
+    monkeypatch.setitem(sys.modules, "sounddevice", fake)
+    live, file = tmp_path / "live.csv", tmp_path / "file.csv"
+    options = ["--bundle", bundle, "--threshold", 0]
+    _run(monkeypatch, "--microphone", 2, *options, "--save_csv", live)
+    _run(monkeypatch, SIGNAL, *options, "--save_csv", file)
+    heard, read = (list(csv.DictReader(p.open(encoding="utf-8"))) for p in (live, file))
+    assert len(heard) == 3 * 3  # the file adds a right-aligned last window
+    assert [{**r, "file": ""} for r in heard] == [{**r, "file": ""} for r in read[: len(heard)]]
+
+
+def test_model_files_are_found_next_to_the_model(tmp_path):
+    for name in ("a_INT8.tflite", "a_model_config.json", "a_labels.txt", "b_quantized.tflite", "b_model_config.json"):
+        (tmp_path / name).touch()
+    files = detection.find_model(bundle=tmp_path)
+    assert (files.config.name, files.labels.name) == ("a_model_config.json", "a_labels.txt")
+    with pytest.raises(FileNotFoundError, match="b_quantized_labels.txt"):
+        detection.find_model(model=tmp_path / "b_quantized.tflite")
+    with pytest.raises(FileNotFoundError, match=tmp_path.name):
+        detection.find_model(bundle=tmp_path.parent)
+    (tmp_path / "c_INT8.tflite").touch()
+    with pytest.raises(ValueError, match="2 INT8 models"):
+        detection.find_model(bundle=tmp_path)
+
+
+def test_the_precision_picks_the_model_of_a_bundle(tmp_path):
+    for name in ("a_INT8.tflite", "a_INT8_backbone.tflite", "a_model_config.json", "a_labels.txt"):
+        (tmp_path / name).touch()
+    assert detection.find_model(tmp_path).model.name == "a_INT8.tflite"
+    with pytest.raises(FileNotFoundError, match="it has INT8"):
+        detection.find_model(tmp_path, precision="fp32")
+    for name in ("a_FP16.tflite", "a_FP32.tflite"):
+        (tmp_path / name).touch()
+    for precision, token in {"auto": "FP16", "int8": "INT8", "fp16": "FP16", "fp32": "FP32"}.items():
+        files = detection.find_model(tmp_path, precision=precision)
+        assert (files.model.name, files.config.name) == (f"a_{token}.tflite", "a_model_config.json")
+
+
+def test_the_command_prints_the_model_it_runs(bundle, tmp_path, monkeypatch, capsys):
+    folder = tmp_path / "bundle"
+    shutil.copytree(bundle, folder)
+    shutil.copy(folder / "Tiny_INT8.tflite", folder / "Tiny_FP16.tflite")
+    for options, name in (
+        ([], "Tiny_FP16.tflite"),
+        (["--precision", "int8"], "Tiny_INT8.tflite"),
+        (["--precision", "fp16", "--model_path", folder / "Tiny_INT8.tflite"], "Tiny_INT8.tflite"),
+    ):
+        _run(monkeypatch, SIGNAL, "--bundle", folder, *options)
+        assert capsys.readouterr().out.splitlines()[0] == f"Model: {folder / name}"
+
+
+def test_labels_split_into_scientific_and_common_name():
+    assert detection.split_label("Parus major_Great Tit") == ("Parus major", "Great Tit")
+    assert detection.split_label("Engine_Engine") == ("Engine", "Engine")
+    assert detection.split_label("northern_cardinal") == ("", "northern cardinal")
+
+
+def test_the_small_runtime_comes_first(monkeypatch):
+    for name in detection.RUNTIMES:
+        monkeypatch.setitem(sys.modules, name, None)
+    with pytest.raises(RuntimeError, match="ai-edge-litert"):
+        detection.load_runtime()
+    for name in reversed(detection.RUNTIMES):
+        fake = types.ModuleType(name)
+        monkeypatch.setitem(sys.modules, name.partition(".")[0], types.ModuleType(name.partition(".")[0]))
+        monkeypatch.setitem(sys.modules, name, fake)
+        assert detection.load_runtime() is fake
+
+
+def _python(code):
+    return subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=120)
+
+
+def test_detect_imports_no_training_package():
+    done = _python(
+        "import sys, birdnet_stm32.cli.detect\n"
+        "print([m for m in ('tensorflow', 'keras', 'sklearn', 'matplotlib', 'pandas', 'tqdm') if m in sys.modules])"
+    )
+    assert done.stdout.strip() == "[]", done.stderr
+
+
+@pytest.mark.parametrize(
+    ("command", "module", "extra"),
+    [
+        ("train", "tensorflow", "train"),
+        ("convert", "tensorflow", "train"),
+        ("evaluate", "tensorflow", "train"),
+        ("board-test", "serial", "deploy"),
+    ],
+)
+def test_a_missing_extra_is_named_in_one_sentence(command, module, extra):
+    done = _python(
+        f"import sys; sys.modules[{module!r}] = None; sys.argv = ['birdnet-stm32', {command!r}, '--help']\n"
+        "from birdnet_stm32.__main__ import main; main()"
+    )
+    assert done.returncode == 1
+    lines = [line for line in done.stderr.splitlines() if line.startswith("Error")]
+    assert lines == [
+        f"Error: '{command}' needs the package '{module}'; install it with: pip install \"birdnet-stm32[{extra}]\""
+    ]
+    assert "Traceback" not in done.stderr
+
+
+def test_every_command_has_a_module():
+    for command in entry.COMMANDS:
+        assert (ROOT / "birdnet_stm32" / "cli" / f"{command.replace('-', '_')}.py").is_file()
