@@ -31,39 +31,29 @@ Each model takes 2.5 s of audio at 24 kHz. Download the bundle from its release 
 
 | Model | Release | Classes | Compute per chunk | INT8 size |
 |---|---|---|---:|---:|
-| **`BirdNET_Tiny_N6_GLOBAL_3K_V2.5_Raw`** | [v2.5](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.5) (latest) | 2,518 bird species, 295 other animal species, 6 non-bird sounds | 69 ms | 7.9 MB |
+| **`BirdNET_Tiny_N6_GLOBAL_3K_V2.6_Raw`** | [v2.6](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.6) (latest) | 2,518 bird species, 295 other animal species, 6 non-bird sounds | 69 ms | 8.0 MB |
 | `BirdNET_Tiny_N6_GLOBAL_1K_V2.4_Raw` | [v2.4](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.4) | 1,007 bird species, 6 non-bird sounds | 62 ms | 5.6 MB |
 | `BirdNET_Tiny_N6_GLOBAL_1K_V2.3_Raw` | [v2.3](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.3) | 1,007 bird species, 6 non-bird sounds | 91 ms | 13.2 MB |
 | `BirdNET_Tiny_N6_GLOBAL_1K_V2.0_Hybrid` | [v2.0](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.0) | 1,007 bird species, 6 non-bird sounds | 53 ms | 2.1 MB |
 
 - `_Raw` models take the waveform and run entirely on the NPU.
 - `_Hybrid` models take a spectrogram that the firmware computes on the Cortex-M55 (33 ms of the 53 ms).
-- 2.5 Raw has the most species, 2.4 Raw is the smallest raw model, and 2.3 Raw scores highest on the 1,007 species.
-- 2.5 Raw scores lower than 2.4 Raw at the same threshold. Use a lower threshold.
-- The engine and power-tool outputs of 2.5 Raw need a lower threshold than the other outputs.
-- 2.5 Raw needs firmware 2.5.0 or later.
+- 2.6 Raw has the most species and the best ranking of all releases. 2.4 Raw is the smallest raw model.
+- The engine and power-tool outputs of 2.6 Raw need a lower threshold than the other outputs.
+- 2.6 Raw needs firmware 2.5.0 or later.
+- The release also has eight regional models (Guatemala, Europe, North America, Central America, South America, Africa, Asia, Oceania) with 300 birds each: 59 ms, 4.7 MB. [`select-classes`](docs/conversion.md#smaller-models-for-a-place-or-a-species-list) cuts a model for any other place or species list.
 
-[Pre-trained Models](https://birdnet-team.github.io/birdnet-stm32/pretrained-models/) lists the bundle contents, all earlier models and the full benchmark tables. [CHANGELOG.md](CHANGELOG.md) has the history of each release.
+[Pre-trained Models](docs/pretrained-models.md) lists the bundle contents and all earlier models. [CHANGELOG.md](CHANGELOG.md) has the history of each release. Compute times are measured on the board with CPU and NPU at 400 MHz, without the audio read.
 
 ### Benchmark
 
-Scores on [WABAD](https://zenodo.org/records/14191524), a public passive acoustic monitoring benchmark with 61 sites on six continents. All scores are from the INT8 model that gets flashed, on 2.5 s windows at a 1.25 s hop, pooled over all sites.
+[WABAD](https://zenodo.org/records/14191524) is a public passive acoustic monitoring benchmark with 61 sites on six continents. BirdNET Tiny is scored in INT8 as flashed, the other models in float, on the 665 species all of them cover.
 
-| Model | WABAD species | Event recall @0.5 | Window cMAP | Window AUPRC |
-|---|---:|---:|---:|---:|
-| 2.5 Raw | 671 | 0.445 | 0.296 | 0.459 |
-| 2.5 Raw, the species of 2.4 | 437 | 0.477 | 0.348 | 0.494 |
-| 2.4 Raw | 437 | 0.519 | 0.341 | 0.492 |
-| 2.3 Raw | 434 | 0.547 | 0.362 | 0.510 |
-| 2.0 Hybrid | 434 | 0.183 | 0.209 | 0.303 |
+![WABAD precision-recall curves of BirdNET+ V3.0, BirdNET Tiny 2.6, Perch 2.0 and BirdNET V2.4](docs/assets/wabad_pr.png)
 
-![WABAD precision-recall curves by region for 2.3 Raw, 2.4 Raw, 2.5 Raw, BirdNET+ V3.0 Release and BirdNET V2.4](docs/assets/wabad_pr_by_region.png)
+![WABAD AP against GMAC per second of audio](docs/assets/wabad_ap_vs_compute.png)
 
-Precision against recall over every window-species decision, on the 434 species
-every plotted model covers; the BirdNET Tiny models in INT8 as flashed, the
-teacher and BirdNET V2.4 in float.
-
-Compute times are measured on an STM32N6570-DK for one chunk, with CPU and NPU at 400 MHz, excluding the audio read.
+[Benchmarks](docs/benchmarks.md) has the scores of every release, the curves by region, the non-bird outputs and the cost on the device.
 
 ### Run a model on the board
 
@@ -82,19 +72,7 @@ Compute times are measured on an STM32N6570-DK for one chunk, with CPU and NPU a
 
 The command compiles the model for the NPU, flashes the board, runs inference on the first chunk of every WAV file on the card and prints the top predictions.
 
-### Bundle files
-
-| File | Use it for |
-|---|---|
-| `<basename>_INT8.tflite` | The model you flash |
-| `<basename>_model_config.json` | Input, frontend and class contract; drives the firmware configuration |
-| `<basename>_labels.txt` | Ordered output labels |
-| `<basename>_FP32.keras` | Host inference, fine-tuning, re-conversion |
-| `<basename>_original_FP32.keras` | The trained checkpoint before the post-training steps, for retraining |
-| `<basename>_FP32.onnx` | Host and interchange inference |
-| `<basename>_model_card.md` | Contract, provenance, measured accuracy and on-board timing |
-
-The TFLite model, config and labels are one contract. Keep them together and do not mix files across bundles. Models are licensed under the [Apache License 2.0](LICENSE-MODELS.md).
+The TFLite model, config and labels of a bundle are one contract. Keep them together and do not mix files across bundles. Models are licensed under the [Apache License 2.0](LICENSE-MODELS.md).
 
 ## Run a model on another device
 

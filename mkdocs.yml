@@ -83,6 +83,7 @@ nav:
       - index.md
       - Getting Started: getting-started.md
       - Pre-trained Models: pretrained-models.md
+      - Benchmarks: benchmarks.md
       - License & Acceptable Use: license.md
   - Pipeline:
       - Dataset Preparation: dataset.md
