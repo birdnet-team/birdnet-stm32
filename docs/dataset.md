@@ -44,7 +44,7 @@ model, pick a subset of species, for example those of one region.
    at most 3 times its own count.
 4. Loads up to `--max_duration` (default 60 seconds) of each file and cuts
    chunks of `--chunk_duration` (default 2.5 seconds).
-5. Computes the model input for the selected `--audio_frontend`.
+5. Peak-normalizes each chunk, which is the model input.
 6. Splits randomly into train and validation (`--val_split`, default 0.2), or
    loads a fixed validation root with `--data_path_val`. Use a fixed root when
    recordings of one source, recordist, site or session must stay together.

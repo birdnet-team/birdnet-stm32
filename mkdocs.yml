@@ -54,6 +54,8 @@ plugins:
   - redirects:
       redirect_maps:
         dev/contributing.md: contributing.md
+        dev/spectrogram-input.md: dev/audio-frontends.md
+        dev/adding-a-frontend.md: dev/adding-a-model.md
         deployment.md: platforms/stm32n6/deployment.md
         firmware/index.md: platforms/stm32n6/firmware/index.md
         firmware/hardware.md: platforms/stm32n6/firmware/hardware.md
@@ -128,13 +130,11 @@ nav:
       - Limits of the Chip: platforms/stm32n6/limits.md
   - Development:
       - Architecture: dev/architecture.md
-      - Audio Frontends: dev/audio-frontends.md
-      - Spectrogram Input: dev/spectrogram-input.md
+      - Audio Frontend: dev/audio-frontends.md
       - Model: dev/model.md
       - Quantization: dev/quantization.md
       - Implementation Notes: dev/implementation.md
-      - Adding a Frontend: dev/adding-a-frontend.md
-      - Adding a Model: dev/adding-a-model.md
+      - Adding a Backbone: dev/adding-a-model.md
       - Experiment Tracking: dev/experiment-tracking.md
       - Testing: dev/testing.md
       - Contributing: contributing.md

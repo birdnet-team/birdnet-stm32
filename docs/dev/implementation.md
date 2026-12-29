@@ -6,35 +6,26 @@ The default backbone is N6-B0, an EfficientNet-B0 adapted for INT8 on the N6:
 ReLU6 instead of SiLU, no squeeze-and-excite, and a bounded residual stream.
 See [Model](model.md).
 
-The DS-CNN backbone uses depthwise-separable convolutions:
-
-- A depthwise-separable block uses about 8-9× fewer parameters than a standard
-  convolution with the same receptive field.
-- The STM32N6 NPU supports `DepthwiseConv2D` and pointwise `Conv2D` natively.
-- Four stages with stride-2 downsampling give a 16× spatial reduction.
+The blocks are inverted residuals: a pointwise expansion, a depthwise
+convolution and a pointwise projection. The STM32N6 NPU supports
+`DepthwiseConv2D` and pointwise `Conv2D` natively, and the five stride-2 steps
+give a 32× spatial reduction.
 
 ## PWL magnitude scaling
 
-| Scaling | Quantization behavior | NPU compatibility | Notes |
-|---|---|---|---|
-| **PWL** (piecewise-linear) | Depthwise conv + ReLU only | Full | Default |
-| **none** | Pass-through | Full | Baseline for comparisons |
-
-PWL uses only operations that quantize cleanly to INT8, and its learned
+The magnitude curve is piecewise linear (PWL): depthwise convolutions and ReLU
+only, which map to the NPU in full. It uses only operations that quantize cleanly to INT8, and its learned
 breakpoints adapt to the dataset's dynamic range during training.
 
 ## Float32 I/O
 
-Audio spectrograms are continuous-valued signals with meaningful precision at
-small magnitudes. Quantizing model inputs to INT8 would:
+Audio is a continuous-valued signal with meaningful precision at small
+magnitudes. Quantizing the waveform to INT8 outside the model would:
 
 1. **Destroy quiet details**: bird calls often have low-energy harmonics that
    fall below INT8 resolution.
-2. **Waste quantization range**: spectrogram values are not uniformly
-   distributed — most energy concentrates in a few frequency bands.
-3. **Complicate preprocessing**: the firmware would need to quantize
-   float STFT output to INT8 before feeding the NPU, adding complexity
-   and latency.
+2. **Complicate preprocessing**: the firmware would need to quantize the
+   waveform before feeding the NPU, adding complexity and latency.
 
 The pipeline uses float32 inputs and outputs with INT8 internal weights and
 activations.

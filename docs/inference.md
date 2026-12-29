@@ -13,7 +13,7 @@ test vectors.
 |---|---|
 | 1 | Read audio as mono float32 at the model's sample rate; PCM16 is scaled by 1/32768 |
 | 2 | Cut into chunks: `chunk_duration` long, half that as hop |
-| 3 | `raw`: divide each chunk by its peak. `hybrid`: magnitude STFT, compress, min-max normalize |
+| 3 | Divide each chunk by its peak |
 | 4 | Run the model, one chunk at a time |
 | 5 | Apply the sigmoid if the bundle emits logits |
 | 6 | Pool chunks into per-file scores (max) and threshold |
@@ -23,13 +23,11 @@ training. Any good band-limited resampler stays within the tolerances of the
 test vectors.
 
 Every constant comes from the bundle's `*_model_config.json`: `sample_rate`,
-`chunk_duration`, `audio_frontend`, `fft_length`, `spec_width`,
-`input_compression`, and `output_activation`. Class order comes from
+`chunk_duration` and `output_activation`. Class order comes from
 `*_labels.txt`. Read them from the bundle; they can differ between bundles.
 
-The two frontends differ only in step 3. A `raw` model computes its spectrogram
-inside the network, so the caller only normalizes the waveform. A `hybrid`
-model needs a magnitude STFT computed outside the network.
+The model computes its spectrogram inside the network, so the caller only
+normalizes the waveform.
 
 ## Chunks
 
@@ -43,30 +41,8 @@ seconds of audio give chunks starting at 0, 1.25, 2.5 and 3.5 s.
 
 ## Normalization
 
-- **`raw`:** divide each chunk by its own largest absolute sample,
-  `x / (max|x| + 1e-6)`. Normalize per chunk, not per file.
-- **`hybrid`:** no peak normalization is needed. The spectrogram is min-max
-  normalized to [0, 1] in step 3, which removes the recording gain.
-
-## The hybrid spectrogram
-
-Specified in detail in [Spectrogram Input](dev/spectrogram-input.md). Each of
-these six details changes the model's input:
-
-1. **The hop follows from the frame count**: `hop = samples // spec_width`. For
-   2.5 s at 24 kHz into 384 frames, that is 156 samples.
-2. **The STFT is centered.** Zero-pad the chunk by `fft_length / 2` on both
-   sides first, so frame *i* is centered on sample *i · hop*, not started there.
-3. **A periodic Hann window**, `0.5 − 0.5 cos(2πn / N)`: SciPy's and librosa's
-   `sym=False`.
-4. **Drop the Nyquist bin.** An `fft_length` of 512 gives 256 rows. The FFT is
-   unscaled.
-5. **Compress** per `input_compression`: `sqrt` in every released hybrid bundle.
-6. **Min-max normalize** the chunk's whole spectrogram to [0, 1]:
-   `(S − min) / (max − min + 1e-10)`.
-
-The result is `[fft_length // 2, spec_width, 1]` float32, frequency-major:
-`[256, 384, 1]` for the released hybrid bundles.
+Divide each chunk by its own largest absolute sample, `x / (max|x| + 1e-6)`.
+Normalize per chunk, not per file.
 
 ## Model output
 
@@ -77,8 +53,8 @@ Check `output_activation` in the config:
 
 | Value | Output | What to do |
 |---|---|---|
-| `logit` (every model from 1.5 on) | Logits | Apply `1 / (1 + exp(-x))`, or compare logits against `log(t / (1 - t))` |
-| `sigmoid` or absent (1.0 to 1.4) | Probabilities in [0, 1] | Use them as they are |
+| `logit` | Logits | Apply `1 / (1 + exp(-x))`, or compare logits against `log(t / (1 - t))` |
+| `sigmoid` or absent | Probabilities in [0, 1] | Use them as they are |
 
 Thresholding logits is exact, since the sigmoid is monotonic: a threshold of
 0.5 becomes 0.0, and 0.25 becomes −1.0986.

@@ -30,15 +30,15 @@ tests/
 ├── test_cli_defaults.py         # CLI default settings
 ├── test_config.py               # ModelConfig serialization
 ├── test_conversion.py           # TFLite conversion pipeline
-├── test_data_pipeline.py        # Frontend-aware generator and calibration data
+├── test_data_pipeline.py        # Generator and calibration data
 ├── test_dataset.py              # File discovery, class handling
 ├── test_deploy_config.py        # Deployment configuration and firmware headers
 ├── test_detect.py               # detect: scores, table, CSV, microphone, light install
-├── test_dscnn.py                # DS-CNN model building and scaling
+├── test_builder.py              # Model builder and N6-B0 backbones
 ├── test_eval_reports.py         # Evaluation reporting (species AP, DET, HTML, benchmark)
-├── test_frontend_layer.py       # AudioFrontendLayer shapes and modes
-├── test_frontend_parity.py      # Float/quantized frontend parity
-├── test_magnitude.py            # Magnitude scaling modes (pwl, none)
+├── test_frontend_design.py      # Filterbank split, band gains, tensor names
+├── test_frontend_layer.py       # AudioFrontendLayer shapes and serialization
+├── test_magnitude.py            # Magnitude curve
 ├── test_metrics.py              # ROC-AUC, cmAP, F1 computation
 ├── test_operational.py          # Device-facing INT8 release gate
 ├── test_optimizer.py            # Optimizer configuration
@@ -46,9 +46,7 @@ tests/
 ├── test_qat.py                  # Quantization-aware training
 ├── test_quantization_sim.py     # Quantization simulation utilities
 ├── test_runners.py              # Evaluation runner pipeline
-├── test_spec_augment.py         # SpecAugment / frequency masking
 ├── test_split.py                # Backbone/classifier split and chained inference
-├── test_spectrogram.py          # Spectrogram computation, shapes
 ├── test_threshold_opt.py        # Threshold optimization
 ├── test_train_memory_guard.py   # Host memory guard during training
 └── test_train_to_eval.py        # End-to-end train → evaluate integration
@@ -74,7 +72,6 @@ tests/
 | `chunk_duration` | Default chunk duration (3 seconds) |
 | `mel_bins` | Default number of mel bins (64) |
 | `spec_width` | Default spectrogram width in frames (256) |
-| `fft_length` | Default FFT length (512) |
 | `num_classes` | Default number of classes (10) |
 | `sine_wave` | 1 kHz sine wave (float32 array) |
 | `silence` | All-zeros signal |

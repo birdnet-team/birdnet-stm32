@@ -8,8 +8,7 @@ python -m birdnet_edge train \
   --checkpoint_path checkpoints/my_model.keras
 ```
 
-The defaults train a `raw` model on 2.5 s chunks at 24 kHz with the N6-B0
-backbone. The [argument reference](#full-argument-reference) lists every
+The defaults train a model on 2.5 s chunks at 24 kHz with the N6-B0 backbone. The [argument reference](#full-argument-reference) lists every
 default. On a GPU, float training runs XLA-compiled in mixed precision.
 
 For a fixed validation split and a stable output order, pass a validation root
@@ -38,7 +37,7 @@ Training writes these files next to the checkpoint:
 
 ## Release pipeline
 
-The released raw models are built in five steps:
+The released models are built in five steps:
 
 ```bash
 # 1. Train with a teacher cache
@@ -51,7 +50,7 @@ python -m birdnet_edge finetune-head --checkpoint_path checkpoints/model.keras \
   --data_path_train data/train --data_path_val data/validation \
   --teacher_cache data/teacher_cache --output_path checkpoints/model_ft.keras
 
-# 3. Equalize the ranges of the frontend's bands and of the embedding's channels (raw only)
+# 3. Equalize the ranges of the frontend's bands and of the embedding's channels
 python -m birdnet_edge equalize --checkpoint_path checkpoints/model_ft.keras \
   --data_path_train data/train --output_path checkpoints/model_eq.keras
 
@@ -76,31 +75,17 @@ python -m birdnet_edge convert \
 --field_empty_cap 30000`. Its embedding channels were equalized after step 4
 (`equalize --stages embedding`) instead of in step 3.
 
-For `hybrid` and `librosa` models, skip step 3. The released hybrid models also skip step 4.
+## Audio frontend
 
-## Audio frontends
+The model takes the peak-normalized waveform and computes its spectrogram with a
+fixed Gabor filterbank. Learned are the smoothing, the band mix and the
+compression, a piecewise-linear curve. The whole pipeline is one model; see
+[Audio Frontend](dev/audio-frontends.md).
 
-| Frontend | Input to model | Description |
-|---|---|---|
-| `raw` (default) | Peak-normalized waveform | The model computes its spectrogram with a fixed Gabor filterbank. Learned are the smoothing, the band mix and the compression. The whole pipeline is one model. |
-| `hybrid` | Linear magnitude STFT | The model applies a mel mixer and magnitude scaling. The STFT runs outside the model. |
-| `librosa` | Mel spectrogram | The mel spectrogram is computed outside the model. |
-
-`hybrid` and `librosa` inputs are specified in
-[Spectrogram Input](dev/spectrogram-input.md). `--input_compression` (`sqrt`,
-`log`) compresses them before the model quantizes its input.
-
-!!! warning "Length of a raw chunk"
-    `train` refuses raw chunks of 65,536 samples or more, about 2.7 s at 24 kHz.
+!!! warning "Length of a chunk"
+    `train` refuses chunks of 65,536 samples or more, about 2.7 s at 24 kHz.
     This is a [limit of the STM32N6](platforms/stm32n6/limits.md#summary);
     2.5 s is the tested setting.
-
-## Magnitude scaling
-
-| Mode | Description |
-|---|---|
-| `pwl` (default) | Learned piecewise-linear compression. Use it for deployment. |
-| `none` | No compression. A baseline for comparisons. |
 
 ## Model architecture
 
@@ -110,7 +95,6 @@ For `hybrid` and `librosa` models, skip step 3. The released hybrid models also 
 |---|---:|---:|---:|---:|---|
 | `efficientnet_b0_n6` (default) | 4.9 M | 539 M | 16 ms | 62 ms | N6-B0: EfficientNet-B0 with ReLU6, no squeeze-and-excite and a bounded residual stream |
 | `efficientnet_b0_n6w` | 12.1 M | 1.18 G | 27 ms | 91 ms | N6-B0 with expansion 4 in stages 2–4 and the residual stream doubled in stages 4–6 |
-| `dscnn` | configurable | | | | Depthwise-separable CNN with four stages |
 
 Times are per 2.5 s chunk with 1,013 outputs; see
 [Benchmarks](benchmarks.md#cost-on-the-device) for the conditions.
@@ -118,29 +102,12 @@ Times are per 2.5 s chunk with 1,013 outputs; see
 N6-B0 runs at 128 bands (`--num_mels`) into a 1,280-channel top convolution
 (`--embeddings_size`).
 
-Options for the EfficientNet backbones:
-
-- `--b0_blocks`: a stage table in place of the backbone's own, one
+`--b0_blocks` takes a stage table in place of the backbone's own, one
   `expand,kernel,repeats,channels,stride` group per stage, separated by `/`.
   N6-B0 at half depth is
   `1,3,1,16,1/6,3,1,24,2/6,5,1,40,2/6,3,2,80,2/6,5,2,112,1/6,5,2,192,2/6,3,1,320,1`.
-  Strides other than 1 and 2 are refused.
-- `--attention_stages`: stages (1-based) followed by a channel-attention block
-  (cross-covariance attention, heads of 32 channels).
-
-Options for `dscnn`:
-
-- `--alpha`: width multiplier for all stages.
-- `--depth_multiplier`: block repeats per stage.
-- `--dw_kernel_size`: depthwise kernel size in stages 2–4, `5` or `3`. Stage 1
-  stays 3 × 3.
-- `--stage_widths`: base output channels of the four stages, before `--alpha`.
-  When the last stage is as wide as `--embeddings_size`, the separate 1 × 1
-  embedding convolution is left out.
-
-Channel counts are rounded to multiples of 8. The strides, the channel counts
-and the cost of attention follow from the
-[limits of the STM32N6](platforms/stm32n6/limits.md).
+  Strides other than 1 and 2 are refused. The strides and the channel counts
+follow from the [limits of the STM32N6](platforms/stm32n6/limits.md).
 
 ## Training options
 
@@ -156,8 +123,7 @@ and the cost of attention follow from the
 - **Mixup.** `--mixup_cooccurrence` takes a `[classes, classes]` `.npy` with 1
   where two classes can occur together. Partners are then drawn only among
   samples whose primary classes can co-occur.
-- **SpecAugment.** The `librosa` and `hybrid` frontends mask in the data
-  loader. The `raw` frontend masks its in-model spectrogram during float
+- **SpecAugment.** The frontend's in-model spectrogram is masked during float
   training only; the exported model has no masking.
 - **Opus round trip.** Bitrate (12 to 48 kbit/s), rate control, application,
   frame length, bandwidth and complexity are drawn per chunk. It prepares the
@@ -329,13 +295,11 @@ The cache takes 2 kB per file for the embedding plus 2 bytes per output: about
 that shares no group with an output counts `--far_weight` (0.3). Labels missing
 from the CSV co-occur with everything.
 
-### Two-exposure raw frontend
+### Two-exposure filterbank
 
-The raw model computes its filterbank twice: once as it is and once at gain 16,
+The model computes its filterbank twice: once as it is and once at gain 16,
 clamped to ±1. The two are mixed per band into a knee compressor, so quiet
 audio keeps its resolution in INT8.
-`--raw_exposure_gain` sets the gain (default 16); 1 turns the second exposure
-off.
 
 ### Linear probing
 
@@ -381,23 +345,13 @@ device. See
 | `--max_classes` | None | Use only the N most populated classes |
 | `--max_samples` | None | Max files per class |
 | `--sample_rate` | 24000 | Audio sample rate (Hz) |
-| `--num_mels` | 128 | Number of mel frequency bins |
-| `--spec_width` | per frontend | Frames per chunk: 448 raw, 384 hybrid, 256 librosa |
-| `--fft_length` | 512 | FFT window length |
+| `--num_mels` | 128 | Number of frontend bands |
+| `--spec_width` | 448 | Frames per chunk |
 | `--chunk_duration` | 2.5 | Chunk duration (seconds) |
 | `--max_duration` | 60 | Max seconds to load per file |
-| `--audio_frontend` | raw | `raw`, `hybrid`, or `librosa` |
-| `--mag_scale` | pwl | `pwl` or `none` |
-| `--input_compression` | none | `none`, `sqrt` or `log`: compress a `librosa`/`hybrid` spectrogram before its first INT8 quantization; the config records it, and the caller applies the same |
 | `--embeddings_size` | 1280 | Embedding channels before the head |
-| `--alpha` | 1.5 | Model width scaling |
-| `--depth_multiplier` | 1 | Block repeats per stage |
-| `--dw_kernel_size` | 5 | Depthwise kernel in stages 2–4: `5` or `3` |
-| `--stage_widths` | 32 86 342 683 | Base channels of the four stages, before `--alpha` |
-| `--backbone` | efficientnet_b0_n6 | `efficientnet_b0_n6`, `efficientnet_b0_n6w` or `dscnn` (see [Model architecture](#model-architecture)); `--alpha`, `--depth_multiplier`, `--dw_kernel_size` and `--stage_widths` apply to `dscnn` only |
-| `--b0_blocks` | the backbone's own | Stage table for the EfficientNet backbones: `expand,kernel,repeats,channels,stride` per stage, separated by `/` |
-| `--attention_stages` | none | EfficientNet stages (1-based) followed by a channel-attention block |
-| `--raw_exposure_gain` | 16 (raw) | Gain of the raw filterbank's second, clamped exposure, mixed per band into a knee compressor; 1 = one exposure (raw only) |
+| `--backbone` | efficientnet_b0_n6 | `efficientnet_b0_n6` or `efficientnet_b0_n6w` (see [Model architecture](#model-architecture)) |
+| `--b0_blocks` | the backbone's own | Stage table: `expand,kernel,repeats,channels,stride` per stage, separated by `/` |
 | `--mixup_alpha` | 0.2 | Mixup alpha (0 disables) |
 | `--mixup_probability` | 0.25 | Fraction of batch to mix |
 | `--mixup_cooccurrence` | none | `.npy` of which classes can occur together: mixup partners only among those |

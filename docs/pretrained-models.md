@@ -21,9 +21,9 @@ Which one to use:
 - **2.4 Raw** is the smallest global raw model.
 - **2.3 Raw** finds slightly more calls at a threshold of 0.5 on the 1,007
   species, at a higher compute cost.
-- **2.0 Hybrid** is the hybrid model and the fastest global model on a PC. It
-  takes a spectrogram that is computed outside the model; raw models take the
-  waveform.
+- **2.0 Hybrid** is the fastest global model on a PC. It takes a spectrogram
+  computed outside the model, and `detect`, `evaluate` and the firmware of this
+  version do not run it: use release 2.6 of the repository.
 - **1.9 Raw** covers 90 species of the northeastern United States.
 
 Notes for 2.6 Raw:

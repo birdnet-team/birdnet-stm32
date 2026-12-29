@@ -77,8 +77,7 @@ Microphone input is tested with a simulated device only.
 
 - A file is loaded as a whole. Split recordings of many hours before the run.
 - Audio at another sample rate is resampled to the model's 24 kHz.
-- `raw` and `hybrid` models run. Models with the `librosa` frontend do not; use
-  [`evaluate`](evaluation.md) for them.
+- A model of release 2.6 or later runs. For an older one use release 2.6 of the repository.
 
 ## From Python
 

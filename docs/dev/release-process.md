@@ -30,9 +30,7 @@ BirdNET_Tiny_N6_<REGION>_<SPECIES_COUNT>_V<MAJOR.MINOR>
 
 - `BirdNET_Tiny_N6_USNE_60_V1.2` would be a version 1.2 model for the
   northeastern United States covering 60 bird species.
-- Every basename carries its frontend as a suffix (`_Raw`, `_Hybrid`). Each
-  frontend is its own bundle and its own contract; files never mix between
-  them.
+- The basename of a 2.x model ends in the frontend token `_Raw`.
 - From 1,000 bird species the count is rounded to thousands with a `K` suffix
   (`GLOBAL_1K`: 1,007 species). The exact count is in the model card and the
   config.
@@ -139,7 +137,7 @@ The uploaded bundle contains exactly:
 | `<basename>_INT8.tflite` | Validated full-INT8 model with float32 I/O |
 | `<basename>_INT8_backbone.tflite`, `<basename>_INT8_classifier.tflite` | The INT8 model split at the embedding, when exported split |
 | `<basename>_FP32.onnx` | Validated FP32 ONNX export |
-| `<basename>_model_config.json` | Input, frontend, architecture, and class contract |
+| `<basename>_model_config.json` | Input, architecture, and class contract |
 | `<basename>_labels.txt` | Ordered output labels |
 | `<basename>_model_card.md` | Contract, provenance, intended target, and file guide |
 | `LICENSE-MODELS.md` | Apache License 2.0 covering the model artifacts |

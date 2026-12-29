@@ -48,8 +48,7 @@ needs the 64-bit system. The first Raspberry Pi Zero and Zero W are 32-bit
 ## Times on a PC
 
 Median of 40 runs after 5 warm-up runs, for one 2.5 s chunk, INT8, on an AMD
-Ryzen 7 3800X with LiteRT 2.5.0. The hybrid time includes 0.5 ms for the
-spectrogram.
+Ryzen 7 3800X with LiteRT 2.5.0.
 
 | Model | One thread | Four threads |
 |---|---:|---:|
@@ -57,7 +56,6 @@ spectrogram.
 | 2.6 Raw, regional | 15.8 ms | 5.7 ms |
 | 2.4 Raw | 15.6 ms | 5.7 ms |
 | 2.3 Raw | 26.7 ms | 8.9 ms |
-| 2.0 Hybrid | 3.8 ms | 1.5 ms |
 | 1.9 Raw | 5.4 ms | 2.2 ms |
 
 A recording is scored in chunks that overlap by half, so one hour of audio has

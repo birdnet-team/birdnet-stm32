@@ -183,7 +183,7 @@ learning rate (below the 20-epoch recipe in the field).
 | QAT on a compressed-input model | Worse than post-training quantization at every epoch, for both `sqrt` and `log` |
 | INT16 activations on the NPU | Not supported: Neural-ART takes INT8 only, and float ops run in software on the M55 |
 | Float filterbank on the M55 | Recovers +0.020, but NPU stage 11 → 254 ms per file (6× the hybrid STFT doing the same job) |
-| STFT inside the model | stedgeai 10.2 cannot compile it; see [Spectrogram Input](spectrogram-input.md#why-the-stft-is-not-inside-the-model) |
+| STFT inside the model | stedgeai 10.2 cannot compile it |
 
 ## Reproducing the models
 

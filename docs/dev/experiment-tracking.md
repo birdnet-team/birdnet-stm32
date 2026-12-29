@@ -29,10 +29,10 @@ Release assets use different names; see
 Evaluation results are stored in `report/eval_runs/` with the naming convention:
 
 ```
-{run_number}_{frontend}_{mag}_{alpha}_{depth}_{embed}_{batch}_{maxsamples}.csv
+{run_number}_{backbone}_{embed}_{batch}_{maxsamples}.csv
 ```
 
-For example: `001_hybrid_pwl_1.0_1_256_32_500.csv`
+For example: `001_n6b0_1280_32_500.csv`
 
 The filename carries the main hyperparameters.
 
@@ -49,7 +49,7 @@ python -m birdnet_edge evaluate \
 
 The benchmark JSON includes:
 
-- Model metadata (frontend, alpha, depth, mag_scale, num_classes)
+- Model metadata (backbone, embeddings size, num_classes)
 - All metrics (ROC-AUC, cmAP, mAP, F1, precision, recall)
 - Per-species AP (if `--species_report` is also set)
 - Latency statistics (if `--benchmark_latency` is also set)
@@ -73,7 +73,7 @@ done | sort -t= -k2 -rn
 
 - **Name experiments descriptively**: use `--checkpoint_path` to encode the
   experiment variant (for example,
-  `checkpoints/hybrid_pwl_a1.0_d2_se.keras`).
+  `checkpoints/n6b0_dropout0.keras`).
 - **Keep training data fixed**: changing the dataset between experiments
   invalidates comparisons. Use `--max_samples` to cap training data size
   for controlled experiments.

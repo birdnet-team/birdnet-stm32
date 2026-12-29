@@ -41,22 +41,18 @@ Not supported:
 - `ResizeBilinear` and `ResizeNearestNeighbor`
 - `Exp`, `Log` and `Pow`
 
-The L2 norm of a channel-attention block (`--attention_stages`) runs in float on
-the Cortex-M55 and adds inference time.
-
 ## Channel alignment
 
-The NPU computes channels in groups of 8. The model builder rounds every
-channel count with `_make_divisible(channels, 8)` in
-`birdnet_edge/models/blocks.py`. With `alpha=0.1`, a stage of 64 channels gets
-8 instead of 6.4.
+The NPU computes channels in groups of 8. The channel counts of the stage
+tables (`efficientnet_b0_n6`, `efficientnet_b0_n6w`) and of a `--b0_blocks` table
+should be multiples of 8; a misaligned count wastes cycles or fails compilation.
 
 ## Memory
 
 - The activations must fit into the internal RAM. Those of 2.2 to 2.6 Raw take
   1,751 kB of NPU RAM and no CPU RAM.
 - The weights are read from external flash, and the application has its own
-  1 MB of RAM, which the hybrid models nearly fill. See
+  1 MB of RAM. See
   [Hardware](firmware/hardware.md#neural-art-npu) and
   [Application Buffers](firmware/hardware.md#application-buffers).
 
@@ -116,10 +112,7 @@ and ADD stay on the NPU, and the SUB form is bit-exact on the target.
 | With the split | 0.526 |
 | With both | 0.999747 |
 
-A hybrid model has neither a long filterbank nor an `ABS` and validates
-bit-exactly on the target.
-
-## Checklist for a new model or frontend
+## Checklist for a new model
 
 - [ ] Channel counts are multiples of 8
 - [ ] The input has fewer than 65,536 elements

@@ -1,93 +1,47 @@
 # Model
 
-`--backbone` selects one of three backbones, all built in
-`birdnet_edge/models/dscnn.py`:
+The model is the [audio frontend](audio-frontends.md), a backbone and a
+classifier head, built by `build_model()` in `birdnet_edge/models/builder.py`.
+`--backbone` selects the backbone:
 
 | Backbone | Description |
 |---|---|
 | `efficientnet_b0_n6` (default) | N6-B0: EfficientNet-B0 with ReLU6, no squeeze-and-excite and a bounded residual stream (ReLU6 after each projection and residual add) |
 | `efficientnet_b0_n6w` | N6-B0 with expansion 4 in stages 2–4 and the residual stream doubled in stages 4–6 |
-| `dscnn` | Depthwise-separable CNN with four stages, described below |
+
+`--b0_blocks` replaces a backbone's stage table: one `e,k,r,c,s` entry per stage
+(expansion, depthwise kernel, repeats, output channels, first stride).
 
 Sizes and on-board times are in [Training](../training.md#model-architecture).
 
-## DS-CNN architecture
+## Block structure
 
-The DS-CNN is a depthwise-separable convolutional network with 4 stages, in the
-style of MobileNetV1, built by `build_dscnn_model()`.
-
-### Block structure
-
-Each depthwise-separable block (default):
+Each MBConv block of N6-B0:
 
 ```mermaid
 flowchart TD
-    X["Input"] --> DW["Depthwise Conv2D 3×3"]
-    DW --> BN1["BatchNorm"]
-    BN1 --> R1["ReLU6"]
-    R1 --> PW["Pointwise Conv2D 1×1"]
-    PW --> BN2["BatchNorm"]
-    BN2 --> R2["ReLU6"]
-    X -. "residual\n(stride=1, same channels)" .-> ADD["Add"]
-    R2 --> ADD
+    X["Input"] --> EX["Conv2D 1×1 (expand)"]
+    EX --> BN0["BatchNorm + ReLU6"]
+    BN0 --> DW["Depthwise Conv2D k×k"]
+    DW --> BN1["BatchNorm + ReLU6"]
+    BN1 --> PW["Conv2D 1×1 (project)"]
+    PW --> BN2["BatchNorm + ReLU6"]
+    X -. "residual\n(stride=1, same channels)" .-> ADD["Add + ReLU6"]
+    BN2 --> ADD
     ADD --> Y["Output"]
 ```
 
-When `stride=1` and input and output channels match, a residual skip connection
-is added.
+The expand convolution is skipped at expansion 1. The ReLU6 after the
+projection and after the residual add keeps the residual stream in [0, 6], which
+holds the INT8 grids of the stream tight.
 
-### Stage configuration
+## Head
 
-| Stage | Base output channels | Stride | Base repeats |
-|---|---|---|---|
-| Stem | 16 × alpha | (1, 2) | 1 |
-| 1 | 32 × alpha | (2, 2) | 2 × depth_multiplier |
-| 2 | 64 × alpha | (2, 2) | 3 × depth_multiplier |
-| 3 | 128 × alpha | (2, 2) | 4 × depth_multiplier |
-| 4 | 256 × alpha | (2, 2) | 2 × depth_multiplier |
+After the top 1×1 convolution (`embeddings_size` channels):
 
-All channel counts are rounded to the nearest multiple of 8 via
-`_make_divisible(channels, 8)` (defined in `birdnet_edge/models/blocks.py`).
-
-The base widths (32, 64, 128, 256) can be replaced with `stage_widths`. When
-the last stage's width equals `embeddings_size`, there is no separate 1 × 1
-embedding convolution.
-
-Depthwise kernels are 3 × 3. `dw_kernel_size=5` widens them in stages 2–4;
-stage 1 carries the largest feature map and stays 3 × 3.
-
-### Head
-
-After the final stage:
-
-1. **Pooling**: global average pooling over frequency and time.
-2. **Dropout** (0.5)
-3. **Dense** with sigmoid activation → `[B, num_classes]`
-
-## Building blocks
-
-All reusable building blocks live in `birdnet_edge/models/blocks.py`:
-
-- `_make_divisible(v, divisor)` — round channel counts to multiples of `divisor`
-
-## Scaling knobs
-
-### `alpha` (width multiplier)
-
-Scales channel counts across all stages. The builder's default is 1.0; `train`
-passes 1.5.
-
-| alpha | Stage 1 | Stage 2 | Stage 3 | Stage 4 | Relative params |
-|---|---|---|---|---|---|
-| 0.25 | 8 | 16 | 32 | 64 | ~6% |
-| 0.5 | 16 | 32 | 64 | 128 | ~25% |
-| 1.0 | 32 | 64 | 128 | 256 | 100% |
-| 1.5 | 48 | 96 | 192 | 384 | ~225% |
-
-### `depth_multiplier` (block repeats)
-
-Repeats each DS block within a stage. Default 1. Only the first block in each
-stage uses stride 2; subsequent blocks use stride 1 with residual connections.
+1. **Pooling**: global average pooling over frequency and time (`gap`).
+2. **Dropout** (`--dropout`)
+3. **Dense** with sigmoid activation → `[B, num_classes]` (`pred`)
 
 ## Model profiler
 
