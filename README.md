@@ -12,7 +12,7 @@
   <a href="https://github.com/birdnet-team/birdnet-stm32/releases/latest"><img src="https://img.shields.io/badge/bird%20species-2%2C518-orange.svg" alt="Latest release: 2,518 bird species"></a>
 </p>
 
-![How BirdNET Edge works: 2.5 s of sound pass a learned frontend, an EfficientNet-B0 backbone and a classifier in INT8 and give a score per species](docs/assets/header.png)
+![BirdNET Edge architecture: raw audio, learned filterbank frontend, EfficientNet-B0 backbone and dense head in INT8, float32 input and logits](docs/assets/header.png)
 
 <sub>Recording: site BIAL of [WABAD](https://zenodo.org/records/14191524).</sub>
 
