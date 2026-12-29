@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `detect`: runs a model on recordings, folders or a microphone and prints the
+  detections, optionally as CSV. It needs no TensorFlow; the scores of raw models
+  equal those of `reference/`. `--precision` picks the INT8, FP16 or FP32 model
+  of a bundle. See [Run on Audio](docs/detect.md).
+- The extras `train` and `microphone`.
+- Documentation for other platforms: [Platforms](docs/platforms/index.md) with
+  what is measured, compiled only and untested, and times on a PC for every model
+  from 1.4 on in [Benchmarks](docs/benchmarks.md#cost-on-the-device).
+
+### Changed
+
+- The project is called BirdNET Edge. The repository, the Python package and the
+  published models keep their names.
+- **The base install has no TensorFlow.** To train, convert or evaluate, install
+  the `train` extra: `pip install -e ".[train]"`. `dev`, `release` and `all`
+  include it. A command that needs a missing extra names it.
+- The `train` extra excludes NumPy 2.6, with which TensorFlow up to 2.22.1 fails
+  to import.
+- `reference/birdnet_tiny_reference.py` runs on `ai-edge-litert`, which it tries
+  before `tflite-runtime` and TensorFlow.
+- The documentation has sections for using a model, for training one and for each
+  platform. The pages on deployment and firmware are under
+  [`docs/platforms/stm32n6/`](docs/platforms/stm32n6/index.md); their old
+  addresses redirect.
+
 ## [2.6.0] - 2026-12-29
 
 Two assets ship: `BirdNET_Tiny_N6_GLOBAL_3K_V2.6_Raw`, which replaces 2.5 Raw with
@@ -518,7 +545,7 @@ on-target validation and a 25-file board test (25/25 agree with the host).
   layout (shared `Applications/Drivers`, the moved `N6_scripts`, the `network`
   C name instead of `Default`) and still work with 10.2 and 4.0.1. ST Edge AI
   Core 3.0 dropped the STM32N6 and is not supported. See
-  [Deployment](docs/deployment.md).
+  [Deployment](docs/platforms/stm32n6/deployment.md).
 - `convert` emits logits by default (`--output_activation logit`, as every
   release since 1.5); `--output_activation sigmoid` keeps the sigmoid.
 - `train` defaults are the 2.0 recipe: width 1.5, 5 × 5 depthwise kernels,
