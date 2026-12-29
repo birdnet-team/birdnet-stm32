@@ -36,10 +36,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   platform. The pages on deployment and firmware are under
   [`docs/platforms/stm32n6/`](docs/platforms/stm32n6/index.md); their old
   addresses redirect.
-- `reference/birdnet_edge_reference.py` (formerly `birdnet_tiny_reference.py`) runs on `ai-edge-litert`, which it tries
-  before `tflite-runtime` and TensorFlow.
-- Teacher caches are read in parts, which lowers the memory of a training run, and
-  teacher targets exist for chunks longer than 2.5 s.
+- `reference/birdnet_edge_reference.py` (formerly `birdnet_tiny_reference.py`) runs
+  on `ai-edge-litert`, which it tries before `tflite-runtime` and TensorFlow.
+- A teacher cache can have a second part with more recordings and classes, so it can
+  grow without being rewritten. Chunks longer than 3 s get the maximum over the
+  teacher windows they cover as their target.
 
 ## [2.6.0] - 2026-12-29
 
