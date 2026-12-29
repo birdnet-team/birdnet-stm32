@@ -17,7 +17,8 @@ The command:
 
 1. Loads a `.keras` or `.tflite` model.
 2. Reads `_model_config.json` for frontend and chunking parameters.
-3. Splits each test file into chunks (no overlap unless `--overlap` is set).
+3. Splits the first 60 s of each test file into chunks (no overlap unless
+   `--overlap` is set).
 4. Runs batched inference on all chunks.
 5. Pools chunk-level scores to file-level predictions.
 6. Reports metrics and per-class statistics.
@@ -90,11 +91,15 @@ report records hashes of the model, config, class order, file list and profile.
 | Metric | Description |
 |---|---|
 | ROC-AUC (micro) | Area under receiver operating characteristic, averaged over all class decisions |
-| cmAP | Class-macro average precision: mean AP over classes that have positive examples |
+| `cmAP` | Class-macro average precision: mean AP over all classes of the model. A class without a test file counts as 0, so this number is low on a test set with few of the classes |
+| `cmAP_present_classes` | Mean AP over the classes that have test files; `classes_with_positives` is their number |
 | mAP | Micro average precision over all decisions |
 | Precision | At threshold 0.5, file-level |
 | Recall | At threshold 0.5, file-level |
 | F1 | Harmonic mean of precision and recall at threshold 0.5 |
+
+A file that cannot be read is named and left out of the scores, and the command
+ends with exit code 1.
 
 The command also prints the top-10 and bottom-10 classes ranked by average
 precision.

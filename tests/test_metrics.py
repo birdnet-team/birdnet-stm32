@@ -101,6 +101,19 @@ class TestEvaluateMetrics:
         assert len(per_file) == 1
         assert np.all(y_true == 0)
 
+    def test_classes_without_test_files_and_unreadable_files(self, eval_setup, tmp_path):
+        """cmAP counts an absent class as 0; the mean over the present ones and the skipped files are reported too."""
+        files, classes, cfg = eval_setup
+        broken = tmp_path / "bird_b" / "broken.wav"
+        broken.write_bytes(b"no audio")
+        scores = np.array([[0.9, 0.1, 0.0, 0.0]], np.float32)
+        metrics, per_file, _, _ = evaluate(
+            FakeRunner(scores), [*files[:3], str(broken)], [*classes, "bird_c", "bird_d"], cfg
+        )
+        assert (metrics["cmAP"], metrics["cmAP_present_classes"]) == (0.25, 1.0)
+        assert metrics["classes_with_positives"] == 1
+        assert metrics["skipped_files"] == [str(broken)] and len(per_file) == metrics["total_files"] == 3
+
     def test_no_valid_files_raises(self, tmp_path):
         """Evaluate with no matching files should raise RuntimeError."""
         cfg = {

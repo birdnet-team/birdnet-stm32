@@ -137,7 +137,7 @@ def main():
     # Print summary
     print(f"\nEvaluated {len(per_file)} files across {len(classes)} classes.")
     for k, v in metrics.items():
-        if k == "ap_per_class":
+        if k in ("ap_per_class", "skipped_files"):
             continue
         if isinstance(v, float):
             print(f"  {k}: {v:.4f}")
@@ -219,6 +219,12 @@ def main():
             species_data=species_data,
             per_file=per_file,
         )
+
+    if skipped := metrics["skipped_files"]:
+        print(f"\n[ERROR] {len(skipped)} of {len(files)} files could not be read and are not in the scores:")
+        for path in skipped[:20]:
+            print(f"  {path}")
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

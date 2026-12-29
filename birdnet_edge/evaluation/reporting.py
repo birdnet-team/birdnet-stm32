@@ -373,7 +373,7 @@ def save_html_report(
         if isinstance(v, float):
             html_parts.append(f"<tr><td>{k}</td><td class='metric-val'>{v:.4f}</td></tr>")
         else:
-            html_parts.append(f"<tr><td>{k}</td><td>{v}</td></tr>")
+            html_parts.append(f"<tr><td>{k}</td><td>{len(v) if isinstance(v, list) else v}</td></tr>")
     html_parts.append("</table>")
 
     # Species AP table

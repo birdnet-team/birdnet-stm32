@@ -186,7 +186,8 @@ def evaluate(
             inference (default: up to 8).
 
     Returns:
-        Tuple of (metrics dict, per_file list, y_true array, y_scores array).
+        Tuple of (metrics dict, per_file list, y_true array, y_scores array). Files without readable audio are not in
+        the arrays; ``metrics["skipped_files"]`` lists them.
     """
     y_true: list[np.ndarray] = []
     y_scores: list[np.ndarray] = []
@@ -213,6 +214,7 @@ def evaluate(
     # Files are preprocessed ahead on threads (decode and numpy release the GIL)
     # and their chunks are batched across file boundaries. Per-chunk predictions
     # do not depend on batch composition, so results match per-file batching.
+    skipped: list[str] = []  # files without readable audio
     pending: list[tuple[str, str, np.ndarray, int]] = []  # files awaiting scores
     buffered: list[np.ndarray] = []  # chunks not yet predicted
     scored: list[np.ndarray] = []  # predictions not yet assigned to a file
@@ -243,7 +245,10 @@ def evaluate(
         desc="Evaluating",
         unit="file",
     ):
-        if target is None or len(chunks) == 0:
+        if target is None:
+            continue
+        if len(chunks) == 0:
+            skipped.append(path)
             continue
         pending.append((path, label_name, target, len(chunks)))
         buffered.extend(chunks)
@@ -251,13 +256,16 @@ def evaluate(
     drain(final=True)
 
     if len(y_true) == 0:
-        raise RuntimeError("No valid test samples found for the provided class set.")
+        raise RuntimeError(
+            f"No valid test samples found for the provided class set ({len(skipped)} files could not be read)."
+        )
 
     y_true_arr = np.asarray(y_true, dtype=np.float32)
     y_scores_arr = np.asarray(y_scores, dtype=np.float32)
 
     metrics: dict = {}
     metrics["total_files"] = len(per_file)
+    metrics["skipped_files"] = skipped
 
     # ROC-AUC
     try:
@@ -280,6 +288,11 @@ def evaluate(
     ap_per_class = class_average_precision(y_true_arr, y_scores_arr).tolist()
     metrics["ap_per_class"] = ap_per_class
     metrics["cmAP"] = float(np.mean(ap_per_class))
+    present = y_true_arr.any(axis=0)
+    metrics["cmAP_present_classes"] = (
+        float(np.mean(np.asarray(ap_per_class)[present])) if present.any() else float("nan")
+    )
+    metrics["classes_with_positives"] = int(present.sum())
 
     # Micro AP
     try:
