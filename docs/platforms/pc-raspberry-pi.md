@@ -47,3 +47,17 @@ To check an installation, run the [test vectors](../porting.md#test-vectors)
 and `detect` on a recording. A report with the board, the time that `detect`
 prints and the result of the test vectors is welcome as a
 [GitHub issue](https://github.com/birdnet-team/birdnet-stm32/issues).
+
+## Memory
+
+Measured on x86-64 Linux with one thread:
+
+| Process | Memory |
+|---|---:|
+| Python, NumPy and the runtime with 2.6 Raw INT8 | 60 MB |
+| The same with a regional model | 54 MB |
+| `detect` on a 60 s recording | 164 MB |
+
+A board with 512 MB, such as the Raspberry Pi Zero 2 W, has room for that. It
+needs the 64-bit system. The first Raspberry Pi Zero and Zero W are 32-bit
+(ARMv6), and the runtime has no package for them.

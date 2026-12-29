@@ -30,7 +30,7 @@ This repository holds the pre-trained models, complete firmware for the STM32N6,
 | Platform | Status | Guide |
 |---|---|---|
 | STM32N6570-DK | Measured, firmware included | [Board Quick Start](https://birdnet-team.github.io/birdnet-stm32/platforms/stm32n6/) |
-| Raspberry Pi 4 and 5 (64-bit) | Untested; the runtime supports them | [Raspberry Pi and PC](https://birdnet-team.github.io/birdnet-stm32/platforms/pc-raspberry-pi/) |
+| Raspberry Pi 4, 5 and Zero 2 W (64-bit) | Untested; the runtime supports them | [Raspberry Pi and PC](https://birdnet-team.github.io/birdnet-stm32/platforms/pc-raspberry-pi/) |
 | Arm Ethos-U55, U65, U85 | Compiles, not run | [Coral and Ethos-U](https://birdnet-team.github.io/birdnet-stm32/platforms/coral-ethos-u/) |
 | Coral Edge TPU | Compiles in two parts, not run | [Coral and Ethos-U](https://birdnet-team.github.io/birdnet-stm32/platforms/coral-ethos-u/) |
 | PC (Linux) | Measured | [Raspberry Pi and PC](https://birdnet-team.github.io/birdnet-stm32/platforms/pc-raspberry-pi/) |
