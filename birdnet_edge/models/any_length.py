@@ -3,7 +3,8 @@
 The frontend and the backbone are convolutional, so their weights fit every input length. Only the pooling depends on
 it. Up to ``ONE_MEAN_UP_TO_S`` seconds the embedding is the mean over the whole feature map. A longer input is pooled
 over stretches as long as the model's chunk, every half chunk, with the last one aligned to the end; each stretch gives
-an embedding and a score vector. One mean over a long input would dilute a single call.
+an embedding and a score vector. One mean over a long input would dilute a single call. ``stretch_frames`` places the
+stretches, for the pooling and for the targets.
 """
 
 from __future__ import annotations
@@ -13,6 +14,21 @@ import tensorflow as tf
 from birdnet_edge.models.frontend import AudioFrontendLayer
 
 ONE_MEAN_UP_TO_S = 3.0
+# The last stretch replaces the one before it when they start fewer map frames apart than this.
+MIN_LAST_STEP = 4
+
+
+def stretch_frames(width, stretch: int, step: int, one_mean: int) -> tuple[tf.Tensor, tf.Tensor]:
+    """The stretches of a feature map of ``width`` frames: the first frame of each, and their size in frames.
+
+    A map of up to ``one_mean`` frames is one stretch. A wider one has stretches of ``stretch`` frames every ``step``
+    frames, the last one aligned to the end of the map.
+    """
+    long = width > one_mean
+    last = tf.where(long, width - stretch, 0)
+    regular = tf.where(long, (tf.maximum(last - MIN_LAST_STEP, 0)) // step + 1, 0)  # stretches before the last one
+    index = tf.range(regular + 1)
+    return tf.where(index < regular, index * step, last), tf.where(long, stretch, width)
 
 
 class MapGeometry:
@@ -56,8 +72,7 @@ class MapGeometry:
         width = self.frames(samples)
         if width <= self.one_mean:
             return [0.0]
-        last = width - self.stretch
-        starts = [min(f, last) for f in range(0, last + self.step, self.step)]
+        starts = stretch_frames(width, self.stretch, self.step, self.one_mean)[0].numpy().tolist()
         rate = self.frontend.sample_rate
         frame = self.reduction * self.frontend.geom.hop / rate
         latest = samples / rate - self.frontend.chunk_duration
@@ -80,10 +95,7 @@ class StretchPooling(tf.keras.layers.Layer):
     def call(self, x):
         """Average over the bands, then over every stretch of the time axis."""
         width = tf.shape(x)[2]
-        long = width > self.one_mean
-        last = tf.maximum(width - self.stretch, 0)
-        starts = tf.minimum(tf.range(0, tf.where(long, last + self.step, 1), self.step), last)
-        size = tf.where(long, self.stretch, width)
+        starts, size = stretch_frames(width, self.stretch, self.step, self.one_mean)
         frame = tf.range(width)[None, :]
         inside = tf.cast((frame >= starts[:, None]) & (frame < starts[:, None] + size), tf.float32)
         pooled = tf.einsum("sw,bwc->bsc", inside / tf.cast(size, tf.float32), tf.reduce_mean(x, axis=1))
