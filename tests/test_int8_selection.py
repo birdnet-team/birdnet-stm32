@@ -100,7 +100,7 @@ def test_qat_cli_saves_a_real_selected_int8_pair(tmp_path, monkeypatch):
         for index, name in enumerate(["a", "b"]):
             folder = tmp_path / split / name
             folder.mkdir(parents=True)
-            signal = np.sin(2 * np.pi * (400 + index * 600) * np.arange(2000) / 8000)
+            signal = np.sin(2 * np.pi * (400 + index * 600) * np.arange(2000) / 8000 + (split == "train"))
             sf.write(folder / "sample.wav", signal, 8000)
     inputs = tf.keras.Input((2000, 1))
     x = AudioFrontendLayer(
