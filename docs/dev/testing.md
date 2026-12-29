@@ -30,12 +30,14 @@ tests/
 ├── test_cli_defaults.py         # CLI default settings
 ├── test_config.py               # ModelConfig serialization
 ├── test_conversion.py           # TFLite conversion pipeline
+├── test_convert_command.py      # convert: calibration, gate, files
 ├── test_data_pipeline.py        # Generator and calibration data
 ├── test_dataset.py              # File discovery, class handling
 ├── test_deploy_config.py        # Deployment configuration and firmware headers
 ├── test_detect.py               # detect: scores, table, CSV, microphone, light install
 ├── test_builder.py              # Model builder and N6-B0 backbones
 ├── test_eval_reports.py         # Evaluation reporting (species AP, DET, HTML, benchmark)
+├── test_firmware_wav.py         # Firmware WAV reader, compiled for the host with sanitizers
 ├── test_frontend_design.py      # Filterbank split, band gains, tensor names
 ├── test_frontend_layer.py       # AudioFrontendLayer shapes and serialization
 ├── test_magnitude.py            # Magnitude curve
@@ -48,6 +50,7 @@ tests/
 ├── test_runners.py              # Evaluation runner pipeline
 ├── test_split.py                # Backbone/classifier split and chained inference
 ├── test_threshold_opt.py        # Threshold optimization
+├── test_train_command.py        # train: first start, stop and resume with every loader option
 ├── test_train_memory_guard.py   # Host memory guard during training
 └── test_train_to_eval.py        # End-to-end train → evaluate integration
 ```

@@ -88,6 +88,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   given), and `--init_checkpoint` with 2 epochs or fewer, which selected no
   checkpoint.
 - `train` writes its options to `<checkpoint>_train_options.json`.
+- `convert` fails a model whose probabilities differ too much from those of the float
+  model: mean cosine similarity below 0.85 or fifth percentile below 0.40
+  (`--min_cosine_sim`, `--min_cosine_p05`; they were 0.95 and 0.90 on the output
+  itself). On logits the similarity is above 0.95 for any two recordings, so a model
+  with a constant output passed. See
+  [Validation metrics](docs/conversion.md#validation-metrics).
+- `convert` writes the Keras model without the final sigmoid to
+  `<output>_logit.keras`, after the validation, and needs `--data_path_train`.
+  `--random_calibration` calibrates on noise instead, for tests of the toolchain.
+- `train --qat` and `finetune-head` read the class cap, the class floor, the field
+  table and the teacher options as `train` does; `finetune-head` has
+  `--class_floor_per_epoch`. `train --qat` and `--linear_probe` name the given options
+  that have no effect.
+- `evaluate` also reports the mean AP over the classes that have test files
+  (`cmAP_present_classes`) and names the files it could not read; it then ends with
+  exit code 1.
+- `detect` reads recordings in blocks of about 60 s, so its memory use does not depend
+  on their length. The scores are the same.
+- The firmware averages the channels of a stereo file, as the host does. It took the
+  first one. This change and those to its WAV reader below are untested on a board.
 
 ### Fixed
 
@@ -114,6 +134,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   again.
 - `--init_checkpoint` applies `--dropout` and `--drop_connect`, and trains in mixed
   precision on a GPU. It kept the rates of the loaded model and ran in float32.
+- QAT trains against the targets of float training. A species that the recording does
+  not name got half the teacher's score where `train` uses the score itself or 1.
+- `convert` no longer writes over the checkpoint when `--output_path` has its name, and
+  creates the output folder first. A mistyped `--data_path_train` is an error; it
+  calibrated on noise and passed.
+- `finetune-head` refuses an embedding cache of another model, teacher cache or label
+  sidecar. It reused the embeddings of the first model in the same output folder.
+- The firmware's WAV reader accepts 16-bit PCM with one or two channels only and checks
+  every size in the header. Files with more channels overflowed the stack, 24-bit
+  files were read as noise, and a wrong chunk size could loop forever. A read error
+  counts as an error; it gave zeros and a normal result.
+- `board-test` fails when the firmware skipped a file, and keeps the original project
+  files when a run was killed before it restored them.
+- `select-classes` keeps every output whose label repeats one name, such as
+  `Cicada barbara_Cicada barbara`.
 
 ## [2.6.0] - 2026-12-29
 

@@ -346,7 +346,8 @@ over every training file.
 
 1. It embeds one chunk per training file, cut and targeted as the training
    loader does, and stores the embeddings in a disk cache (`--cache_dir`). The
-   cache is resumable and is reused when files and settings match.
+   cache is resumable. It is reused when the backbone, the files, the targets and
+   the settings match, and refused otherwise.
 2. The head trains from its trained weights. Each epoch draws the cached files
    class-capped (`--class_cap_per_epoch`, `--class_floor_per_epoch`).
 3. The epoch with the best validation class-mean AP plus micro AP is kept
