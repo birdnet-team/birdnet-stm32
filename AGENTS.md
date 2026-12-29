@@ -68,10 +68,19 @@ In addition:
   release and the reference models, on the species all of them cover. The README
   has the precision-recall plot and the compute plot; the rest is in
   `docs/benchmarks.md`.
+- `docs/assets/header.png`, the header of the README and the docs home page, shows
+  numbers of the newest model (size, classes, time on a PC core). It is redrawn
+  with each release.
 - Published scores are from the INT8 model as flashed, on WABAD with 2.5 s
   windows at a 1.25 s hop, with three decimals. Name the species and call
   counts a row was scored on when they differ between rows.
-- Published timings are per 2.5 s chunk in the firmware's 400 MHz clock
+- General pages do not assume a board. A fact about a chip is written once, in
+  the section of its platform (for the STM32N6 `docs/platforms/stm32n6/`), and
+  general pages link to it. Cost tables have one column per platform. A platform
+  that nobody has run is marked untested and gets no speed.
+- PC timings are the median of 40 runs after 5 warm-up runs on one thread, with
+  the CPU and the runtime version named.
+- Published STM32N6 timings are per 2.5 s chunk in the firmware's 400 MHz clock
   profile, as `board-test` measures them, without the SD-card read. Times from
   `stedgeai validate` come from ST's validation firmware (CPU 800 MHz, NPU
   1 GHz) and are not comparable.

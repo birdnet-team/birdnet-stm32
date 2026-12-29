@@ -1,4 +1,4 @@
-# Contributing to BirdNET-STM32
+# Contributing to BirdNET Edge
 
 How to set up a development environment and what a contribution needs.
 
@@ -56,7 +56,9 @@ model:
 - The history of a release, the reasons for a design and experiment results
   belong in `CHANGELOG.md`; link to it. Do not describe what changed between
   versions anywhere else.
-- Say each thing once and link to it from other pages.
+- Say each thing once and link to it from other pages. Facts about a chip go
+  into the section of its platform (`docs/platforms/`).
+- When a page moves, add its old address to `redirect_maps` in `mkdocs.yml`.
 - Developer material goes into `docs/dev/`, this file or `AGENTS.md`: release
   procedure, naming rules, gates, internal conventions.
 - No host names, local paths or names of internal datasets, runs and tools.

@@ -1,6 +1,6 @@
 # Project Guidelines
 
-BirdNET-STM32: bird sound classification for edge deployment on STM32N6570-DK with NPU. Pipeline: train DS-CNN → quantize to INT8 TFLite → deploy via X-CUBE-AI/stedgeai.
+BirdNET Edge: small INT8 bird sound models for PCs, single-board computers and NPUs, with the STM32N6570-DK as the reference platform. Pipeline: train → quantize to INT8 TFLite → run with `detect`, or deploy via stedgeai.
 
 ## Build and Test
 

@@ -1,4 +1,4 @@
-"""BirdNet-STM32: bird sound classification for edge deployment on STM32N6570-DK."""
+"""BirdNET Edge: small INT8 bird sound models for PCs, single-board computers and microcontroller NPUs."""
 
 from importlib.metadata import PackageNotFoundError, version
 
