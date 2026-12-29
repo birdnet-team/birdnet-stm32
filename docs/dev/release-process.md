@@ -15,7 +15,7 @@ Keep the version synchronized in:
 1. `pyproject.toml` (`[project] version`);
 2. `birdnet_edge/__init__.py` (fallback `__version__`);
 3. `CITATION.cff` (`version` and `date-released`);
-4. the README badge and `docs/changelog.md`.
+4. the README badge and `CHANGELOG.md`.
 
 The package version is full SemVer (`2.1.0`); repository tags and GitHub
 releases use the short form `v<MAJOR.MINOR>`, such as `v2.1`.
@@ -143,7 +143,7 @@ The uploaded bundle contains exactly:
 | `<basename>_labels.txt` | Ordered output labels |
 | `<basename>_model_card.md` | Contract, provenance, intended target, and file guide |
 | `LICENSE-MODELS.md` | Apache License 2.0 covering the model artifacts |
-| `ACCEPTABLE_USE.md` | Copy of `docs/acceptable-use.md` (guidance, not a license condition) |
+| `ACCEPTABLE_USE.md` | BirdNET acceptable use policy (guidance, not a license condition) |
 
 Benchmark and validation reports, the compiler report, fixed validation inputs,
 `manifest.json` and checksum files are not published. Public files must not

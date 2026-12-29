@@ -21,7 +21,7 @@ This covers the model files of a release bundle:
 - Model configuration JSON
 
 Every release bundle carries a copy of `LICENSE-MODELS.md` and
-`ACCEPTABLE_USE.md`, the acceptable use policy, alongside the models.
+`ACCEPTABLE_USE.md` alongside the models.
 
 ## Third-party firmware sources
 
@@ -33,7 +33,7 @@ licensed separately by STMicroelectronics.
 ## Acceptable use
 
 The
-[BirdNET Acceptable Use Policy](acceptable-use.md)
+[BirdNET Acceptable Use Policy](https://github.com/birdnet-team/birdnet-stm32/blob/master/ACCEPTABLE_USE.md)
 describes how the code and models are meant to be used. BirdNET supports
 biodiversity research, conservation, education, and citizen science. It should
 not be used to facilitate poaching, to locate sensitive species for

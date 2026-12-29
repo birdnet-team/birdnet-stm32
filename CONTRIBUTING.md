@@ -55,12 +55,12 @@ model:
   the one table with all models and `docs/benchmarks.md` all scores.
 - State a limitation once, in one sentence, where the user needs it.
 - The history of a release, the reasons for a design and experiment results
-  belong in `docs/changelog.md`; link to it. Do not describe what changed between
+  belong in `CHANGELOG.md`; link to it. Do not describe what changed between
   versions anywhere else.
 - Say each thing once and link to it from other pages. Facts about a chip go
   into the section of its platform (`docs/platforms/`).
 - When a page moves, add its old address to `redirect_maps` in `mkdocs.yml`.
-- Developer material goes into `docs/dev/` or `AGENTS.md`: release
+- Developer material goes into `docs/dev/`, this file or `AGENTS.md`: release
   procedure, naming rules, gates, internal conventions.
 - No host names, local paths or names of internal datasets, runs and tools.
 
@@ -107,10 +107,10 @@ AI-assisted contributions are welcome under these rules:
   details (OS, Python version, TF version, hardware).
 
 Conventions for release names and release gates are in
-[AGENTS.md](https://github.com/birdnet-team/birdnet-stm32/blob/master/AGENTS.md)
-and [Release Process](release-process.md).
+[AGENTS.md](AGENTS.md)
+and [Release Process](docs/dev/release-process.md).
 
 ## Code of Conduct
 
-This project follows the [Contributor Covenant](https://github.com/birdnet-team/birdnet-stm32/blob/master/.github/CODE_OF_CONDUCT.md). Please
+This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md). Please
 read it before participating.

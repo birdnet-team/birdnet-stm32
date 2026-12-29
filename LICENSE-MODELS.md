@@ -8,7 +8,7 @@ model configuration shipped in release bundles.
 
 The source code in this repository is licensed separately under the MIT License;
 see [`LICENSE.md`](LICENSE.md). Expectations for responsible use of the models are
-described in [`ACCEPTABLE_USE.md`](https://birdnet-team.github.io/birdnet-stm32/acceptable-use/); that document is guidance and
+described in [`ACCEPTABLE_USE.md`](ACCEPTABLE_USE.md); that document is guidance and
 does not add conditions to this license.
 
 ---

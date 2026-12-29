@@ -44,19 +44,25 @@ python -m birdnet_edge detect recording.wav --bundle model/
 | Cut a model to a place or a species list, without training | [Species Lists and Places](docs/species-lists.md) |
 | Train a model on your own data | [Train a Model](docs/train.md) |
 | Port a model to another device | [Port to Another Device](docs/porting.md) |
-| Contribute | [Contributing](docs/dev/contributing.md) |
+| Contribute | [Contributing](CONTRIBUTING.md) |
 
-The same pages are at [birdnet-team.github.io/birdnet-stm32](https://birdnet-team.github.io/birdnet-stm32/). The history of the releases is in the [changelog](docs/changelog.md).
+The same pages are at [birdnet-team.github.io/birdnet-stm32](https://birdnet-team.github.io/birdnet-stm32/). The history of the releases is in the [changelog](CHANGELOG.md).
 
 ## Benchmark
 
+![WABAD precision-recall curves of BirdNET+ V3.0, BirdNET Tiny 2.6, Perch 2.0 and BirdNET V2.4](docs/assets/wabad_pr.png)
+
 ![WABAD AP against GMAC per second of audio](docs/assets/wabad_ap_vs_compute.png)
 
-Average precision on [WABAD](https://zenodo.org/records/14191524), 61 sites on six continents, for the 665 species all four models cover. All scores: [Benchmarks](docs/benchmarks.md).
+Scores on [WABAD](https://zenodo.org/records/14191524), 61 sites on six continents, for the 665 species all four models cover. BirdNET Tiny 2.6 is this project's model in INT8, the others are float. All scores: [Benchmarks](docs/benchmarks.md).
 
 ## License
 
-The code is under the [MIT License](LICENSE.md), the models are under the [Apache License 2.0](LICENSE-MODELS.md). [License and Acceptable Use](docs/license.md) covers third-party parts and how the code and models are meant to be used.
+The code is under the [MIT License](LICENSE.md), the models are under the [Apache License 2.0](LICENSE-MODELS.md). [License](docs/license.md) covers third-party parts.
+
+## Acceptable use
+
+BirdNET is built to support biodiversity research and conservation. [ACCEPTABLE_USE.md](ACCEPTABLE_USE.md) says how the code and models are meant to be used, which uses are unacceptable, and how to name derived work.
 
 ## Citation
 
@@ -67,6 +73,10 @@ The code is under the [MIT License](LICENSE.md), the models are under the [Apach
   year={2025}
 }
 ```
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md) and the [Security Policy](SECURITY.md).
 
 ## Funding
 

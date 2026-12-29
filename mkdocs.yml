@@ -48,10 +48,12 @@ plugins:
   - gen-files:
       scripts:
         - docs/gen_ref_pages.py
+        - docs/gen_project_pages.py
   - literate-nav:
       nav_file: SUMMARY.md
   - redirects:
       redirect_maps:
+        dev/contributing.md: contributing.md
         deployment.md: platforms/stm32n6/deployment.md
         firmware/index.md: platforms/stm32n6/firmware/index.md
         firmware/hardware.md: platforms/stm32n6/firmware/hardware.md
@@ -135,7 +137,9 @@ nav:
       - Adding a Model: dev/adding-a-model.md
       - Experiment Tracking: dev/experiment-tracking.md
       - Testing: dev/testing.md
-      - Contributing: dev/contributing.md
+      - Contributing: contributing.md
+      - Code of Conduct: code-of-conduct.md
+      - Security: security.md
       - Release Process: dev/release-process.md
       - INT8 Quality, 1.2 to 1.7: dev/int8-parity-plan.md
   - API Reference: reference/

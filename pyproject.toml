@@ -8,7 +8,7 @@ version = "2.6.0"
 description = "BirdNET Edge: small INT8 bird sound models for PCs, single-board computers and microcontroller NPUs"
 readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE.md", "LICENSE-MODELS.md", "docs/acceptable-use.md"]
+license-files = ["LICENSE.md", "LICENSE-MODELS.md", "ACCEPTABLE_USE.md"]
 requires-python = ">=3.12"
 authors = [
     {name = "Stefan Kahl", email = "stefan.kahl@cornell.edu"},
