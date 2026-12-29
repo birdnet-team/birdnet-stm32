@@ -100,6 +100,25 @@ The model config records `"output_activation"`. `evaluate`, `board-test` and
 apply `1 / (1 + exp(-x))`, or compare logits against `log(t / (1 - t))`. See
 [Reference Implementation](inference.md#model-output).
 
+## Before conversion: equalize
+
+`equalize` rescales weights so that the INT8 grids are used evenly. Run it on
+the float checkpoint before [QAT](training.md#quantization-aware-training-qat)
+or conversion.
+
+| Stage | What it rescales |
+|---|---|
+| `fb`, `pwl_in`, `hinge` | The raw frontend's bands. Exact in float |
+| `embedding` | Channels of the pooled embedding that peak above 4 times the median channel. Their batch-norm gain goes down and their weights in the final layer go up. Exact except where a channel had reached the ReLU6 limit |
+
+A few strong embedding channels coarsen the INT8 step of all the others. The
+NPU also keeps the final layer's sum in 16 bits, so a coarse embedding makes the
+board's scores differ from the host's. On 2.6 Raw this difference was 0.43
+logits before the embedding stage and 0.11 after it (root mean square over 10
+clips, with an output step per class after it).
+
+`--stages` selects the stages; the default is all four.
+
 ## Quantization details
 
 | Aspect | Setting |
@@ -129,6 +148,20 @@ original PWL exactly in float. The float model, its checkpoint and the ONNX
 export are unchanged, and every op stays on the NPU.
 
 The rewrite is in `birdnet_stm32/conversion/pwl_split.py`.
+
+### Output step per class
+
+An INT8 output tensor has one step for all classes. With 2,819 classes, a few
+classes with a wide logit range set a step of 0.14 logits for all of them. When
+the model config holds each class's highest training logit (`class_logit_max`,
+written by [`finetune-head`](training.md#head-fine-tuning)), `convert` gives
+every class its own step: the final layer's weight scales are divided by a
+factor per class, and a float multiplication by the same factors follows the
+dequantization. The integer weights stay the same. The median step of 2.6 Raw is
+0.08 logits, the WABAD window AUPRC rises by 0.005, and an inference takes
+0.1 ms longer.
+
+This applies to logit outputs. A config without the values gives one step.
 
 ### ONNX export
 

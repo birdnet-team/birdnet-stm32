@@ -35,6 +35,9 @@ import numpy as np
 import tensorflow as tf
 from tensorflow.keras import layers
 
+# Smallest split point. The low path is scaled by 6 / xT; for a band whose compressor output starts above ``yt`` a
+# smaller floor makes that gain so large that the INT8 rescaling factor passes 256 and XNNPACK rejects the model.
+SPLIT_XT_MIN = 1e-2
 SPLIT_YT = 2.0  # the PWL output where each band's low path ends (bench: 2 and 4 alike, 1 worse)
 _X_MAX = 64.0  # band magnitudes searched for the split point (2.2's N6-B0: max 38 on calibration audio)
 
@@ -89,7 +92,7 @@ class _ToSpec(layers.Layer):
 
 
 def split_points(k0: np.ndarray, shifts: list, ks: list, yt: float) -> np.ndarray:
-    """Per band, the first band magnitude where the PWL output reaches ``yt`` (``_X_MAX`` if it never does)."""
+    """Per band, the first band magnitude where the PWL output reaches ``yt``: at least ``SPLIT_XT_MIN``, ``_X_MAX`` if it never does."""
     bands = k0.size
     grid = np.linspace(0.0, _X_MAX, 64001, dtype=np.float32)[:, None]
     y = grid * k0.reshape(1, bands)
@@ -97,7 +100,7 @@ def split_points(k0: np.ndarray, shifts: list, ks: list, yt: float) -> np.ndarra
         y = y + kw.reshape(1, bands) * np.maximum(grid * sw.reshape(1, bands) + sb.reshape(1, bands), 0.0)
     reach = y >= yt
     xt = np.where(reach.any(axis=0), grid[np.argmax(reach, axis=0), 0], _X_MAX)
-    return np.maximum(xt, 1e-3).astype(np.float32)
+    return np.maximum(xt, SPLIT_XT_MIN).astype(np.float32)
 
 
 def split_pwl(model: tf.keras.Model, yt: float = SPLIT_YT) -> tf.keras.Model:

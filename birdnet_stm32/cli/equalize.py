@@ -5,7 +5,7 @@ import json
 import os
 import shutil
 
-from birdnet_stm32.conversion.equalize import STAGES, equalize_raw_frontend
+from birdnet_stm32.conversion.equalize import EMBEDDING_STAGE, STAGES, equalize_embedding, equalize_raw_frontend
 from birdnet_stm32.conversion.quantize import calibration_source, representative_data_gen, stratified_sample_paths
 from birdnet_stm32.models.runners import load_keras_model
 from birdnet_stm32.training.config import ModelConfig
@@ -17,8 +17,8 @@ CHECK_SAMPLES = 64
 def get_args() -> argparse.Namespace:
     """Parse command-line arguments for equalization."""
     parser = argparse.ArgumentParser(
-        description="Rescale a raw-frontend model's bands so each gets the same share of its INT8 grids. "
-        "Exact in float; run it on a trained float checkpoint before QAT or conversion."
+        description="Rescale a raw-frontend model's bands and its embedding's outlier channels so that the INT8 grids "
+        "are used evenly. Run it on a trained float checkpoint before QAT or conversion."
     )
     parser.add_argument("--checkpoint_path", type=str, required=True, help="Trained float .keras model (raw frontend)")
     parser.add_argument("--model_config", type=str, default="", help="Path to model config JSON")
@@ -36,7 +36,11 @@ def get_args() -> argparse.Namespace:
         default=512,
         help=f"Calibration inputs that set the gains; the next {CHECK_SAMPLES} check float identity",
     )
-    parser.add_argument("--stages", default=",".join(STAGES), help=f"Comma-separated subset of {','.join(STAGES)}")
+    parser.add_argument(
+        "--stages",
+        default=",".join((*STAGES, EMBEDDING_STAGE)),
+        help=f"Comma-separated subset of {','.join(STAGES)} (frontend) and {EMBEDDING_STAGE} (pooled embedding)",
+    )
     return parser.parse_args()
 
 
@@ -60,17 +64,23 @@ def main():
         raise RuntimeError(f"Calibration produced {len(tensors)} of {args.num_samples} tensors")
 
     model = load_keras_model(args.checkpoint_path)
-    report = equalize_raw_frontend(
-        model,
-        tensors[: args.gain_samples],
-        tensors[args.gain_samples : args.gain_samples + CHECK_SAMPLES],
-        stages=[s for s in args.stages.split(",") if s],
-    )
+    stages = [s for s in args.stages.split(",") if s]
+    calibration, check = tensors[: args.gain_samples], tensors[args.gain_samples : args.gain_samples + CHECK_SAMPLES]
+    report: dict = {}
+    if stages != [EMBEDDING_STAGE]:
+        report = equalize_raw_frontend(model, calibration, check, stages=[s for s in stages if s != EMBEDDING_STAGE])
+    if EMBEDDING_STAGE in stages:
+        embedding = equalize_embedding(model, calibration, check)
+        report.update(embedding)
+        print("Embedding:", ", ".join(f"{k.removeprefix('embedding_')} {v}" for k, v in embedding.items()))
     report.update(checkpoint=os.path.abspath(args.checkpoint_path), num_samples=args.num_samples)
-    for name in sorted(report["before"]):
+    for name in sorted(report.get("before", ())):
         short = name.replace("audio_frontend_", "")
         print(f"{short:28s} spread {report['before'][name]:7.2f} -> {report['after'][name]:6.2f}")
-    print(f"max |float output difference| over {CHECK_SAMPLES} held-out inputs: {report['max_abs_output_diff']:.2e}")
+    if "max_abs_output_diff" in report:
+        print(
+            f"Frontend: max |output difference| on {CHECK_SAMPLES} held-out inputs {report['max_abs_output_diff']:.2e}"
+        )
 
     os.makedirs(os.path.dirname(os.path.abspath(args.output_path)), exist_ok=True)
     model.save(args.output_path)
