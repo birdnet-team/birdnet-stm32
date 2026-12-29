@@ -44,7 +44,9 @@ dataset and 30,000 clips without a positive label. Then the classifier refit wit
 validation cMAP 0.698 -> 0.700) and the scaling of the embedding's outlier
 channels. 7.19 M parameters, 8.0 MB as INT8, 542 M MACs. It passed the release
 gates: Keras/TFLite parity (cosine 0.989; logits far below zero are cut at the
-low end of the new output range), ONNX validation, STM32N6 compilation (83 epochs, 3 in software;
+low end of the new output range), ONNX validation, INT8 catalog cMAP 0.740
+against 0.751 float before the head fine-tune on the 1,013 classes the catalog
+test covers (gate: at most 0.05 below), STM32N6 compilation (83 epochs, 3 in software;
 1,751 kB of NPU activation memory, none in CPU RAM), on-target validation (cos
 0.9999; 41.4 ms per inference on ST's validation firmware at 800 MHz CPU and
 1 GHz NPU) and a 25-file board test (25/25 agree with the host).
