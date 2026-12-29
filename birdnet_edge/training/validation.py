@@ -13,6 +13,7 @@ import tensorflow as tf
 from birdnet_edge.conversion.pwl_split import can_split, split_pwl
 from birdnet_edge.conversion.quantize import convert_to_tflite, stratified_sample_paths
 from birdnet_edge.evaluation.metrics import evaluate, macro_cmap
+from birdnet_edge.models.any_length import any_length_network
 from birdnet_edge.models.runners import KerasRunner, TFLiteRunner
 
 # Seed of the validation subset draw. Fixed so every run, arm and epoch that asks
@@ -122,6 +123,24 @@ class FileCmap(tf.keras.callbacks.Callback):
             if counter is not None:
                 print(f"[nan-guard] epoch={epoch + 1} {name}={int(counter.numpy())}", flush=True)
         logs["val_cmap"] = self.score(self.keras_runner(self.model))
+
+
+class LengthCmap(FileCmap):
+    """The validation cMAP of the same weights on windows of another length, logged as ``val_cmap_<seconds>s``.
+
+    It selects nothing. The windows overlap by half their length.
+    """
+
+    def __init__(self, files, classes, cfg, seconds: float, **kwargs):
+        super().__init__(files, classes, {**cfg, "chunk_duration": seconds}, **kwargs)
+        self.log_name = f"val_cmap_{seconds:g}s"
+        self._network = None
+
+    def on_epoch_end(self, epoch, logs=None):
+        if self._network is None:
+            network = any_length_network(self.model)
+            self._network = tf.keras.Model(network.input, network.outputs[0])
+        logs[self.log_name] = self.score(self.keras_runner(self._network))
 
 
 class Int8Selection(FileCmap):

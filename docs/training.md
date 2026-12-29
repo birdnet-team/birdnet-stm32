@@ -134,7 +134,8 @@ through the network in one pass, peak-normalized once.
   their shares. A class with only short recordings has no long inputs. A
   recording shorter than every length is replaced by another one of its class.
 - The saved model, checkpoint selection and all later steps use
-  `--chunk_duration`.
+  `--chunk_duration`. `--validation_3s` also scores 3 s windows every epoch and
+  logs them as `val_cmap_3s`.
 - GPU time and memory grow in proportion to the length. The shares above take
   20% more compute per epoch than 2.5 s alone.
 
@@ -434,6 +435,7 @@ device. See
 | `--linear_probe` | False | Freeze backbone and train only classifier head |
 | `--model_config` | *(inferred)* | Architecture config for `--qat`, `--linear_probe`; required when the checkpoint has no sibling config |
 | `--validation_overlap` | half the chunk duration | File validation overlap in seconds |
+| `--validation_3s` | False | Also score validation on 3 s windows after every epoch, logged as `val_cmap_3s`; it selects nothing |
 | `--validation_pooling` | max | File validation pooling |
 | `--validation_subset` | 0 | Score checkpoint selection (training and QAT) on a fixed class-balanced draw of N validation files, seed 1234 (0 = all). Biased upward; not comparable to full-manifest cMAP |
 

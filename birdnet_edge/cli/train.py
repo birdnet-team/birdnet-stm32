@@ -523,6 +523,12 @@ def get_args() -> argparse.Namespace:
         help="File validation overlap in seconds (default: half the model chunk duration).",
     )
     parser.add_argument(
+        "--validation_3s",
+        action="store_true",
+        default=False,
+        help="Also score validation on 3 s windows each epoch, logged as val_cmap_3s; it selects nothing",
+    )
+    parser.add_argument(
         "--validation_pooling",
         choices=["max", "avg", "lme"],
         default="max",
@@ -659,7 +665,7 @@ def get_args() -> argparse.Namespace:
     has_gpu = bool(tf.config.list_physical_devices("GPU"))
     args.mixed_precision = args.jit_compile = float_training and has_gpu
 
-    for name in ("input_lengths",):
+    for name in ("input_lengths", "validation_3s"):
         if getattr(args, name) and not float_training:
             parser.error(f"--{name} applies to float training only (not --qat or --linear_probe)")
     if args.input_lengths:
@@ -892,6 +898,7 @@ def main():
     from birdnet_edge.training.validation import (
         VALIDATION_SUBSET_SEED,
         FileCmap,
+        LengthCmap,
         stratified_validation_subset,
     )
 
@@ -1028,6 +1035,18 @@ def main():
             batch_size=args.batch_size,
         )
     )
+
+    if args.validation_3s:
+        extra_callbacks.append(
+            LengthCmap(
+                selection_paths,
+                classes,
+                cfg.to_dict(),
+                3.0,
+                pooling=args.validation_pooling,
+                batch_size=args.batch_size,
+            )
+        )
 
     def length_network(student):
         """The student on every input length, or ``None`` to train at the chunk length."""

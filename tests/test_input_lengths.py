@@ -379,6 +379,29 @@ class TestTraining:
         one, eight = (float(wrapped.compute_loss(y=np.repeat(y, n, 0), y_pred=np.repeat(p, n, 0))) for n in (1, 8))
         assert one == pytest.approx(eight, rel=1e-6)
 
+    def test_validation_at_3_s(self, tmp_path):
+        from birdnet_edge.evaluation.metrics import evaluate
+        from birdnet_edge.training.validation import LengthCmap
+
+        rng = np.random.default_rng(0)
+        paths = []
+        for name in ("a", "b", "c"):
+            (tmp_path / name).mkdir()
+            for i in range(2):
+                paths.append(str(tmp_path / name / f"{i}.wav"))
+                sf.write(paths[-1], rng.uniform(-0.5, 0.5, 5 * SR).astype(np.float32), SR)
+        tf.keras.utils.set_random_seed(0)
+        student, fixed = model_at(), model_at(3, 160)
+        fixed.set_weights(student.get_weights())
+        callback = LengthCmap(paths, ["a", "b", "c"], {"sample_rate": SR, "chunk_duration": 2.5}, 3.0)
+        callback.set_model(InputLengthModel(student, any_length_network(student)))
+        logs = {}
+        callback.on_epoch_end(0, logs)
+        cfg = {"sample_rate": SR, "chunk_duration": 3.0}
+        want = callback.score(callback.keras_runner(fixed))
+        assert logs == {"val_cmap_3s": pytest.approx(want, abs=1e-6)}
+        assert evaluate(callback.keras_runner(fixed), paths, ["a", "b", "c"], cfg, overlap=1.5)
+
 
 class TestOptions:
     @staticmethod
@@ -390,7 +413,7 @@ class TestOptions:
 
     def test_off_by_default(self):
         args = self.args()
-        assert args.input_lengths is None
+        assert (args.input_lengths, args.validation_3s) == (None, False)
 
     def test_values(self):
         assert self.args("--input_lengths", "2:0.5,3:0.5").input_lengths == [(2.0, 0.5), (3.0, 0.5)]
@@ -402,6 +425,7 @@ class TestOptions:
             ["--input_lengths", "2:0.5,90:0.5"],
             ["--input_lengths", "2:1", "--qat"],
             ["--input_lengths", "2:1", "--num_workers", "0"],
+            ["--validation_3s", "--qat"],
         ],
     )
     def test_errors(self, argv):

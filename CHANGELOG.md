@@ -65,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `train --input_lengths`: trains on several input lengths, one per batch. Inputs
   above 3 s are scored in 2.5 s stretches, each with the teacher target of its own
   position. See [Input lengths](docs/training.md#input-lengths).
+- `train --validation_3s`: also scores validation on 3 s windows after every epoch.
 
 ### Changed
 
