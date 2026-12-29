@@ -1,4 +1,4 @@
-"""Tests for a teacher cache that extends another one, chunks longer than its window, and clips with a labeled part."""
+"""Tests for a teacher cache that extends another one and for clips with a labeled part."""
 
 import json
 
@@ -8,7 +8,7 @@ import soundfile as sf
 
 from birdnet_edge.data import worker
 from birdnet_edge.data.generator import _worker_config
-from birdnet_edge.data.teacher import MASKED, TeacherTargets, labeled_starts, merge_rows
+from birdnet_edge.data.teacher import MASKED, TeacherTargets, labeled_starts
 
 SR = 24000
 GRID = [i * 1.25 for i in range(7)]  # a 10 s clip
@@ -78,30 +78,6 @@ class TestAddOnCache:
             TeacherTargets(addon, ["b", "a", "c"])
 
 
-class TestLongChunks:
-    def test_unknown_and_absent_is_unknown_and_present_wins(self):
-        rows = np.array([[MASKED, MASKED, 0.0, 0.01], [0.0, 1.0, 0.4, 0.0]], np.float32)
-        np.testing.assert_allclose(merge_rows(rows), [MASKED, 1.0, 0.4, 0.01])
-
-    def test_windows_that_are_not_finite_are_left_out(self):
-        assert merge_rows(np.array([[np.nan, 0.0]])) is None
-        np.testing.assert_allclose(merge_rows(np.array([[np.nan, 0.9], [0.1, 0.2]])), [0.1, 0.2])
-
-    def test_a_long_chunk_takes_all_windows_inside(self, addon):
-        t = TeacherTargets(addon, ["a", "b", "c"], embeddings=True)
-        np.testing.assert_allclose(t.lookup("clip", 0.0, 10.0), [0, MASKED, 1])
-        np.testing.assert_allclose(t.lookup("clip", 5.0, 5.0), [0, 0, 0])  # windows at 5.0, 6.25 and 7.5
-        np.testing.assert_allclose(t.embedding("clip", 0.0, 10.0), [6, 7])  # the mean of all seven
-
-    @pytest.mark.parametrize("length", [5.0, 7.0, 10.0])
-    def test_a_long_chunk_is_covered_to_a_quarter_second(self, addon, length):
-        t = TeacherTargets(addon, ["a", "b", "c"])
-        for start in np.linspace(0, 10 - length, 21):
-            _, rows = t._rows("clip", start, length)
-            s = [GRID[r] for r in rows]
-            assert min(s) <= start + 0.2501 and max(s) + 3 >= start + length - 0.2501
-
-
 class TestLabeledPart:
     @pytest.mark.parametrize("chunk", [1.25, 2.0, 2.5, 3.0, 5.0, 7.0, 10.0])
     @pytest.mark.parametrize("part", [0.0, 3.75, 7.0])
@@ -114,8 +90,8 @@ class TestLabeledPart:
     def test_a_clip_shorter_than_the_chunk_starts_at_zero(self):
         assert (labeled_starts(2.0, 5.0, 0.0, 2.0, 4) == 0).all()
 
-    @pytest.mark.parametrize("chunk", [2.5, 5.0])
-    def test_worker_draws_on_the_part(self, addon, tmp_path, chunk, monkeypatch):
+    def test_worker_draws_on_the_part(self, addon, tmp_path, monkeypatch):
+        chunk = 2.5
         (tmp_path / "c").mkdir()
         x = np.full(10 * SR, 0.1, np.float32)
         x[int(3.75 * SR) : int(6.75 * SR)] = 0.8  # only the labeled part is loud

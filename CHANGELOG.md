@@ -72,8 +72,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `reference/birdnet_edge_reference.py` (formerly `birdnet_tiny_reference.py`) runs
   on `ai-edge-litert`, which it tries before `tflite-runtime` and TensorFlow.
 - A teacher cache can have a second part with more recordings and classes, so it can
-  grow without being rewritten. Chunks longer than 3 s get the maximum over the
-  teacher windows they cover as their target.
+  grow without being rewritten. It can also name the part of a clip that its human
+  labels belong to; training chunks are drawn there.
 
 ## [2.6.0] - 2026-12-29
 

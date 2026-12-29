@@ -40,9 +40,6 @@ number of windows in ``n_base`` and in ``base_new`` a float16 array ``[n_base, a
 Rows below ``n_base`` are the older cache's rows with the appended columns, the following rows are
 those of the add-on's own arrays; ``index.npz`` covers both. The older cache is only read.
 
-A chunk longer than the teacher window takes every window with at least ``MIN_OVERLAP_S`` inside
-it: scores by :func:`merge_rows`, embeddings by the mean.
-
 The large arrays are memory-mapped, so every worker shares one copy through
 the page cache.
 """
@@ -165,35 +162,27 @@ class TeacherTargets:
             return self._parts[0], row
         return self._parts[-1], row - self._n_base
 
-    def _rows(self, sample_id: str, chunk_start_s: float, chunk_duration_s: float) -> tuple[_Part, list[int]] | None:
-        """The cached windows that describe a chunk, or ``None``.
+    def _row(self, sample_id: str, chunk_start_s: float, chunk_duration_s: float) -> tuple[_Part, int] | None:
+        """The cached window whose centre is nearest a chunk's, or ``None``.
 
-        A chunk up to one teacher window long takes the window whose centre is
-        nearest its own. ``None`` when the recording is not cached or no window
-        centre lies within one window length of the chunk's centre. Windows sit
-        on a 1.25 s grid, so the nearest 3 s window still covers most of a 2.5 s
-        chunk. A longer chunk takes every window with at least ``MIN_OVERLAP_S``
-        inside it, which on that grid leaves at most 0.25 s of either end out.
+        ``None`` when the recording is not cached or no window centre lies within
+        one window length of the chunk's centre. Windows sit on a 1.25 s grid, so
+        the nearest 3 s window still covers most of a 2.5 s chunk.
         """
         entry = self.index.get(sample_id)
         if entry is None or entry[1] <= 0:
             return None
         part, offset = self._part(entry[0])
         starts = np.asarray(part.starts[offset : offset + entry[1]], dtype=np.float64)
-        if chunk_duration_s > self.window_s:
-            end = np.minimum(starts + self.window_s, chunk_start_s + chunk_duration_s)
-            inside = np.flatnonzero(end - np.maximum(starts, chunk_start_s) >= MIN_OVERLAP_S - 1e-6)
-            if len(inside):
-                return part, [offset + int(i) for i in inside]
         centres = starts + self.window_s / 2.0
         distance = np.abs(centres - (chunk_start_s + chunk_duration_s / 2.0))
         i = int(np.argmin(distance))
         if distance[i] > self.window_s:
             return None
-        return part, [offset + i]
+        return part, offset + i
 
     def lookup(self, sample_id: str, chunk_start_s: float, chunk_duration_s: float) -> np.ndarray | None:
-        """Teacher scores for a chunk: the nearest window's, or for a long chunk those of its windows, merged.
+        """Teacher scores of the cached window nearest a chunk.
 
         Args:
             sample_id: Recording identifier (the file stem).
@@ -203,7 +192,7 @@ class TeacherTargets:
         Returns:
             float32 ``[n_classes]`` teacher scores, or ``None`` when the
             recording is not in the cache, no teacher window lies within one
-            window length of the chunk, or the teacher's scores for its windows
+            window length of the chunk, or the teacher's scores for its window
             are not finite. Callers fall back to the hard label.
 
         A non-finite row means the teacher's output was undefined, not that it
@@ -217,26 +206,26 @@ class TeacherTargets:
     def lookup_final(
         self, sample_id: str, chunk_start_s: float, chunk_duration_s: float
     ) -> tuple[np.ndarray | None, bool]:
-        """As :meth:`lookup`, plus whether the rows hold final targets (``final.npy``).
+        """As :meth:`lookup`, plus whether the row holds a final target (``final.npy``).
 
         A final row is a complete target vector: entries in ``[0, 1]`` are targets, ``MASKED`` (-1) marks a class
         whose presence is unknown. The caller uses it without blending in the hard label.
         """
-        found = self._rows(sample_id, chunk_start_s, chunk_duration_s)
+        found = self._row(sample_id, chunk_start_s, chunk_duration_s)
         if found is None:
             return None, False
-        part, rows = found
-        scores = merge_rows(np.stack([part.scores(r) for r in rows]))
-        if scores is None:
+        part, row = found
+        scores = part.scores(row)
+        if not np.isfinite(scores).all():
             return None, False
-        return scores, bool(part.final is not None and part.final[rows[0]])
+        return scores, bool(part.final is not None and part.final[row])
 
     def embedding(self, sample_id: str, chunk_start_s: float, chunk_duration_s: float) -> np.ndarray | None:
-        """Teacher embedding for a chunk: the nearest window's, or for a long chunk the mean over its windows.
+        """Teacher embedding of the cached window nearest a chunk.
 
         Returns:
             float32 ``[embedding_dim]``, or ``None`` under the same conditions as
-            :meth:`lookup` (non-finite rows included); the caller then leaves
+            :meth:`lookup` (a non-finite row included); the caller then leaves
             the chunk out of the embedding loss.
 
         Raises:
@@ -244,32 +233,12 @@ class TeacherTargets:
         """
         if self._parts[-1].emb is None:
             raise RuntimeError("teacher embeddings were not loaded (embeddings=False)")
-        found = self._rows(sample_id, chunk_start_s, chunk_duration_s)
+        found = self._row(sample_id, chunk_start_s, chunk_duration_s)
         if found is None:
             return None
-        part, rows = found
-        vectors = np.stack([np.asarray(part.emb[r], dtype=np.float32) for r in rows])
-        vectors = vectors[np.isfinite(vectors).all(axis=1)]
-        return vectors.mean(axis=0) if len(vectors) else None
-
-
-MIN_OVERLAP_S = 2.0  # of a 3 s teacher window, to describe a chunk longer than the window
-PRESENT = 0.3  # a merged score from here on counts as known presence
-
-
-def merge_rows(rows: np.ndarray) -> np.ndarray | None:
-    """One target vector from the ``[windows, classes]`` rows of a chunk: the maximum per class.
-
-    A class that is ``MASKED`` in one window and below ``PRESENT`` in the others stays ``MASKED``: it may be in the
-    chunk. Rows that are not finite are left out; ``None`` if none is left. A single finite row is returned unchanged.
-    """
-    rows = rows[np.isfinite(rows).all(axis=1)]
-    if len(rows) == 0:
-        return None
-    if len(rows) == 1:
-        return rows[0]
-    best = rows.max(axis=0)
-    return np.where((rows < 0).any(axis=0) & (best < PRESENT), np.float32(MASKED), best)
+        part, row = found
+        vector = np.asarray(part.emb[row], dtype=np.float32)
+        return vector if np.isfinite(vector).all() else None
 
 
 def labeled_starts(
