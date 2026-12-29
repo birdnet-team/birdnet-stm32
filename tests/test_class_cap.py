@@ -172,3 +172,14 @@ def test_the_field_table_reads_an_optional_set_column(tmp_path):
     path = tmp_path / "field.csv"
     path.write_text("sample_id,site,recording,set\na,s1,r1,big\nb,s2,r2,\n")
     assert load_field_table(path) == {"a": ("s1", "r1", "big"), "b": ("s2", "r2")}
+
+
+def test_a_pass_that_starts_a_new_round_repeats_no_file():
+    focal = [f"/d/big/{i}.wav" for i in range(2500)]
+    clips = [f"/d/field/r{r}_{i}.wav" for r in range(6) for i in range(3)]
+    field = {f"r{r}_{i}": ("site", f"r{r}") for r in range(6) for i in range(3)}
+    passes = ClassCappedPasses(focal, 1000, rng=random.Random(1))
+    for draw in (passes, ClassCappedPasses(clips, 12, rng=random.Random(1), field=field, per_recording=2)):
+        rounds = [draw.next_pass() for _ in range(6)]
+        assert all(len(set(files)) == len(files) for files in rounds)
+        assert set().union(*rounds) == set(focal if draw is passes else clips)

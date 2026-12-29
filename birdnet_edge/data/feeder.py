@@ -211,6 +211,13 @@ class ClassCappedPasses:
             self.offered += take
         self._add(self.groups, self.sites, self.offered)
 
+    def _new_round(self, paths: list[str], taken: list[str]) -> list[str]:
+        """All files in a new random order, those already taken in this pass at the end."""
+        done = set(taken)
+        order = [p for p in paths if p not in done]
+        self.rng.shuffle(order)
+        return order + taken
+
     def _cap(self, k: str) -> int:
         return len(self.groups[k]) if k.lower() in NOISE_CLASSES else self.cap
 
@@ -249,7 +256,7 @@ class ClassCappedPasses:
             start = self.rec_start.get((k, site), 0) % len(recs)
             self.rec_start[(k, site)] = start + 1  # the next pass starts at another recording
             cursors.append([recs[(start + i) % len(recs)] for i in range(len(recs))])
-        used: dict[tuple[str, str], int] = {}
+        used: dict[tuple[str, str], list[str]] = {}
         take: list[str] = []
         while len(take) < n:
             progressed = False
@@ -258,15 +265,15 @@ class ClassCappedPasses:
                     rec = recs[0]
                     key = (site, rec)
                     clips = self.sites[k][site][rec]
-                    if used.get(key, 0) >= min(self.per_recording, len(clips)):
+                    drawn = used.setdefault(key, [])
+                    if len(drawn) >= min(self.per_recording, len(clips)):
                         recs.pop(0)
                         continue
                     order_key = (k, site, rec)
                     if not self.rec_order.get(order_key):
-                        self.rec_order[order_key] = list(clips)
-                        self.rng.shuffle(self.rec_order[order_key])
+                        self.rec_order[order_key] = self._new_round(clips, drawn)[::-1]  # taken from its end
                     take.append(self.rec_order[order_key].pop())
-                    used[key] = used.get(key, 0) + 1
+                    drawn.append(take[-1])
                     recs.append(recs.pop(0))  # next recording of this site on the next round
                     progressed = True
                     break
@@ -288,8 +295,7 @@ class ClassCappedPasses:
                 take: list[str] = []
                 while len(take) < quota:
                     if not self.order[k]:
-                        self.order[k] = list(paths)
-                        self.rng.shuffle(self.order[k])
+                        self.order[k] = self._new_round(paths, take)
                     n = quota - len(take)
                     take.extend(self.order[k][:n])
                     self.order[k] = self.order[k][n:]
