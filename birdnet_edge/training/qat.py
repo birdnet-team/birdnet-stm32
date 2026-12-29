@@ -542,6 +542,7 @@ def run_qat(args: argparse.Namespace) -> None:
         refuse_overlap,
     )
     from birdnet_edge.data.generator import load_dataset
+    from birdnet_edge.data.options import draw_settings, target_settings
     from birdnet_edge.models.runners import load_keras_model
     from birdnet_edge.training.config import ModelConfig
     from birdnet_edge.training.trainer import train_model
@@ -556,15 +557,6 @@ def run_qat(args: argparse.Namespace) -> None:
         raise ValueError("QAT resume is unsupported: start from an explicit checkpoint in a new output directory")
     if not args.data_path_val:
         raise ValueError("QAT requires an explicit, disjoint --data_path_val")
-    # Teacher targets and the teacher crop reach QAT's training loader as they do
-    # float training's (opt-in); without them QAT trains on hard labels and energy
-    # crops, and the knowledge float training added still reaches it through its
-    # frozen teacher, the pre-QAT checkpoint itself.
-    teacher_cache = getattr(args, "teacher_cache", None)
-    teacher_weight = float(getattr(args, "teacher_weight", 0.0) or 0.0)
-    crop_policy = getattr(args, "crop_policy", "energy")
-    if (teacher_weight > 0 or crop_policy == "teacher") and not teacher_cache:
-        raise ValueError("QAT --teacher_weight > 0 or --crop_policy teacher needs a --teacher_cache")
     if not os.path.isfile(args.checkpoint_path):
         raise FileNotFoundError(f"QAT requires a pretrained model: {args.checkpoint_path}")
     print(f"[QAT] Loading pretrained model from {args.checkpoint_path}")
@@ -572,7 +564,7 @@ def run_qat(args: argparse.Namespace) -> None:
     teacher_model = load_keras_model(args.checkpoint_path)
     teacher_model.trainable = False
 
-    cfg_path = getattr(args, "model_config", "") or os.path.splitext(args.checkpoint_path)[0] + "_model_config.json"
+    cfg_path = args.model_config or os.path.splitext(args.checkpoint_path)[0] + "_model_config.json"
     if not os.path.isfile(cfg_path):
         raise FileNotFoundError(f"Model config not found: {cfg_path}")
     cfg = ModelConfig.load(cfg_path)
@@ -586,20 +578,14 @@ def run_qat(args: argparse.Namespace) -> None:
         raise ValueError("QAT dataset class count does not match the pretrained model output")
 
     train_paths, train_classes = load_file_paths_from_directory(args.data_path_train, classes=classes)
-    if args.data_path_val:
-        val_paths, val_classes = load_file_paths_from_directory(args.data_path_val, classes=classes)
-    else:
-        rng = np.random.default_rng(args.seed)
-        rng.shuffle(train_paths)
-        split_idx = int(len(train_paths) * (1 - args.val_split))
-        train_paths, val_paths = train_paths[:split_idx], train_paths[split_idx:]
+    val_paths, val_classes = load_file_paths_from_directory(args.data_path_val, classes=classes)
     if not train_paths or not val_paths:
         raise ValueError("QAT requires non-empty training and validation datasets")
     if train_classes != classes:
         raise ValueError(
             f"QAT training data is missing configured classes: {[name for name in classes if name not in train_classes]}"
         )
-    if args.data_path_val and val_classes != classes:
+    if val_classes != classes:
         missing = [name for name in classes if name not in val_classes]
         # a class too small for a recordist-disjoint split has no validation files: its AP counts as 0 (as in train)
         print(f"QAT validation has no files for {len(missing)} of {len(classes)} classes, e.g. {missing[:5]}")
@@ -620,41 +606,24 @@ def run_qat(args: argparse.Namespace) -> None:
         max_chunks_per_file=args.max_chunks_per_file,
         prefetch_batches=args.prefetch_batches,
     )
-    teacher_kwargs: dict = {}
-    if teacher_cache:
+    # The targets and the draw of float training. Hard labels, energy crops or an unbalanced stream would move the model
+    # away from the float one (2.2's N6-B0 without the cap: INT8 selection cMAP 0.739 -> 0.729 -> 0.712 over the epochs).
+    targets, class_draw = target_settings(args, classes), draw_settings(args)
+    if args.teacher_cache:
         from birdnet_edge.data.teacher import TeacherTargets
 
-        teacher = TeacherTargets(teacher_cache, classes)  # fail here rather than in every loader worker
+        teacher = TeacherTargets(args.teacher_cache, classes)  # fail here rather than in every loader worker
         covered = sum(os.path.splitext(os.path.basename(p))[0] in teacher for p in train_paths)
         print(
             f"[QAT] Teacher targets: {covered}/{len(train_paths)} training files covered, "
-            f"weight {teacher_weight}, crop policy {crop_policy}"
+            f"weight {args.teacher_weight}, crop policy {args.crop_policy}"
         )
-        teacher_kwargs = dict(teacher_cache=teacher_cache, teacher_weight=teacher_weight, crop_policy=crop_policy)
-    if getattr(args, "label_sidecar", None):
-        from birdnet_edge.data.sidecar import load_label_sidecar
-
-        teacher_kwargs["label_sidecar"] = load_label_sidecar(args.label_sidecar, classes)
-        print(f"[QAT] Label sidecar: {len(teacher_kwargs['label_sidecar'])} files with label additions")
-    # The float run's draw: without the class cap QAT trains on the raw, unbalanced stream (and without the field
-    # table on focal audio only), which moved 2.2's N6-B0 away from its float model each epoch (INT8 selection cMAP
-    # 0.739 -> 0.729 -> 0.712).
-    draw_kwargs: dict = {}
-    if getattr(args, "class_cap_per_epoch", 0):
-        draw_kwargs["class_cap_per_epoch"] = args.class_cap_per_epoch
-        if getattr(args, "field_table", None):
-            from birdnet_edge.data.sidecar import load_field_table
-
-            draw_kwargs.update(
-                field_table=load_field_table(args.field_table),
-                field_share=args.field_share,
-                field_per_recording=args.field_per_recording,
-                field_set_cap=args.field_set_cap,
-                field_empty_cap=args.field_empty_cap,
-            )
+    if targets["label_sidecar"]:
+        print(f"[QAT] Label sidecar: {len(targets['label_sidecar'])} files with label additions")
+    if class_draw:
         print(
-            f"[QAT] Class cap {args.class_cap_per_epoch} per epoch"
-            + (f", field share {args.field_share}" if "field_table" in draw_kwargs else "")
+            f"[QAT] Class cap {class_draw['cap']}, floor {class_draw['floor']} per epoch"
+            + (f", field share {args.field_share}" if class_draw["field"] else "")
         )
     train_dataset = load_dataset(
         train_paths,
@@ -664,15 +633,15 @@ def run_qat(args: argparse.Namespace) -> None:
         mixup_probability=0.0,
         random_offset=True,
         snr_threshold=0.1,
-        **teacher_kwargs,
-        **draw_kwargs,
+        class_draw=class_draw,
+        **targets,
         **common_kwargs,
     )
     # Selection converts and scores an INT8 model every epoch, twice over the
     # manifest. A fixed stratified subset keeps that affordable; it must be the
     # same draw for every arm and epoch or the comparison means nothing, so it
     # is seeded and its hash goes into the selection report.
-    subset = int(getattr(args, "validation_subset", 0) or 0)
+    subset = args.validation_subset
     selection_paths = stratified_validation_subset(val_paths, subset)
     if len(selection_paths) < len(val_paths):
         print(
@@ -747,7 +716,7 @@ def run_qat(args: argparse.Namespace) -> None:
     cfg.save(qat_path.replace(".keras", "_model_config.json"))
     with open(qat_path.replace(".keras", "_labels.txt"), "w", encoding="utf-8") as handle:
         handle.write("\n".join(classes) + "\n")
-    if getattr(args, "qat_range_refresh", False):
+    if args.qat_range_refresh:
         # Before the selector, so the simulated score it logs uses the new grid.
         extra_callbacks.append(
             RangeRefresh(
@@ -773,9 +742,7 @@ def run_qat(args: argparse.Namespace) -> None:
         batch_size=args.batch_size,
     )
     extra_callbacks.append(selector)
-    steps_per_epoch = getattr(args, "steps_per_epoch", 0) or max(
-        1, math.ceil(len(train_paths) / float(args.batch_size))
-    )
+    steps_per_epoch = args.steps_per_epoch or max(1, math.ceil(len(train_paths) / float(args.batch_size)))
     val_steps = max(1, math.ceil(len(selection_paths) / float(args.batch_size)))
     print(f"[QAT] Training on {len(train_paths)} files, validating on {len(val_paths)} files")
     print(f"[QAT] Fine-tuning for {args.epochs} epochs at LR={args.learning_rate}")

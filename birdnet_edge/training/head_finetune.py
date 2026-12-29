@@ -302,12 +302,13 @@ def fit_head(
 
 
 def capped_epochs(
-    cache_files: Sequence[str], ok: np.ndarray, cap: int, field_kwargs: dict | None = None, seed: int = 42
+    cache_files: Sequence[str], ok: np.ndarray, class_draw: dict | None, seed: int = 42
 ) -> Callable[[], np.ndarray]:
-    """An ``epoch_rows`` callable: each call one class-capped pass (``ClassCappedPasses``) over the cached files."""
+    """An ``epoch_rows`` callable: each call one pass over the cached files, class-capped with
+    the ``ClassCappedPasses`` arguments ``class_draw``."""
     usable = [p for p, o in zip(cache_files, ok, strict=True) if o == 1]
     row_of = {p: i for i, p in enumerate(cache_files)}
-    passes = ClassCappedPasses(usable, cap, rng=random.Random(seed), **(field_kwargs or {})) if cap > 0 else None
+    passes = ClassCappedPasses(usable, rng=random.Random(seed), **class_draw) if class_draw else None
     rng = np.random.default_rng(seed)
 
     def epoch_rows() -> np.ndarray:

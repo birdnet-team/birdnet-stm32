@@ -498,13 +498,7 @@ def sample_stream(
     reservoir_low: int,
     max_inflight_files: int,
     file_task_timeout_s: float,
-    class_cap: int = 0,
-    class_floor: int = 0,
-    field: dict[str, tuple[str, str]] | None = None,
-    field_share: float = 0.5,
-    per_recording: int = 2,
-    set_cap: int = 0,
-    empty_cap: int = 0,
+    class_draw: dict | None = None,
     length_shares: list[float] | None = None,
     inflight: Callable[[], int] | None = None,
     report: Callable[[str, Any], None] | None = None,
@@ -514,9 +508,9 @@ def sample_stream(
 ) -> Iterator[int]:
     """Infinite stream of arena cells holding training chunks, shuffled through a reservoir.
 
-    Each pass covers ``file_paths`` once, or a class-capped draw of them (``class_cap``, see
-    ``ClassCappedPasses``). Workers (or, without workers, this process) write each file's
-    chunks into cells taken from ``cells``; ``class_floor`` sets the capped draw's per-class floor; the consumer gives a cell back once it has read it.
+    Each pass covers ``file_paths`` once, or a class-capped draw of them (``class_draw``, the
+    arguments of ``ClassCappedPasses``). Workers (or, without workers, this process) write each file's
+    chunks into cells taken from ``cells``; the consumer gives a cell back once it has read it.
     ``reclaim`` is called whenever the stream waits, to collect cells given back from elsewhere;
     ``inflight`` returns the current cap on files in flight (tuned online by the trainer);
     ``report`` receives loader events: ``failed_files`` and ``stalled_files``, each ``(count so far, last paths)``.
@@ -538,21 +532,7 @@ def sample_stream(
     if not file_paths:
         raise ValueError("no files to load")
     draw = random.Random(random.getrandbits(64) if seed is None else seed)
-    capped = (
-        ClassCappedPasses(
-            file_paths,
-            class_cap,
-            rng=draw,
-            field=field,
-            field_share=field_share,
-            per_recording=per_recording,
-            floor=class_floor,
-            set_cap=set_cap,
-            empty_cap=empty_cap,
-        )
-        if class_cap > 0
-        else None
-    )
+    capped = ClassCappedPasses(file_paths, rng=draw, **class_draw) if class_draw else None
     report = report or (lambda key, value: None)
     reclaim = reclaim or (lambda: None)
     cap = inflight_cap(batch_size, num_workers, reservoir_high, max_chunks_per_file)

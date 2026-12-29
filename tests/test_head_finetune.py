@@ -44,7 +44,7 @@ def test_capped_epochs_draw_and_rotation():
     )
     ok = np.ones(len(files), np.uint8)
     ok[1] = 2  # unreadable: never drawn
-    rows = hf.capped_epochs(files, ok, cap=5, seed=0)
+    rows = hf.capped_epochs(files, ok, {"cap": 5}, seed=0)
     seen_a = set()
     for _ in range(3):
         r = rows()

@@ -17,6 +17,7 @@ from birdnet_edge.data.dataset import (
     refuse_overlap,
 )
 from birdnet_edge.data.generator import ClassCappedPasses, estimate_samples_per_epoch, load_dataset, sample_chunks
+from birdnet_edge.data.options import draw_settings, target_settings
 from birdnet_edge.models.builder import BACKBONES, build_model
 from birdnet_edge.models.profiler import print_profile
 from birdnet_edge.training.config import ModelConfig
@@ -219,6 +220,27 @@ _EXPOSURE_NORM_SAMPLES = 512
 # from trained weights (--init_checkpoint or --resume): one chunk each, drawn as
 # training draws them, for a 1024 -> 1280 ridge regression.
 _PROJECTOR_FIT_FILES = 6144
+
+
+# The options a mode reads; get_args names the others that are given.
+_SHARED = {"data_path_train", "data_path_val", "classes_file", "max_duration", "batch_size", "epochs", "learning_rate"}
+_SHARED |= {"optimizer", "weight_decay", "checkpoint_path", "grad_clip", "seed"}
+_USED = {
+    "linear_probe": _SHARED | {"linear_probe", "val_split", "dropout", "mixup_alpha", "mixup_probability"},
+    "qat": _SHARED
+    | {"qat", "qat_calibration_samples", "qat_distillation_weight", "qat_cosine_weight", "qat_cosine_tail_weight"}
+    | {"qat_cosine_tail_fraction", "qat_range_refresh", "model_config", "num_workers", "max_chunks_per_file"}
+    | {"prefetch_batches", "steps_per_epoch", "resume", "validation_overlap", "validation_pooling", "validation_subset"}
+    | {
+        "crop_policy",
+        "teacher_cache",
+        "teacher_weight",
+        "label_sidecar",
+        "class_cap_per_epoch",
+        "class_floor_per_epoch",
+    }
+    | {"field_table", "field_share", "field_per_recording", "field_set_cap", "field_empty_cap"},
+}
 
 
 def get_args() -> argparse.Namespace:
@@ -629,6 +651,10 @@ def get_args() -> argparse.Namespace:
     )
 
     args = parser.parse_args()
+    for mode, used in _USED.items():
+        given = [f"--{k}" for k, v in vars(args).items() if k not in used and v != parser.get_default(k)]
+        if getattr(args, mode) and given:
+            print(f"[WARN] No effect with --{mode}: {' '.join(given)}")
 
     # Derive positive flags from --no_* flags
     args.spec_augment = not args.no_spec_augment
@@ -866,48 +892,21 @@ def main():
         )
         print(f"Loader auto-tuning enabled (initial max_inflight_files={initial_inflight}).")
 
-    train_kwargs = dict(common_kwargs)
-    field_kwargs: dict = {}
-    if args.field_table:
-        from birdnet_edge.data.sidecar import load_field_table
-
-        field_kwargs = dict(
-            field=load_field_table(args.field_table),
-            field_share=args.field_share,
-            per_recording=args.field_per_recording,
-            set_cap=args.field_set_cap,
-            empty_cap=args.field_empty_cap,
-        )
+    train_kwargs = dict(common_kwargs, loader_control=train_loader_control, class_draw=draw_settings(args))
+    draw = train_kwargs["class_draw"]
+    if draw and draw["field"]:
         print(
-            f"Field table: {len(field_kwargs['field'])} field clips, share {args.field_share}, {args.field_per_recording} per recording"
+            f"Field table: {len(draw['field'])} field clips, share {args.field_share}, {args.field_per_recording} per recording"
         )
-    if args.class_cap_per_epoch > 0:
-        train_kwargs["class_cap_per_epoch"] = args.class_cap_per_epoch
-        train_kwargs["class_floor_per_epoch"] = args.class_floor_per_epoch
-        if field_kwargs:
-            train_kwargs.update(
-                field_table=field_kwargs["field"],
-                field_share=args.field_share,
-                field_per_recording=args.field_per_recording,
-                field_set_cap=args.field_set_cap,
-                field_empty_cap=args.field_empty_cap,
-            )
+    epoch_files = len(train_paths)
+    if draw:
+        epoch_files = len(ClassCappedPasses(train_paths, rng=random.Random(args.seed), **draw))
         floor_note = f", floor {args.class_floor_per_epoch}" if args.class_floor_per_epoch else ""
-        epoch_files = len(
-            ClassCappedPasses(
-                train_paths,
-                args.class_cap_per_epoch,
-                rng=random.Random(args.seed),
-                floor=args.class_floor_per_epoch,
-                **field_kwargs,
-            )
-        )
         print(
             f"Per-epoch class cap {args.class_cap_per_epoch}{floor_note}: "
             f"{epoch_files} "
             f"draws from {len(train_paths)} training files per epoch"
         )
-    train_kwargs["loader_control"] = train_loader_control
 
     val_kwargs = dict(common_kwargs)
     embed = args.teacher_embedding_weight > 0
@@ -931,10 +930,7 @@ def main():
         max_chunks_per_file=args.max_chunks_per_file,
         random_offset=True,
         snr_threshold=0.1,
-        crop_policy=args.crop_policy,
-        teacher_cache=args.teacher_cache,
-        teacher_weight=args.teacher_weight,
-        teacher_background=args.teacher_weight > 0,  # the background-bird rule (2.3) wherever teacher targets are used
+        **target_settings(args, classes),
         teacher_embeddings=embed,
         aux_table=args.aux_table or None,
     )
@@ -949,9 +945,6 @@ def main():
             f"Location/date head: {covered}/{len(train_paths)} training files in {args.aux_table}, weight {args.aux_weight}"
         )
     if args.label_sidecar:
-        from birdnet_edge.data.sidecar import load_label_sidecar
-
-        chunk_kwargs["label_sidecar"] = load_label_sidecar(args.label_sidecar, classes)
         n_pos = sum(bool(p) for p, _ in chunk_kwargs["label_sidecar"].values())
         n_neg = sum(bool(n) for _, n in chunk_kwargs["label_sidecar"].values())
         print(f"Label sidecar: {n_pos} files with extra positives, {n_neg} with confirmed absences")
@@ -984,8 +977,6 @@ def main():
         **val_kwargs,
     )
 
-    if args.class_cap_per_epoch <= 0:
-        epoch_files = len(train_paths)
     steps_per_epoch = args.steps_per_epoch or max(
         1, math.ceil(estimate_samples_per_epoch(epoch_files, args.max_chunks_per_file) / float(args.batch_size))
     )

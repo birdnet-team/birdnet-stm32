@@ -328,6 +328,12 @@ How it works:
 - Each epoch is converted to INT8 and scored on validation cMAP, including
   epoch zero. The best epoch is kept, with the TFLite file that was scored.
 
+QAT takes its targets and its draw of the files from the options of float
+training: `--teacher_cache`, `--teacher_weight`, `--crop_policy`,
+`--label_sidecar`, the class cap and floor, and the field table. Give it the same
+values. It has no augmentation. An option without effect, such as `--opus_share`
+or `--mixup_alpha`, is named in a warning.
+
 With `--qat`, the defaults change to 4 epochs at learning rate 1e-5. The result
 is saved as `{name}_qat.keras` next to the original and contains no FakeQuant
 ops. The [release pipeline](#release-pipeline) shows the full command.
@@ -341,7 +347,7 @@ over every training file.
    loader does, and stores the embeddings in a disk cache (`--cache_dir`). The
    cache is resumable and is reused when files and settings match.
 2. The head trains from its trained weights. Each epoch draws the cached files
-   class-capped (`--class_cap_per_epoch`).
+   class-capped (`--class_cap_per_epoch`, `--class_floor_per_epoch`).
 3. The epoch with the best validation class-mean AP plus micro AP is kept
    (`--epochs` 30, `--patience` 5, `--learning_rate` 3e-4).
 4. The highest logit of every class on the cached files goes into the model

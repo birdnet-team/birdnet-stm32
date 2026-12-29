@@ -53,6 +53,7 @@ def get_args() -> argparse.Namespace:
     p.add_argument("--field_set_cap", type=int, default=0, help="As in train")
     p.add_argument("--field_empty_cap", type=int, default=0, help="As in train")
     p.add_argument("--class_cap_per_epoch", type=int, default=CLASS_CAP_PER_EPOCH, help="0 = every file every epoch")
+    p.add_argument("--class_floor_per_epoch", type=int, default=0, help="As in train")
     p.add_argument("--epochs", type=int, default=HEAD_EPOCHS)
     p.add_argument("--patience", type=int, default=HEAD_PATIENCE, help="Epochs without validation gain before stopping")
     p.add_argument("--learning_rate", type=float, default=HEAD_LEARNING_RATE)
@@ -65,12 +66,20 @@ def get_args() -> argparse.Namespace:
     p.add_argument("--far_weight", type=float, default=FAR_WEIGHT)
     p.add_argument("--validation_subset", type=int, default=VALIDATION_SUBSET, help="Stratified validation files")
     p.add_argument("--seed", type=int, default=42)
-    return p.parse_args()
+    args = p.parse_args()
+    if args.teacher_weight is None:
+        args.teacher_weight = TEACHER_WEIGHT if args.teacher_cache else 0.0
+    if args.crop_policy is None:
+        args.crop_policy = "teacher" if args.teacher_cache else "energy"
+    if args.crop_policy == "teacher" and not args.teacher_cache:
+        p.error("--crop_policy teacher needs --teacher_cache")
+    return args
 
 
 def main() -> None:
     args = get_args()
     from birdnet_edge.data.dataset import load_file_paths_from_directory
+    from birdnet_edge.data.options import draw_settings, target_settings
     from birdnet_edge.models.runners import load_keras_model
     from birdnet_edge.training import head_finetune as hf
     from birdnet_edge.training.validation import stratified_validation_subset
@@ -81,12 +90,6 @@ def main() -> None:
         raise FileNotFoundError(f"Model config JSON not found: {args.model_config}")
     cfg = json.loads(Path(args.model_config).read_text())
     classes = cfg["class_names"]
-    if args.teacher_weight is None:
-        args.teacher_weight = TEACHER_WEIGHT if args.teacher_cache else 0.0
-    if args.crop_policy is None:
-        args.crop_policy = "teacher" if args.teacher_cache else "energy"
-    if args.crop_policy == "teacher" and not args.teacher_cache:
-        raise SystemExit("--crop_policy teacher needs --teacher_cache")
     out = Path(args.output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     cache_dir = Path(args.cache_dir) if args.cache_dir else out.parent / "head_cache"
@@ -96,17 +99,7 @@ def main() -> None:
         sample_rate=cfg["sample_rate"],
         chunk_duration=cfg["chunk_duration"],
     )
-    train_kwargs = dict(common, crop_policy=args.crop_policy)
-    if args.teacher_cache:
-        train_kwargs.update(
-            teacher_cache=args.teacher_cache,
-            teacher_weight=args.teacher_weight,
-            teacher_background=True,  # the background-bird rule, as in train
-        )
-    if args.label_sidecar:
-        from birdnet_edge.data.sidecar import load_label_sidecar
-
-        train_kwargs["label_sidecar"] = load_label_sidecar(args.label_sidecar, classes)
+    train_kwargs = dict(common, **target_settings(args, classes))
 
     train_paths, _ = load_file_paths_from_directory(args.data_path_train, classes=classes)
     train_paths = sorted(train_paths)
@@ -130,20 +123,7 @@ def main() -> None:
     vok = np.load(v / "ok.npy") == 1
     val_emb, val_y = np.load(v / "emb.npy")[vok].astype(np.float32), np.load(v / "y.npy")[vok].astype(np.float32)
 
-    field_kwargs = {}
-    if args.field_table:
-        from birdnet_edge.data.sidecar import load_field_table
-
-        field_kwargs = dict(
-            field=load_field_table(args.field_table),
-            field_share=args.field_share,
-            per_recording=args.field_per_recording,
-            set_cap=args.field_set_cap,
-            empty_cap=args.field_empty_cap,
-        )
-    epoch_rows = hf.capped_epochs(
-        (t / "files.txt").read_text().splitlines(), ok, args.class_cap_per_epoch, field_kwargs, seed=args.seed
-    )
+    epoch_rows = hf.capped_epochs((t / "files.txt").read_text().splitlines(), ok, draw_settings(args), seed=args.seed)
     weights = None
     if args.cooccurrence_csv:
         co = hf.load_cooccurrence(args.cooccurrence_csv, classes)

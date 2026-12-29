@@ -15,6 +15,7 @@ tf = pytest.importorskip("tensorflow", reason="TensorFlow required for CLI impor
 
 from birdnet_edge.cli.convert import get_args as convert_args
 from birdnet_edge.cli.evaluate import get_args as evaluate_args
+from birdnet_edge.cli.train import _USED
 from birdnet_edge.cli.train import get_args as train_args
 
 
@@ -76,6 +77,38 @@ class TestCompressionStepDefaults:
             _train("--prune")
         with pytest.raises(SystemExit):
             _train("--tune")
+
+
+class TestOptionsWithoutEffect:
+    @pytest.mark.parametrize("mode, module", [("qat", "qat"), ("linear_probe", "linear_probe")])
+    def test_the_list_of_used_options_matches_the_code(self, mode, module):
+        """What a mode reads from ``args``, in its own module and through the loader settings."""
+        root = Path(__file__).parents[1] / "birdnet_edge"
+        source = (root / "training" / f"{module}.py").read_text()
+        source += (root / "data" / "options.py").read_text() if mode == "qat" else ""
+        assert set(re.findall(r"\bargs\.(\w+)", source)) | {mode, "seed"} == _USED[mode]
+
+    def test_they_are_named(self, capsys):
+        _train("--qat", "--class_floor_per_epoch", "5", "--opus_share", "0.1", "--mixup_alpha", "0.4")
+        assert capsys.readouterr().out.strip() == "[WARN] No effect with --qat: --mixup_alpha --opus_share"
+        _train("--opus_share", "0.1")
+        assert not capsys.readouterr().out
+
+
+def test_every_step_reads_the_same_targets_and_the_same_draw(tmp_path):
+    """The background-bird rule and the class floor reach QAT and the head refit too."""
+    from birdnet_edge.cli.finetune_head import get_args as head_args
+    from birdnet_edge.data.options import draw_settings, target_settings
+
+    options = ["--teacher_cache", str(tmp_path), "--class_cap_per_epoch", "60", "--class_floor_per_epoch", "15"]
+    paths = ["--checkpoint_path", "m", "--data_path_train", "t", "--data_path_val", "v", "--output_path", "o"]
+    with mock.patch("sys.argv", ["finetune-head", *paths, *options]):
+        steps = [_train(*options), _train("--qat", *options), head_args()]
+    targets = [target_settings(args, ["a"]) for args in steps]
+    assert targets[0] == targets[1] == targets[2]
+    assert targets[0]["teacher_background"] and targets[0]["teacher_weight"] == 0.5
+    draws = [draw_settings(args) for args in steps]
+    assert draws[0] == draws[1] == draws[2] and (draws[0]["cap"], draws[0]["floor"]) == (60, 15)
 
 
 class TestBestPathDefaults:

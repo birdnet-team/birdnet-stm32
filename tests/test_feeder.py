@@ -187,7 +187,7 @@ def test_a_resumed_run_draws_the_files_of_an_uninterrupted_one(tmp_path, workers
         numbers = [round(float(v) * 1000) for x in _batches(paths, n, **kwargs) for v in x[:, 1, 0]]
         return [sorted(numbers[i : i + 4 * size]) for i in range(0, len(numbers), 4 * size)]
 
-    kwargs = {"num_workers": workers, "class_cap_per_epoch": cap}
+    kwargs = {"num_workers": workers, "class_draw": {"cap": cap} if cap else None}
     whole = passes(6 * size, **kwargs)
     assert set(sum(whole[:5], [])) == set(range(1, 49))
     assert passes(4 * size, start_batch=2 * size, **kwargs) == whole[2:]
@@ -207,7 +207,7 @@ def test_a_resumed_run_with_input_lengths_draws_the_same_files(tmp_path, monkeyp
     for start, n in ((0, 48), (22, 20)):
         drawn.clear()
         shapes = [
-            x.shape[1] for x in _batches(paths, n, input_lengths=lengths, class_cap_per_epoch=8, start_batch=start)
+            x.shape[1] for x in _batches(paths, n, input_lengths=lengths, class_draw={"cap": 8}, start_batch=start)
         ]
         assert set(shapes) == {SR // 2, SR}
         orders.append(list(drawn))

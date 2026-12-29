@@ -274,6 +274,8 @@ def load_dataset(
         ``[B * stretches, C]`` and so on. ``audio_rounding`` holds the arguments of
         ``birdnet_edge.audio.augmentation.round_audio``.
 
+        ``class_draw`` (the arguments of ``ClassCappedPasses``) makes a pass a class-capped draw of the files.
+
         ``seed`` fixes the files of every pass and their order (default: drawn from ``random``). A run that resumes
         after ``start_batch`` batches goes on with the files it has not drawn yet.
     """
@@ -323,14 +325,7 @@ def load_dataset(
         reservoir_low=reservoir_low,
         max_inflight_files=max_inflight_files,
         file_task_timeout_s=file_task_timeout_s,
-        # Per-epoch class cap (train --class_cap_per_epoch): a balanced draw without repetition.
-        class_cap=int(kwargs.get("class_cap_per_epoch", 0) or 0),
-        class_floor=int(kwargs.get("class_floor_per_epoch", 0) or 0),
-        field=kwargs.get("field_table"),
-        field_share=float(kwargs.get("field_share", 0.5)),
-        per_recording=int(kwargs.get("field_per_recording", 2)),
-        set_cap=int(kwargs.get("field_set_cap", 0) or 0),
-        empty_cap=int(kwargs.get("field_empty_cap", 0) or 0),
+        class_draw=kwargs.get("class_draw"),
         length_shares=[p.share for p in input_lengths] or None,
     )
     stretches = max((len(p.starts) for p in input_lengths), default=0)
