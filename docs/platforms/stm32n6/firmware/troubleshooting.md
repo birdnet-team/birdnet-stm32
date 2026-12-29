@@ -151,13 +151,6 @@ The firmware does not resample. Use test audio at the model's sample rate.
     ffmpeg -i input.wav -ar 24000 output.wav
     ```
 
-## FFT Size
-
-The STFT accepts any power-of-two FFT length from 32 to 512 (CMSIS-DSP's
-`arm_rfft_fast_f32`); the static working buffers are sized for 512. A larger
-FFT needs `STFT_MAX_FFT` in `audio_stft.c` raised, at 28 bytes of RAM per extra
-sample. Raw models bypass the FFT.
-
 ## `assert_failed()` and `Error_Handler()`
 
 The HAL calls `assert_failed()` when an `assert_param()` check fails, and

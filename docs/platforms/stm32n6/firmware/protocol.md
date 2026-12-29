@@ -32,14 +32,14 @@ A complete run produces output in this order:
 
 [1/8] recording_001.wav
   [WAV] 24000 Hz, 16-bit, 1 ch, 72000 samples
-  [BENCH] read=72ms stft=0ms npu=13ms total=85ms
+  [BENCH] read=72ms prep=0ms npu=13ms total=85ms
   recording_001.wav:
     [1] Common Chiffchaff: 72.3%
     [2] Eurasian Blue Tit: 15.1%
 
 [2/8] recording_002.wav
   [WAV] 24000 Hz, 16-bit, 1 ch, 72000 samples
-  [BENCH] read=72ms stft=0ms npu=13ms total=85ms
+  [BENCH] read=72ms prep=0ms npu=13ms total=85ms
   recording_002.wav:
     [1] Great Tit: 89.1%
 
@@ -47,7 +47,7 @@ A complete run produces output in this order:
 
 === DONE ===
 Processed: 8 / 8 files (0 errors)
-Benchmark: read=576ms stft=0ms npu=104ms total=680ms (avg read=72ms stft=0ms npu=13ms total=85ms)
+Benchmark: read=576ms prep=0ms npu=104ms total=680ms (avg read=72ms prep=0ms npu=13ms total=85ms)
 [OK] SD card unmounted. Halting.
 ```
 
@@ -79,12 +79,12 @@ Parsed sample rate, bit depth, channels, and total samples.
 
 **Benchmark:**
 ```
-  [BENCH] read=72ms stft=0ms npu=13ms total=85ms
+  [BENCH] read=72ms prep=0ms npu=13ms total=85ms
 ```
 Per-file timing in milliseconds (1 ms resolution from `HAL_GetTick()`):
 
 - `read` — SD card I/O (FatFs `f_read` + PCM16→float32 conversion)
-- `stft` — frontend CPU time (STFT for hybrid/librosa; zero for raw)
+- `prep` — CPU time of the peak normalization
 - `npu` — NPU inference (including cache flush/invalidate and memcpy)
 - `total` — sum of the above
 
@@ -121,7 +121,7 @@ Processed: 8 / 8 files (0 errors)
 
 **Aggregate benchmark:**
 ```
-Benchmark: read=576ms stft=0ms npu=104ms total=680ms (avg read=72ms stft=0ms npu=13ms total=85ms)
+Benchmark: read=576ms prep=0ms npu=104ms total=680ms (avg read=72ms prep=0ms npu=13ms total=85ms)
 ```
 Cumulative timing and per-file averages. Only printed if `processed > 0`.
 
@@ -137,13 +137,13 @@ r"^\[(\d+)/(\d+)\]\s+(.+)$"
 r"^\s+\[(\d+)\]\s+(.+?):\s+([\d.]+)%$"
 
 # Per-file benchmark
-r"^\s+\[BENCH\]\s+read=(\d+)ms\s+stft=(\d+)ms\s+npu=(\d+)ms\s+total=(\d+)ms$"
+r"^\s+\[BENCH\]\s+read=(\d+)ms\s+prep=(\d+)ms\s+npu=(\d+)ms\s+total=(\d+)ms$"
 
 # Summary
 r"^Processed:\s+(\d+)\s*/\s*(\d+)\s+files\s+\((\d+)\s+errors\)"
 
 # Aggregate benchmark (averages)
-r"^Benchmark:.*avg read=(\d+)ms\s+stft=(\d+)ms\s+npu=(\d+)ms\s+total=(\d+)ms\)$"
+r"^Benchmark:.*avg read=(\d+)ms\s+prep=(\d+)ms\s+npu=(\d+)ms\s+total=(\d+)ms\)$"
 ```
 
 The capture ends at a line that contains `=== DONE ===`. The `[WAV]`, `[SKIP]`
@@ -162,7 +162,7 @@ The parser produces a dictionary:
                 {"label": "Common Chiffchaff", "score": 0.723},
                 {"label": "Eurasian Blue Tit", "score": 0.151},
             ],
-            "bench": {"read_ms": 72, "stft_ms": 0, "npu_ms": 13, "total_ms": 85},
+            "bench": {"read_ms": 72, "prep_ms": 0, "npu_ms": 13, "total_ms": 85},
         },
         # ...
     ],
@@ -170,7 +170,7 @@ The parser produces a dictionary:
     "total": 8,
     "errors": 0,
     "benchmark": {
-        "avg_read_ms": 72, "avg_stft_ms": 0, "avg_npu_ms": 13, "avg_total_ms": 85,
+        "avg_read_ms": 72, "avg_prep_ms": 0, "avg_npu_ms": 13, "avg_total_ms": 85,
     },
 }
 ```

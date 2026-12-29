@@ -20,8 +20,7 @@ is ST's first discovery kit with a hardware Neural Processing Unit (NPU).
 
 The M55 is an Armv8.1-M core with:
 
-- **Helium (MVE)** — SIMD extensions for DSP. The CMSIS-DSP FFT of the hybrid
-  frontend uses them.
+- **Helium (MVE)** — SIMD extensions for DSP. The firmware does not use them.
 - **Dual DCache / ICache** — coherency with the NPU requires explicit cache
   management via `SCB_CleanDCache_by_Addr()` and
   `SCB_InvalidateDCache_by_Addr()`. See
@@ -68,21 +67,14 @@ sequence (see [Building & Flashing — Init Sequence](building.md#init-sequence)
 | Buffer | Size | Alignment | Notes |
 |---|---|---|---|
 | `audio_buf` | `CHUNK_SAMPLES × 4` bytes | 32 B (DCache line) | e.g. 72,000 × 4 = 288 KB @ 24 kHz × 3 s |
-| `spec_buf` | `FFT_BINS × SPEC_WIDTH × 4` bytes | 32 B | Hybrid/librosa builds only; e.g. 256 × 256 × 4 = 256 KB |
-| `mel_buf` | `NUM_MELS × SPEC_WIDTH × 4` bytes | 32 B | Librosa builds only; e.g. 64 × 256 × 4 = 64 KB |
 | `file_list` | `SD_MAX_FILES × SD_MAX_PATH` bytes | .bss | 512 × 128 = 64 KB |
 | `scores` | `NUM_CLASSES × 4` bytes | .bss | Static, so a large class count does not overflow the stack |
 
-The frontend buffers are selected at compile time: raw builds allocate neither
-`spec_buf` nor `mel_buf`, hybrid builds allocate `spec_buf`, and librosa builds
-allocate both.
-
 Code, constants (including the label strings) and all of these buffers share
-the 1 MB `AXISRAM1_S` region the application is loaded into. The 2.0 hybrid
-build (1,013 classes, release labels) uses 1,034,348 of its 1,048,576 bytes:
-`spec_buf` 384 KB, `audio_buf` 234 KB, about 45 KB of label strings. More
-classes or a wider spectrogram need some of these buffers moved to another SRAM
-bank.
+the 1 MB `AXISRAM1_S` region the application is loaded into. The waveform
+buffer takes 234 KB at 2.5 s and 24 kHz, and the label strings of a model with
+1,013 classes about 45 KB. More classes need some of these buffers moved to
+another SRAM bank.
 
 ### NPU Memory
 

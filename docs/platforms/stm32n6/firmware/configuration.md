@@ -30,12 +30,6 @@ The `board-test` command calls the same generator automatically.
 | `APP_SAMPLE_RATE` | `22050` | Audio sample rate in Hz. **Must match** the model's training rate. WAV files with a different rate are skipped. |
 | `APP_CHUNK_DURATION` | `2.9` | Chunk length in seconds. Can be fractional. |
 | `APP_CHUNK_SAMPLES` | `63945` | Total samples per chunk (`int(SR × duration)`). Computed as an integer literal — avoids truncation from integer-only C macros. |
-| `APP_FFT_LENGTH` | `512` | FFT window size. **Must be 512** — the FFT implementation is hardcoded for this size. |
-| `APP_FFT_BINS` | `256` | Frequency bins (`FFT_LENGTH / 2`, Nyquist omitted). Derived, do not set independently. |
-| `APP_HOP_LENGTH` | `172` | STFT hop in samples. Controls how many time frames fit in one chunk. |
-| `APP_SPEC_WIDTH` | `256` | Number of STFT time frames. **Must match** the model's expected input width. |
-| `APP_NUM_MELS` | `64` | Number of mel bands for the `librosa` frontend. |
-| `APP_AUDIO_FRONTEND` | `0` | Frontend mode: `APP_FRONTEND_HYBRID` (0), `APP_FRONTEND_RAW` (1), or `APP_FRONTEND_PRECOMPUTED` (2). |
 | `APP_NUM_CLASSES` | `10` | Number of output classes. **Must match** the model's output dimension. |
 | `APP_TOP_K` | `5` | Number of top predictions printed per file. |
 | `APP_SCORE_THRESHOLD` | `0.01` | Minimum score (0–1) to include in output. Below this, predictions are suppressed. |
@@ -88,18 +82,14 @@ Overdrive is faster but draws more power and needs a higher core voltage.
 {
     "sample_rate": 22050,
     "chunk_duration": 2.9,
-    "fft_length": 512,
-    "spec_width": 256,
-    "num_mels": 64,
-    "audio_frontend": "hybrid"
+    "output_activation": "logit"
 }
 ```
 
 And computes:
 ```
 APP_CHUNK_SAMPLES = int(sample_rate × chunk_duration)   # 63945
-APP_FFT_BINS      = fft_length / 2
-APP_HOP_LENGTH    = from model config (or fft_length // 2 + 2)
+APP_OUTPUT_LOGIT  = 1 if output_activation == "logit" else 0
 ```
 
 ## `app_labels.h` — Class Names

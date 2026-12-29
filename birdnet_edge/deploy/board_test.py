@@ -3,8 +3,8 @@
 Full on-device pipeline — nothing is precomputed on the host:
 1. Deploy model: stedgeai generate → patch NPU_Validation project → n6_loader
    build + flash.
-2. Firmware on board: read WAV from SD card → frontend-specific preprocessing
-   (raw normalization, STFT, or STFT + mel) → NPU inference → UART results.
+2. Firmware on board: read WAV from SD card → peak normalization → NPU
+   inference → UART results.
 3. This script captures UART output and parses per-file predictions.
 4. Optionally, the same .tflite runs on the host over local copies of the SD
    card's WAV files, through the host's own evaluation preprocessing, and each
@@ -241,14 +241,14 @@ def _patch_into(
     app_conf = core_inc / "app_config.h"
 
     # --- 1. Copy firmware C sources into Core/Src --------------------------
-    for name in ("main.c", "wav_reader.c", "audio_stft.c", "audio_mel.c", "sd_handler.c"):
+    for name in ("main.c", "wav_reader.c", "sd_handler.c"):
         dst = core_src / name
         backups.append(_backup(dst))
         shutil.copy2(fw / "Src" / name, dst)
 
     # --- 2. Copy firmware headers into Core/Inc ----------------------------
     #  Skip app_config.h — we patch the NPU_Validation original in step 6.
-    for name in ("wav_reader.h", "audio_stft.h", "audio_mel.h", "sd_handler.h"):
+    for name in ("wav_reader.h", "sd_handler.h"):
         dst = core_inc / name
         backups.append(_backup(dst))
         shutil.copy2(fw / "Inc" / name, dst)
@@ -295,15 +295,6 @@ def _patch_into(
         if p.is_file():
             shutil.copy2(p, fatfs_dst / p.name)
 
-    # --- 5b. Copy the CMSIS-DSP subset (the STFT's FFT and magnitude) ------
-    # Sources must sit under the project tree: its Makefile maps every
-    # C_SOURCES entry below BASE_PATH to an object file.
-    dsp_dst = project / CMSIS_DSP_DIR
-    if dsp_dst.exists():
-        shutil.rmtree(dsp_dst)
-    backups.append(dsp_dst)  # entire dir — removed on cleanup
-    shutil.copytree(fw / "Drivers" / "CMSIS-DSP", dsp_dst)
-
     # --- 6. Generate app_config.h from model_config.json ------------------
     #  Replaces the NPU_Validation app_config.h with a generated version
     #  that includes both the board support defines and our audio/inference
@@ -333,35 +324,6 @@ def _patch_app_config(path: Path, model_cfg: dict, num_classes: int) -> None:
 
 
 MAKEFILE_END_SENTINEL = "# --- end BirdNET Edge additions ---"
-
-# Where patch_project puts firmware/Drivers/CMSIS-DSP inside the project.
-CMSIS_DSP_DIR = "CMSIS_DSP"
-# The CMSIS-DSP sources the STFT needs: arm_rfft_fast_f32, arm_cmplx_mag_f32.
-CMSIS_DSP_SOURCES = (
-    "TransformFunctions/arm_rfft_fast_f32.c",
-    "TransformFunctions/arm_rfft_fast_init_f32.c",
-    "TransformFunctions/arm_cfft_f32.c",
-    "TransformFunctions/arm_cfft_init_f32.c",
-    "TransformFunctions/arm_cfft_radix8_f32.c",
-    "TransformFunctions/arm_bitreversal2.c",
-    "CommonTables/arm_common_tables.c",
-    "CommonTables/arm_const_structs.c",
-    "CommonTables/arm_mve_tables.c",
-    "ComplexMathFunctions/arm_cmplx_mag_f32.c",
-)
-
-
-def _cmsis_dsp_block(sources_var: str = "C_SOURCES") -> str:
-    """Makefile lines that build the CMSIS-DSP subset with Helium."""
-    root = f"$(PROJECT_PATH)/{CMSIS_DSP_DIR}"
-    lines = [f"{sources_var} += {root}/Source/{src}" for src in CMSIS_DSP_SOURCES]
-    lines += [
-        f"C_INCLUDES += -I{root}/Include -I{root}/PrivateInclude",
-        "C_DEFS += -DARM_MATH_HELIUM",
-        # CMSIS-DSP's Helium code relies on implicit vector conversions under GCC.
-        "CFLAGS_OTHERS += -flax-vector-conversions",
-    ]
-    return "".join(line + "\n" for line in lines)
 
 
 def _patch_makefile(path: Path, nn_name: str = "Default") -> None:
@@ -395,8 +357,6 @@ DRIVER_SOURCES += $(N6_DRIVER_PATH)/Src/stm32n6xx_hal_sd.c
 DRIVER_SOURCES += $(N6_DRIVER_PATH)/Src/stm32n6xx_ll_sdmmc.c
 DRIVER_SOURCES += $(DK_DRIVER_PATH)/stm32n6570_discovery_sd.c
 {src} += $(CORE_PATH)/Src/wav_reader.c
-{src} += $(CORE_PATH)/Src/audio_stft.c
-{src} += $(CORE_PATH)/Src/audio_mel.c
 {src} += $(CORE_PATH)/Src/sd_handler.c
 {src} += $(FATFS_PATH)/ff.c
 {src} += $(FATFS_PATH)/diskio.c
@@ -404,7 +364,7 @@ DRIVER_SOURCES += $(DK_DRIVER_PATH)/stm32n6570_discovery_sd.c
 {src} += $(FATFS_PATH)/sd_diskio.c
 C_INCLUDES += -I$(FATFS_PATH)
 C_DEFS += -DAPP_NN_NAME={nn_name}
-{_cmsis_dsp_block(src)}{MAKEFILE_END_SENTINEL}
+{MAKEFILE_END_SENTINEL}
 """
     # Insert before the object lists so their substitutions (and 4.0's per-file rules) see our sources.
     marker = "APP_OBJ =" if per_file_rules else "OBJECTS = $(C_SOURCES:"
@@ -509,8 +469,8 @@ def _serial_capture(
 _RE_FILE = re.compile(r"^\[(\d+)/(\d+)\]\s+(.+)$")
 _RE_DET = re.compile(r"^\s+\[(\d+)\]\s+(.+?):\s+([\d.]+)%$")
 _RE_SUMMARY = re.compile(r"^Processed:\s+(\d+)\s*/\s*(\d+)\s+files\s+\((\d+)\s+errors\)")
-_RE_BENCH = re.compile(r"^\s+\[BENCH\]\s+read=(\d+)ms\s+stft=(\d+)ms\s+npu=(\d+)ms\s+total=(\d+)ms$")
-_RE_BENCH_SUMMARY = re.compile(r"^Benchmark:.*avg read=(\d+)ms\s+stft=(\d+)ms\s+npu=(\d+)ms\s+total=(\d+)ms\)$")
+_RE_BENCH = re.compile(r"^\s+\[BENCH\]\s+read=(\d+)ms\s+prep=(\d+)ms\s+npu=(\d+)ms\s+total=(\d+)ms$")
+_RE_BENCH_SUMMARY = re.compile(r"^Benchmark:.*avg read=(\d+)ms\s+prep=(\d+)ms\s+npu=(\d+)ms\s+total=(\d+)ms\)$")
 
 
 def parse_serial_output(
@@ -566,7 +526,7 @@ def parse_serial_output(
         if m and current_file is not None:
             current_file["bench"] = {
                 "read_ms": int(m.group(1)),
-                "stft_ms": int(m.group(2)),
+                "prep_ms": int(m.group(2)),
                 "npu_ms": int(m.group(3)),
                 "total_ms": int(m.group(4)),
             }
@@ -576,7 +536,7 @@ def parse_serial_output(
         if m:
             benchmark_avg = {
                 "avg_read_ms": int(m.group(1)),
-                "avg_stft_ms": int(m.group(2)),
+                "avg_prep_ms": int(m.group(2)),
                 "avg_npu_ms": int(m.group(3)),
                 "avg_total_ms": int(m.group(4)),
             }
@@ -664,14 +624,7 @@ def host_reference_scores(
     runner = runner_for_config(TFLiteRunner(model_path), model_cfg)
     scores = {}
     for name in board_files:
-        chunks = make_chunks_for_file(
-            str(local[name.upper()]),
-            model_cfg,
-            model_cfg["audio_frontend"],
-            model_cfg.get("mag_scale", "none"),
-            int(model_cfg["fft_length"]),
-            0.0,
-        )
+        chunks = make_chunks_for_file(str(local[name.upper()]), model_cfg, 0.0)
         if not chunks:
             raise RuntimeError(f"Host could not read {name}")
         scores[name] = np.asarray(runner.predict(np.asarray(chunks[0], np.float32)[None]))[0]
@@ -988,7 +941,7 @@ def run_board_test(cfg: BoardTestConfig) -> dict:
             print("    (no detections above threshold)")
         if r.get("bench"):
             b = r["bench"]
-            print(f"    [{b['read_ms']}ms read, {b['stft_ms']}ms STFT, {b['npu_ms']}ms NPU, {b['total_ms']}ms total]")
+            print(f"    [{b['read_ms']}ms read, {b['prep_ms']}ms prep, {b['npu_ms']}ms NPU, {b['total_ms']}ms total]")
 
     print(f"\n=== DONE: {parsed['processed']}/{parsed['total']} files ({parsed['errors']} errors) ===")
 
@@ -1000,7 +953,7 @@ def run_board_test(cfg: BoardTestConfig) -> dict:
         speedup = (chunk_sec * 1000) / avg_total if avg_total else 0
         print(f"\n--- Benchmark (per file, averaged over {parsed['processed']} files) ---")
         print(f"  SD read:        {bench['avg_read_ms']} ms")
-        print(f"  STFT (M55):     {bench['avg_stft_ms']} ms")
+        print(f"  Prep (M55):     {bench['avg_prep_ms']} ms")
         print(f"  NPU inference:  {bench['avg_npu_ms']} ms")
         print(f"  Total:          {avg_total} ms")
         print(f"  Real-time factor: {rtf:.4f}x  ({speedup:.0f}x faster than real-time)")

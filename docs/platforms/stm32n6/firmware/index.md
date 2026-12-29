@@ -26,22 +26,15 @@ classification.
 ```mermaid
 flowchart LR
     SD["SD card<br/>WAV files"] --> WAV["wav_reader.c<br/>PCM16 → float32"]
-    WAV --> |Hybrid / Precomputed| STFT["audio_stft.c<br/>Hann + CMSIS-DSP FFT"]
-    WAV --> |Raw| NORM["Peak normalize"] --> NPU
-    STFT --> |Precomputed| Mel["audio_mel.c<br/>Mel Filterbank"]
-    STFT --> |Hybrid| NPU["NPU (LL_ATON)<br/>model inference"]
-    Mel --> NPU
+    WAV --> NORM["Peak normalize"] --> NPU["NPU (LL_ATON)<br/>model inference"]
     NPU --> UART["UART output<br/>top-K predictions"]
 ```
 
 For each `.wav` file on the SD card:
 
 1. **Read**: parse the RIFF/WAVE header and load the first chunk as float32.
-2. **Audio frontend**, depending on `APP_AUDIO_FRONTEND`:
-   - **Hybrid**: 512-point STFT with centered frames and a periodic Hann window, as `librosa.stft` → `[256, frames]` magnitude spectrogram (Nyquist omitted), min-max normalized to [0, 1] like the host.
-   - **Precomputed**: STFT followed by an explicitly mapped Mel filterbank → `[64, frames]`.
-   - **Raw**: Peak-normalize the PCM waveform, then pass it to the in-model Gabor frontend.
-3. **NPU inference**: copy the features to the NPU input, run the model and read the class scores.
+2. **Peak normalization**: divide the waveform by its largest absolute sample. The model computes its spectrogram itself, with a Gabor filterbank on the NPU.
+3. **NPU inference**: copy the waveform to the NPU input, run the model and read the class scores.
 4. **Output**: print the top-K classes and the timing over UART.
 
 ## Timing
@@ -50,11 +43,10 @@ Per 2.5 s chunk at the default 400 MHz clock profile, without the SD card read.
 [Benchmarks](../../../benchmarks.md#cost-on-the-device) lists every released
 model.
 
-| Stage | Hybrid (2.0 Hybrid) | Raw (2.6 Raw) | Notes |
-|---|---:|---:|---|
-| STFT | 33 ms | 0 ms | CMSIS-DSP Helium FFT; raw computes its filterbank on the NPU |
-| NPU inference | 20 ms | 69 ms | Model-dependent |
-| **Total** | **53 ms** | **69 ms** | |
+| Stage | 2.6 Raw | Notes |
+|---|---:|---|
+| NPU inference | 69 ms | Model-dependent; includes the filterbank |
+| **Total** | **69 ms** | |
 
 The SD card read depends on the card and the file length. A recorder
 that streams from its microphone does not pay it.
@@ -66,18 +58,13 @@ firmware/
 ├── Src/
 │   ├── main.c           # Board init + processing loop
 │   ├── wav_reader.c     # RIFF/WAVE parser, PCM16→float32
-│   ├── audio_stft.c     # Hann-windowed STFT (CMSIS-DSP FFT)
-│   ├── audio_mel.c      # Mel filterbank (precomputed frontend)
 │   └── sd_handler.c     # BSP SD + FatFs mount/scan/write
 ├── Inc/
 │   ├── app_config.h     # Audio params (patched at deploy time)
 │   ├── app_labels.h     # Class names (auto-generated)
 │   ├── wav_reader.h
-│   ├── audio_stft.h
-│   ├── audio_mel.h
 │   └── sd_handler.h
 ├── Drivers/
-│   ├── CMSIS-DSP/       # Vendored CMSIS-DSP subset: real FFT + magnitude (Helium)
 │   ├── HAL_SD/          # HAL SD card driver sources
 │   ├── FatFs/           # FatFs R0.15 filesystem
 │   └── stm32n6570_discovery_sd.*  # BSP SD driver

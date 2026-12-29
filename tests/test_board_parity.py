@@ -122,7 +122,7 @@ def test_parses_the_firmware_output_format():
     lines = [
         "[1/2] 01_NCXX.WAV",
         "  [WAV] 24000 Hz, 16-bit, 1 ch, 60000 samples",
-        "  [BENCH] read=40ms stft=0ms npu=12ms total=52ms",
+        "  [BENCH] read=40ms prep=0ms npu=12ms total=52ms",
         "  01_NCXX.WAV:",
         "    [1] northern_cardinal: 98.0%",
         "    [2] blue_jay: 1.2%",

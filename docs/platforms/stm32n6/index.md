@@ -48,9 +48,8 @@ detections over UART. Every release is tested on this board.
 runs inference on the first chunk of every WAV file on the card and prints the
 top predictions. Add `--save_results results.csv` to save them.
 
-2.5 Raw and 2.6 Raw need this repository at version 2.5.0 or later. Raw models run entirely on
-the NPU; for hybrid models, the firmware computes the spectrogram on the
-Cortex-M55. [Benchmarks](../../benchmarks.md#cost-on-the-device) has the times
+2.5 Raw and 2.6 Raw need this repository at version 2.5.0 or later. The models run entirely on
+the NPU; the firmware only normalizes the waveform. [Benchmarks](../../benchmarks.md#cost-on-the-device) has the times
 of every model.
 
 ## Validating on the device
