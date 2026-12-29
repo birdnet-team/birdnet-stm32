@@ -23,7 +23,7 @@ from birdnet_stm32.audio.io import (
 )
 from birdnet_stm32.audio.spectrogram import get_spectrogram_from_audio
 from birdnet_stm32.data.aux_targets import AuxTargets
-from birdnet_stm32.data.teacher import TeacherTargets, blend_targets
+from birdnet_stm32.data.teacher import TeacherTargets, blend_targets, labeled_starts
 
 # ---------------------------------------------------------------------------
 # Multiprocessing worker — module-level for pickling
@@ -193,10 +193,17 @@ def _process_file(path: str):
         return None
 
     crop_policy = cfg.get("crop_policy", "energy")
+    sample_id = Path(path).stem
+    # A field clip with context: chunks are drawn on the part its human labels belong to (training only).
+    part = _teacher.label_parts.get(sample_id) if crop_policy == "teacher" and _teacher is not None else None
     available_chunks = estimate_num_chunks(audio.shape[0], sr, cd)
     # Each chunk's start (samples into the loaded window) is carried along so a
     # teacher target can be looked up for the exact stretch of audio it holds.
-    if crop_policy == "teacher":
+    if part is not None:
+        starts = labeled_starts(audio.shape[0] / sr, cd, part[0] - window_offset_s, part[1], max_chunks)
+        chunk_starts = [int(v * sr) for v in starts]
+        audio_chunks = [np.pad(c, (0, T - c.shape[0])) for c in (audio[v : v + T] for v in chunk_starts)]
+    elif crop_policy == "teacher":
         # Every half-overlapping chunk of the loaded window is a candidate; the
         # teacher, not energy, ranks them below.
         audio_chunks = list(split_audio_into_chunks(audio, sample_rate=sr, chunk_duration=cd, chunk_overlap=cd / 2))
@@ -210,9 +217,9 @@ def _process_file(path: str):
     if len(audio_chunks) == 0:
         return None
 
-    sample_id = Path(path).stem
     teacher_rank = (
-        crop_policy == "teacher"
+        part is None
+        and crop_policy == "teacher"
         and _teacher is not None
         and labelled is not None
         and bool(_teacher.mask[labelled])
@@ -276,9 +283,13 @@ def _process_file(path: str):
     start_of = {id(ranked): start for (_, ranked), start in zip(pairs, chunk_starts, strict=True)}
 
     # Most salient first: already in teacher order (and cut to max_chunks) under
-    # the teacher policy; otherwise by energy, which is also the teacher policy's
+    # the teacher policy, drawn at random on a clip's labeled part; otherwise by energy, which is also the teacher policy's
     # fallback for noise recordings, teacher-less classes and uncached files.
-    pool = list(features) if teacher_rank else (sort_by_activity(features, threshold=snr_threshold) or features)
+    pool = (
+        list(features)
+        if teacher_rank or part is not None
+        else (sort_by_activity(features, threshold=snr_threshold) or features)
+    )
     if not pool:
         return None
 

@@ -31,6 +31,18 @@ Cache format (a directory):
   values in ``[0, 1]`` are targets and -1 marks a class whose presence is unknown, which the
   loss leaves out. Such a row is used as it is, without the hard label.
 
+- ``label_parts.npz`` (optional): ``sample_id``, ``start_s``, ``length_s``. The part of a field
+  clip that holds its human labels; the rest is context. See :func:`labeled_starts`.
+
+A cache can be an add-on to an older one, for a schema that only appends classes. ``meta.json``
+then names the older cache in ``base`` (a path, relative paths from the add-on's directory), its
+number of windows in ``n_base`` and in ``base_new`` a float16 array ``[n_base, appended classes]``.
+Rows below ``n_base`` are the older cache's rows with the appended columns, the following rows are
+those of the add-on's own arrays; ``index.npz`` covers both. The older cache is only read.
+
+A chunk longer than the teacher window takes every window with at least ``MIN_OVERLAP_S`` inside
+it: scores by :func:`merge_rows`, embeddings by the mean.
+
 The large arrays are memory-mapped, so every worker shares one copy through
 the page cache.
 """
@@ -59,6 +71,33 @@ def _random_access(array: np.ndarray) -> np.ndarray:
     return array
 
 
+class _Part:
+    """The arrays of one cache directory; ``extra`` holds columns that follow those of ``mapped.npy``."""
+
+    def __init__(self, root: Path, embeddings: bool, extra: np.ndarray | None = None):
+        self.extra = extra
+        self.mapped = _random_access(np.load(root / "mapped.npy", mmap_mode="r"))
+        self.starts = _random_access(np.load(root / "starts.npy", mmap_mode="r"))
+        self.emb: np.ndarray | None = None
+        if embeddings:
+            if not (root / "emb.npy").is_file():
+                raise FileNotFoundError(f"teacher cache {root} has no emb.npy (build it with embeddings)")
+            self.emb = _random_access(np.load(root / "emb.npy", mmap_mode="r"))
+            if self.emb.shape[0] != self.mapped.shape[0]:
+                raise ValueError(f"emb.npy has {self.emb.shape[0]} rows, mapped.npy {self.mapped.shape[0]}")
+        # Rows whose stored scores are final targets (label blend built offline): used as they are, with -1 on the
+        # classes whose presence is unknown (left out of the loss).
+        self.final: np.ndarray | None = None
+        if (root / "final.npy").is_file():
+            self.final = np.load(root / "final.npy", mmap_mode="r")
+            if self.final.shape[0] != self.mapped.shape[0]:
+                raise ValueError(f"final.npy has {self.final.shape[0]} rows, mapped.npy {self.mapped.shape[0]}")
+
+    def scores(self, row: int) -> np.ndarray:
+        own = np.asarray(self.mapped[row], dtype=np.float32)
+        return own if self.extra is None else np.concatenate([own, np.asarray(self.extra[row], dtype=np.float32)])
+
+
 class TeacherTargets:
     """Look up cached teacher scores for a chunk of a training recording.
 
@@ -81,22 +120,30 @@ class TeacherTargets:
         if self.mask.shape != (len(classes),):
             raise ValueError(f"teacher_mask has shape {self.mask.shape}, expected ({len(classes)},)")
         self.window_s = float(meta["teacher_window_s"])
-        self.mapped = _random_access(np.load(root / "mapped.npy", mmap_mode="r"))
-        self.starts = _random_access(np.load(root / "starts.npy", mmap_mode="r"))
-        self.emb: np.ndarray | None = None
-        if embeddings:
-            if not (root / "emb.npy").is_file():
-                raise FileNotFoundError(f"teacher cache {root} has no emb.npy (build it with embeddings)")
-            self.emb = _random_access(np.load(root / "emb.npy", mmap_mode="r"))
-            if self.emb.shape[0] != self.mapped.shape[0]:
-                raise ValueError(f"emb.npy has {self.emb.shape[0]} rows, mapped.npy {self.mapped.shape[0]}")
-        # Rows whose stored scores are final targets (label blend built offline): used as they are, with -1 on the
-        # classes whose presence is unknown (left out of the loss).
-        self.final: np.ndarray | None = None
-        if (root / "final.npy").is_file():
-            self.final = np.load(root / "final.npy", mmap_mode="r")
-            if self.final.shape[0] != self.mapped.shape[0]:
-                raise ValueError(f"final.npy has {self.final.shape[0]} rows, mapped.npy {self.mapped.shape[0]}")
+        # The cache's own arrays, after the rows of the cache it extends (if any).
+        self._parts: list[_Part] = []
+        if meta.get("base"):
+            base = root / meta["base"]  # an absolute path replaces root
+            old = json.loads((base / "meta.json").read_text())["classes"]
+            if list(classes[: len(old)]) != list(old):
+                raise ValueError(
+                    f"teacher cache {root} extends {base}, whose classes are not the first {len(old)} here"
+                )
+            extra = _random_access(np.load(root / meta["base_new"], mmap_mode="r"))
+            if extra.shape != (int(meta["n_base"]), len(classes) - len(old)):
+                raise ValueError(f"{meta['base_new']} has shape {extra.shape}")
+            self._parts.append(_Part(base, embeddings, extra))
+            if len(self._parts[0].mapped) != int(meta["n_base"]):
+                raise ValueError(f"{base} has {len(self._parts[0].mapped)} rows, {root} expects {meta['n_base']}")
+        self._parts.append(_Part(root, embeddings))
+        self._n_base = len(self._parts[0].mapped) if len(self._parts) == 2 else 0
+        self.label_parts: dict[str, tuple[float, float]] = {}
+        if (root / "label_parts.npz").is_file():
+            with np.load(root / "label_parts.npz") as z:
+                self.label_parts = {
+                    str(i): (float(a), float(n))
+                    for i, a, n in zip(z["sample_id"], z["start_s"], z["length_s"], strict=True)
+                }
         index = np.load(root / "index.npz")
         self.index: dict[str, tuple[int, int]] = {
             str(sid): (int(off), int(n))
@@ -109,31 +156,44 @@ class TeacherTargets:
     @property
     def embedding_dim(self) -> int:
         """Width of the teacher embedding (0 when embeddings are not loaded)."""
-        return 0 if self.emb is None else int(self.emb.shape[1])
+        emb = self._parts[-1].emb
+        return 0 if emb is None else int(emb.shape[1])
 
-    def _nearest(self, sample_id: str, chunk_start_s: float, chunk_duration_s: float) -> int | None:
-        """Cache row of the window whose centre is nearest the chunk's, or ``None``.
+    def _part(self, row: int) -> tuple[_Part, int]:
+        """The arrays that hold cache row ``row``, and the row in them."""
+        if row < self._n_base:
+            return self._parts[0], row
+        return self._parts[-1], row - self._n_base
 
-        ``None`` when the recording is not cached or no window centre lies
-        within one window length of the chunk's centre. Windows sit on a 1.25 s
-        grid, so the nearest 3 s window still covers most of a 2.5 s chunk.
+    def _rows(self, sample_id: str, chunk_start_s: float, chunk_duration_s: float) -> tuple[_Part, list[int]] | None:
+        """The cached windows that describe a chunk, or ``None``.
+
+        A chunk up to one teacher window long takes the window whose centre is
+        nearest its own. ``None`` when the recording is not cached or no window
+        centre lies within one window length of the chunk's centre. Windows sit
+        on a 1.25 s grid, so the nearest 3 s window still covers most of a 2.5 s
+        chunk. A longer chunk takes every window with at least ``MIN_OVERLAP_S``
+        inside it, which on that grid leaves at most 0.25 s of either end out.
         """
         entry = self.index.get(sample_id)
-        if entry is None:
+        if entry is None or entry[1] <= 0:
             return None
-        offset, n = entry
-        if n <= 0:
-            return None
-        centres = np.asarray(self.starts[offset : offset + n], dtype=np.float64) + self.window_s / 2.0
-        chunk_centre = chunk_start_s + chunk_duration_s / 2.0
-        distance = np.abs(centres - chunk_centre)
+        part, offset = self._part(entry[0])
+        starts = np.asarray(part.starts[offset : offset + entry[1]], dtype=np.float64)
+        if chunk_duration_s > self.window_s:
+            end = np.minimum(starts + self.window_s, chunk_start_s + chunk_duration_s)
+            inside = np.flatnonzero(end - np.maximum(starts, chunk_start_s) >= MIN_OVERLAP_S - 1e-6)
+            if len(inside):
+                return part, [offset + int(i) for i in inside]
+        centres = starts + self.window_s / 2.0
+        distance = np.abs(centres - (chunk_start_s + chunk_duration_s / 2.0))
         i = int(np.argmin(distance))
         if distance[i] > self.window_s:
             return None
-        return offset + i
+        return part, [offset + i]
 
     def lookup(self, sample_id: str, chunk_start_s: float, chunk_duration_s: float) -> np.ndarray | None:
-        """Teacher scores for the window whose centre is nearest the chunk's.
+        """Teacher scores for a chunk: the nearest window's, or for a long chunk those of its windows, merged.
 
         Args:
             sample_id: Recording identifier (the file stem).
@@ -143,7 +203,7 @@ class TeacherTargets:
         Returns:
             float32 ``[n_classes]`` teacher scores, or ``None`` when the
             recording is not in the cache, no teacher window lies within one
-            window length of the chunk, or the teacher's scores for that window
+            window length of the chunk, or the teacher's scores for its windows
             are not finite. Callers fall back to the hard label.
 
         A non-finite row means the teacher's output was undefined, not that it
@@ -152,50 +212,79 @@ class TeacherTargets:
         by zero. Reading that as "no species present" would be wrong, and a
         single NaN target is enough to turn every weight non-finite.
         """
-        row = self._nearest(sample_id, chunk_start_s, chunk_duration_s)
-        if row is None:
-            return None
-        scores = np.asarray(self.mapped[row], dtype=np.float32)
-        if not np.isfinite(scores).all():
-            return None
-        return scores
+        return self.lookup_final(sample_id, chunk_start_s, chunk_duration_s)[0]
 
     def lookup_final(
         self, sample_id: str, chunk_start_s: float, chunk_duration_s: float
     ) -> tuple[np.ndarray | None, bool]:
-        """As :meth:`lookup`, plus whether the row holds final targets (``final.npy``).
+        """As :meth:`lookup`, plus whether the rows hold final targets (``final.npy``).
 
         A final row is a complete target vector: entries in ``[0, 1]`` are targets, ``MASKED`` (-1) marks a class
         whose presence is unknown. The caller uses it without blending in the hard label.
         """
-        row = self._nearest(sample_id, chunk_start_s, chunk_duration_s)
-        if row is None:
+        found = self._rows(sample_id, chunk_start_s, chunk_duration_s)
+        if found is None:
             return None, False
-        scores = np.asarray(self.mapped[row], dtype=np.float32)
-        if not np.isfinite(scores).all():
+        part, rows = found
+        scores = merge_rows(np.stack([part.scores(r) for r in rows]))
+        if scores is None:
             return None, False
-        return scores, bool(self.final is not None and self.final[row])
+        return scores, bool(part.final is not None and part.final[rows[0]])
 
     def embedding(self, sample_id: str, chunk_start_s: float, chunk_duration_s: float) -> np.ndarray | None:
-        """Teacher embedding for the window nearest the chunk, as :meth:`lookup`.
+        """Teacher embedding for a chunk: the nearest window's, or for a long chunk the mean over its windows.
 
         Returns:
             float32 ``[embedding_dim]``, or ``None`` under the same conditions as
-            :meth:`lookup` (a non-finite row included); the caller then leaves
+            :meth:`lookup` (non-finite rows included); the caller then leaves
             the chunk out of the embedding loss.
 
         Raises:
             RuntimeError: If the cache was opened without ``embeddings=True``.
         """
-        if self.emb is None:
+        if self._parts[-1].emb is None:
             raise RuntimeError("teacher embeddings were not loaded (embeddings=False)")
-        row = self._nearest(sample_id, chunk_start_s, chunk_duration_s)
-        if row is None:
+        found = self._rows(sample_id, chunk_start_s, chunk_duration_s)
+        if found is None:
             return None
-        vector = np.asarray(self.emb[row], dtype=np.float32)
-        if not np.isfinite(vector).all():
-            return None
-        return vector
+        part, rows = found
+        vectors = np.stack([np.asarray(part.emb[r], dtype=np.float32) for r in rows])
+        vectors = vectors[np.isfinite(vectors).all(axis=1)]
+        return vectors.mean(axis=0) if len(vectors) else None
+
+
+MIN_OVERLAP_S = 2.0  # of a 3 s teacher window, to describe a chunk longer than the window
+PRESENT = 0.3  # a merged score from here on counts as known presence
+
+
+def merge_rows(rows: np.ndarray) -> np.ndarray | None:
+    """One target vector from the ``[windows, classes]`` rows of a chunk: the maximum per class.
+
+    A class that is ``MASKED`` in one window and below ``PRESENT`` in the others stays ``MASKED``: it may be in the
+    chunk. Rows that are not finite are left out; ``None`` if none is left. A single finite row is returned unchanged.
+    """
+    rows = rows[np.isfinite(rows).all(axis=1)]
+    if len(rows) == 0:
+        return None
+    if len(rows) == 1:
+        return rows[0]
+    best = rows.max(axis=0)
+    return np.where((rows < 0).any(axis=0) & (best < PRESENT), np.float32(MASKED), best)
+
+
+def labeled_starts(
+    clip_s: float, chunk_s: float, part_start_s: float, part_length_s: float, n: int, rng=np.random
+) -> np.ndarray:
+    """``n`` random chunk starts (seconds) in a clip whose human labels belong to one part of it.
+
+    A chunk shorter than the part lies inside it, a longer one holds all of it, so the chunk's target carries the
+    human labels as if the clip were cut to the part. A clip shorter than the chunk gives 0.
+    """
+    m = min(chunk_s, part_length_s)
+    last = max(0.0, clip_s - chunk_s)
+    lo = min(max(0.0, part_start_s + m - chunk_s), last)
+    hi = max(lo, min(last, part_start_s + part_length_s - m))
+    return rng.uniform(lo, hi, size=n)
 
 
 MASKED = -1.0  # target value of a class whose presence is unknown: left out of the loss (masked_bce)
