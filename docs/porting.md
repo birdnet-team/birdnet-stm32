@@ -25,11 +25,10 @@ directory holds:
   resampling and a LiteRT, TensorFlow Lite or TensorFlow runtime, and nothing
   from this package.
 - [`c/`](https://github.com/birdnet-team/birdnet-stm32/tree/master/reference/c):
-  the windows, the peak normalization and the hybrid STFT in portable C, with
-  CMSIS-DSP for the FFT.
+  the windows and the peak normalization in portable C.
 - [`vectors/`](https://github.com/birdnet-team/birdnet-stm32/tree/master/reference/vectors):
   a synthetic test recording and the value of every intermediate stage on it,
-  for each released bundle from 1.5 on.
+  for each released bundle with the two-exposure frontend (1.7 and later).
 
 ```bash
 # Run a bundle on a recording; --explain prints each stage's shape and range
@@ -40,9 +39,9 @@ python reference/birdnet_edge_reference.py --bundle <bundle-dir> --audio recordi
 
 # The C frontend: build on a host, run on the test signal, check every stage
 make -C reference/c
-reference/c/frontend_cli reference/vectors/test_signal.wav hybrid 2.5 512 384 sqrt > stages.jsonl
+reference/c/frontend_cli reference/vectors/test_signal.wav 2.5 > stages.jsonl
 python reference/birdnet_edge_reference.py \
-    --check-vectors reference/vectors/BirdNET_Tiny_N6_USNE_90_V1.8_Hybrid.json --stages stages.jsonl
+    --check-vectors reference/vectors/BirdNET_Tiny_N6_GLOBAL_3K_V2.6_Raw.json --stages stages.jsonl
 ```
 
 ## Test vectors
@@ -60,8 +59,6 @@ PCM16) with a sparse whistle, a frequency sweep and one loud transient.
 | Key | Stage |
 |---|---|
 | `window` | the cut chunk of audio |
-| `stft_magnitude` | hybrid only: the linear magnitude STFT |
-| `compressed` | hybrid only: the STFT after compression |
 | `model_input` | the tensor the model is fed |
 | `model_output` | the model's raw outputs (logits) |
 
@@ -79,11 +76,9 @@ exactly. `--check-vectors` applies these tolerances.
 
 ## Common mistakes
 
-- a non-centered STFT,
-- a symmetric Hann window,
-- keeping the Nyquist bin,
-- leaving out the min-max normalization,
-- normalizing a whole file instead of each chunk.
+- normalizing a whole file instead of each chunk,
+- dividing by the chunk's mean instead of its largest absolute sample,
+- cutting the last chunk short instead of right-aligning it.
 
 Compare on audio that the model recognizes. On background audio a broken port
 and a correct one both return low scores.
@@ -93,9 +88,9 @@ and a correct one both return low scores.
 The reference script and this package's evaluation path agree on field audio.
 Over 60 chunks of a 10-minute recording:
 
-| | raw | hybrid |
-|---|---|---|
-| median score difference | 0.00000 | 0.00000 |
-| mean | 0.00055 | 0.00013 |
-| worst single chunk | 0.051 | 0.035 |
-| same detections at 0.5 | 100% | 99.98% |
+| | Difference |
+|---|---|
+| median score difference | 0.00000 |
+| mean | 0.00055 |
+| worst single chunk | 0.051 |
+| same detections at 0.5 | 100% |

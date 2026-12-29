@@ -11,28 +11,24 @@ ported to another language. Every constant comes from the bundle's
 Run a bundle on a recording:
 
     python reference/birdnet_edge_reference.py \\
-        --bundle BirdNET_Tiny_N6_USNE_90_V1.6_Raw --audio recording.wav --explain
+        --bundle BirdNET_Tiny_N6_GLOBAL_3K_V2.6_Raw --audio recording.wav --explain
 
 Check a re-implementation, stage by stage, against the committed test vectors:
 
     python reference/birdnet_edge_reference.py --bundle <bundle> \\
-        --check-vectors reference/vectors/BirdNET_Tiny_N6_USNE_90_V1.6_Raw.json
+        --check-vectors reference/vectors/BirdNET_Tiny_N6_GLOBAL_3K_V2.6_Raw.json
 
 The pipeline, and where each step runs on the STM32N6:
 
     1. read + resample to the model's rate, mono   host; the device records 24 kHz PCM16
     2. cut into windows (2.5 s, 1.25 s hop)         firmware
-    3. raw only:    divide each window by its peak  firmware
-       hybrid only: magnitude STFT, compress,       Cortex-M55 (CMSIS-DSP, Helium)
-                    min-max normalize
+    3. divide each window by its peak               firmware
     4. run the model on each window                 NPU
     5. sigmoid, if the bundle emits logits          firmware (or threshold the logits)
     6. pool windows per file (max), threshold       firmware
 
-The two frontends differ only in step 3. A `raw` model computes its own
-spectrogram inside the network, with a learned filterbank that runs on the NPU,
-so all it needs is the normalized waveform. A `hybrid` model needs a magnitude
-STFT computed outside the network, on the CPU.
+The model computes its own spectrogram inside the network, with a filterbank that
+runs on the NPU, so all it needs is the normalized waveform.
 """
 
 from __future__ import annotations
@@ -113,7 +109,7 @@ def windows(audio: np.ndarray, sample_rate: int, window_s: float, hop_s: float) 
 
 
 # ---------------------------------------------------------------------------
-# Step 3a: raw frontend input
+# Step 3: model input
 # ---------------------------------------------------------------------------
 
 
@@ -122,96 +118,14 @@ def peak_normalize(window: np.ndarray) -> np.ndarray:
 
     Per window, not per file: the models are trained this way, and it makes the
     input independent of recording gain. The epsilon only keeps a silent window
-    silent. The result is the raw model's input, ``[samples, 1]``.
+    silent.
     """
     return window / (np.max(np.abs(window)) + 1e-6)
 
 
-# ---------------------------------------------------------------------------
-# Step 3b: hybrid frontend input
-# ---------------------------------------------------------------------------
-
-
-def hann_window(size: int) -> np.ndarray:
-    """Periodic Hann window: ``0.5 - 0.5 cos(2 pi n / size)``, ``n = 0 .. size-1``.
-
-    Periodic, not symmetric (the divisor is ``size``, not ``size - 1``); SciPy and
-    librosa call it ``sym=False`` / ``fftbins=True``.
-    """
-    n = np.arange(size, dtype=np.float64)
-    return (0.5 - 0.5 * np.cos(2.0 * np.pi * n / size)).astype(np.float32)
-
-
-def magnitude_stft(window: np.ndarray, fft_length: int, frames: int) -> np.ndarray:
-    """Linear magnitude STFT, ``[fft_length // 2, frames]``, frequency-major.
-
-    1. **Hop from the frame count**: ``hop = samples // frames`` (2.5 s at
-       24 kHz into 384 frames: 156 samples).
-    2. **Centered frames**: zero-pad the window by ``fft_length // 2`` on both
-       sides, so frame ``i`` covers padded samples ``[i*hop, i*hop + fft_length)``
-       and is centred on original sample ``i*hop``.
-    3. Multiply by the periodic Hann window, take the real FFT, keep
-       ``|X[k]|`` for ``k = 0 .. fft_length/2 - 1``: **the Nyquist bin is dropped**.
-       No scaling of the FFT (no ``1/N``); the min-max step below divides any
-       constant factor out anyway.
-    """
-    hop = len(window) // frames
-    if hop < 1:
-        raise ValueError(f"{len(window)} samples cannot hold {frames} frames")
-    taper = hann_window(fft_length)
-    padded = np.pad(window, fft_length // 2)
-    spectrum = np.zeros((fft_length // 2, frames), dtype=np.float32)
-    for i in range(frames):
-        frame = padded[i * hop : i * hop + fft_length] * taper
-        spectrum[:, i] = np.abs(np.fft.rfft(frame))[: fft_length // 2]
-    return spectrum
-
-
-def compress(spectrum: np.ndarray, mode: str) -> np.ndarray:
-    """``input_compression`` from the config, applied before normalization.
-
-    ``sqrt`` (every released hybrid bundle): element-wise square root. ``log``:
-    natural log, floored 80 dB below the window's peak. ``none``: unchanged.
-    """
-    if mode == "sqrt":
-        return np.sqrt(spectrum)
-    if mode == "log":
-        floor = max(float(spectrum.max()), 1e-10) * (10.0 ** (-80.0 / 20.0))
-        return np.log(np.maximum(spectrum, floor))
-    return spectrum
-
-
-def minmax_normalize(spectrum: np.ndarray) -> np.ndarray:
-    """``(S - min) / (max - min + 1e-10)`` over the whole window's spectrogram.
-
-    This is what makes the hybrid input independent of recording gain, so a
-    hybrid window is *not* peak-normalized first (doing so changes nothing).
-    """
-    low, high = float(spectrum.min()), float(spectrum.max())
-    return ((spectrum - low) / (high - low + 1e-10)).astype(np.float32)
-
-
-def hybrid_input(window: np.ndarray, fft_length: int, frames: int, compression: str) -> np.ndarray:
-    """The hybrid model's input: ``[fft_length // 2, frames, 1]`` in [0, 1]."""
-    return minmax_normalize(compress(magnitude_stft(window, fft_length, frames), compression))
-
-
-# ---------------------------------------------------------------------------
-# Step 3: either
-# ---------------------------------------------------------------------------
-
-
-def model_input(window: np.ndarray, config: dict) -> np.ndarray:
-    """One window as the model's input tensor, without the batch axis."""
-    if config["audio_frontend"] == "raw":
-        return peak_normalize(window)[:, None].astype(np.float32)  # [samples, 1]
-    spec = hybrid_input(
-        window,
-        fft_length=int(config["fft_length"]),
-        frames=int(config["spec_width"]),
-        compression=config.get("input_compression", "none"),
-    )
-    return spec[:, :, None]  # [bins, frames, 1]
+def model_input(window: np.ndarray) -> np.ndarray:
+    """One window as the model's input tensor, without the batch axis: ``[samples, 1]``."""
+    return peak_normalize(window)[:, None].astype(np.float32)
 
 
 # ---------------------------------------------------------------------------
@@ -253,7 +167,6 @@ def predict(interpreter, inputs: np.ndarray) -> np.ndarray:
 def to_probabilities(outputs: np.ndarray, config: dict) -> np.ndarray:
     """Apply the sigmoid when the config says ``"output_activation": "logit"``.
 
-    Every bundle from 1.5 on emits logits; earlier ones emit probabilities.
     Firmware may skip the sigmoid and compare logits against
     ``log(t / (1 - t))`` instead — exact, since the sigmoid is monotonic.
     """
@@ -276,14 +189,13 @@ def run(bundle: Path, audio_path: Path, explain: bool = False) -> dict:
 
     audio = read_audio(audio_path, sample_rate)
     cut = windows(audio, sample_rate, window_s, hop_s)
-    inputs = np.stack([model_input(w, config) for w in cut])
+    inputs = np.stack([model_input(w) for w in cut])
     outputs = predict(interpreter, inputs)
     probabilities = to_probabilities(outputs, config)
     pooled = pool(probabilities)
     if explain:
         expected = tuple(int(v) for v in interpreter.get_input_details()[0]["shape"][1:])
         print(f"model            {model_name}")
-        print(f"frontend         {config['audio_frontend']}  compression={config.get('input_compression', 'none')}")
         print(f"output           {config.get('output_activation', 'sigmoid')}")
         print(f"audio            {len(audio)} samples = {len(audio) / sample_rate:.2f} s at {sample_rate} Hz")
         print(f"windows          {len(cut)} of {window_s} s, hop {hop_s} s")
@@ -344,15 +256,6 @@ def _summary(array: np.ndarray, head: int = 8) -> dict:
     }
 
 
-def hybrid_stages(window: np.ndarray, config: dict) -> dict:
-    """The hybrid input's intermediate stages, for debugging a port of step 3b."""
-    mag = magnitude_stft(window, int(config["fft_length"]), int(config["spec_width"]))
-    return {
-        "stft_magnitude": _summary(mag),
-        "compressed": _summary(compress(mag, config.get("input_compression", "none"))),
-    }
-
-
 def write_vectors(bundle: Path, audio_path: Path, out: Path) -> None:
     """Record every stage of the pipeline on ``audio_path`` as JSON.
 
@@ -360,7 +263,6 @@ def write_vectors(bundle: Path, audio_path: Path, out: Path) -> None:
     stored, which is enough to locate a divergence and keeps the file small.
     """
     r = run(bundle, audio_path)
-    hybrid = r["config"]["audio_frontend"] == "hybrid"
     doc = {
         "bundle": bundle.name,
         "model": r["model"],
@@ -371,10 +273,7 @@ def write_vectors(bundle: Path, audio_path: Path, out: Path) -> None:
             for k in (
                 "sample_rate",
                 "chunk_duration",
-                "audio_frontend",
-                "fft_length",
                 "spec_width",
-                "input_compression",
                 "output_activation",
             )
         },
@@ -383,7 +282,6 @@ def write_vectors(bundle: Path, audio_path: Path, out: Path) -> None:
             {
                 "start_sample": int(s),
                 "window": _summary(w),
-                **(hybrid_stages(w, r["config"]) if hybrid else {}),
                 "model_input": _summary(x),
                 "model_output": [round(float(v), 5) for v in o],
             }
@@ -430,14 +328,6 @@ def check_vectors(bundle: Path, vectors: Path, audio_path: Path | None = None) -
         return abs(a - b) / max(1.0, abs(b))
 
     stages = {"window": [_summary(w) for w in r["windows"]], "model_input": [_summary(x) for x in r["inputs"]]}
-    if "stft_magnitude" in doc["windows"][0]:
-        extra = [hybrid_stages(w, r["config"]) for w in r["windows"]]
-        stages = {
-            "window": stages["window"],
-            "stft_magnitude": [e["stft_magnitude"] for e in extra],
-            "compressed": [e["compressed"] for e in extra],
-            "model_input": stages["model_input"],
-        }
     for stage, mine in stages.items():
         worst = max(rel(m["sum"], w[stage]["sum"]) for m, w in zip(mine, doc["windows"], strict=False))
         report(stage, worst < 1e-4, f"worst relative sum difference {worst:.2e}")
@@ -462,8 +352,7 @@ def check_stages(vectors: Path, stages: Path) -> bool:
     """Compare a frontend port's stage summaries with recorded vectors, no model needed.
 
     ``stages`` holds one JSON object per window, in the format the vectors use
-    (``start_sample`` plus ``window``, ``stft_magnitude``, ``compressed``,
-    ``model_input`` summaries) -- what ``reference/c/frontend_cli`` prints.
+    (``start_sample`` plus ``window`` and ``model_input`` summaries) -- what ``reference/c/frontend_cli`` prints.
     Stages the file does not carry are skipped.
     """
     doc = json.loads(vectors.read_text())
@@ -474,7 +363,7 @@ def check_stages(vectors: Path, stages: Path) -> bool:
     starts = [m["start_sample"] for m in mine] == [w["start_sample"] for w in doc["windows"]]
     print(f"  {'ok ' if starts else 'BAD'} {'window starts':14} {[m['start_sample'] for m in mine]}")
     ok &= starts
-    for stage in ("window", "stft_magnitude", "compressed", "model_input"):
+    for stage in ("window", "model_input"):
         pairs = [(m[stage], w[stage]) for m, w in zip(mine, doc["windows"], strict=False) if stage in m and stage in w]
         if not pairs:
             continue
