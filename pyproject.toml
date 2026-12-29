@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "birdnet-stm32"
 version = "2.6.0"
-description = "Bird sound classification for edge deployment on STM32N6570-DK with NPU"
+description = "BirdNET Edge: small INT8 bird sound models for PCs, single-board computers and microcontroller NPUs"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE.md", "LICENSE-MODELS.md", "ACCEPTABLE_USE.md"]
@@ -21,18 +21,26 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = [
-    "tensorflow[and-cuda]>=2.21.0,<3.0.0",
+    "ai-edge-litert>=2.5.0",  # TensorFlow Lite runtime; `detect` needs no TensorFlow
     "numpy>=2.0.0,<3.0.0",
-    "matplotlib>=3.9.0",
-    "scikit-learn>=1.5.0",
-    "tqdm>=4.66.0",
-    "soundfile>=0.12.0",
     "scipy>=1.13.0",
-    "pandas>=2.2.0",  # location/date target table (python -m birdnet_stm32.data.aux_targets)
+    "soundfile>=0.12.0",
 ]
 
 [project.optional-dependencies]
+train = [
+    "tensorflow[and-cuda]>=2.21.0,<3.0.0",
+    "numpy<2.6",  # TensorFlow up to 2.22.1 fails to import with NumPy 2.6
+    "matplotlib>=3.9.0",
+    "scikit-learn>=1.5.0",
+    "tqdm>=4.66.0",
+    "pandas>=2.2.0",  # location/date target table (python -m birdnet_stm32.data.aux_targets)
+]
+microphone = [
+    "sounddevice>=0.5.0",
+]
 dev = [
+    "birdnet-stm32[train]",
     "librosa>=0.11.0",  # test oracle only (tests/test_reference_stft.py); never imported at runtime
     "build>=1.2",
     "pytest>=8.0",
@@ -47,31 +55,19 @@ docs = [
     "mkdocstrings[python]>=0.25",
     "mkdocs-gen-files>=0.5",
     "mkdocs-literate-nav>=0.6",
+    "mkdocs-redirects>=1.2",
 ]
 deploy = [
     "pyserial>=3.5",
 ]
 release = [
+    "birdnet-stm32[train]",
     "tf2onnx>=1.17.0",
     "onnx>=1.22.0",
     "onnxruntime>=1.28.0",
 ]
 all = [
-    "librosa>=0.11.0",
-    "build>=1.2",
-    "pytest>=8.0",
-    "pytest-cov>=5.0",
-    "ruff>=0.4.0",
-    "pre-commit>=3.7.0",
-    "mypy>=1.10.0",
-    "mkdocs-material>=9.5",
-    "mkdocstrings[python]>=0.25",
-    "mkdocs-gen-files>=0.5",
-    "mkdocs-literate-nav>=0.6",
-    "pyserial>=3.5",
-    "tf2onnx>=1.17.0",
-    "onnx>=1.22.0",
-    "onnxruntime>=1.28.0",
+    "birdnet-stm32[dev,docs,deploy,microphone,release]",
 ]
 
 [project.scripts]

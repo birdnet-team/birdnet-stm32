@@ -41,3 +41,19 @@ jobs:
       - name: Run integration tests
         if: github.event_name == 'push'
         run: python -m pytest tests/ -v -m "integration" --tb=short
+
+  base-install:
+    # `detect` runs without TensorFlow; the tests that build a model are skipped here.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install without extras
+        run: pip install . pytest
+
+      - name: Run the detect tests
+        run: python -m pytest tests/test_detect.py -v --tb=short

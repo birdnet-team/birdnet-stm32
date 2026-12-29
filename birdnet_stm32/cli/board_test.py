@@ -1,6 +1,7 @@
 """CLI entry point for standalone on-board inference tests."""
 
 import argparse
+import importlib.util
 import os
 
 from birdnet_stm32.deploy.board_test import BoardTestConfig, run_board_test
@@ -86,6 +87,9 @@ def get_args() -> argparse.Namespace:
 def main():
     """Run standalone on-board inference test."""
     args = get_args()
+
+    if args.host_audio_dir and importlib.util.find_spec("tensorflow") is None:  # before the board run, not after it
+        raise ModuleNotFoundError("No module named 'tensorflow'", name="tensorflow")
 
     # Resolve deploy config
     cli_overrides = {}
