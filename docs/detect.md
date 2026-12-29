@@ -18,10 +18,12 @@ files: a `.tflite` model, `*_model_config.json` and `*_labels.txt`.
 
 ## Output
 
-Each row is one species in one window. Windows are 2.5 s long and start every
+Each row is one species in one chunk. Chunks are 2.5 s long and start every
 1.25 s, so a call usually appears in two rows. The score is between 0 and 1.
 
 ```text
+Model: model/BirdNET_Tiny_N6_GLOBAL_3K_V2.6_Raw_INT8.tflite
+
 recording.wav (60.0 s)
     start       end  score  species
      0.00      2.50  0.951  Common Chiffchaff (Phylloscopus collybita)
@@ -42,13 +44,13 @@ with status 1.
 |---|---|---|
 | `audio` | | Audio files or folders (WAV, FLAC, OGG, Opus, MP3, AIFF) |
 | `--bundle` | None | Folder with the model, its config and its labels |
-| `--precision` | `auto` | Model file to take from the bundle: `int8`, `fp16`, `fp32`, or `auto` for FP16 if the bundle has it and INT8 otherwise |
+| `--precision` | `auto` | Precision token of the `.tflite` file to take from the bundle (`int8`, `fp16`, `fp32`); `auto` takes the INT8 file |
 | `--model_path` | None | A `.tflite` file; wins over `--bundle` and `--precision` |
 | `--model_config` | *(inferred)* | Its `_model_config.json` |
 | `--labels` | *(inferred)* | Its `_labels.txt` |
 | `--threshold` | 0.5 | Lowest score to report |
-| `--overlap` | half a window | Overlap of the windows in seconds; `0` halves the computing time |
-| `--top_k` | None | At most this many species per window |
+| `--overlap` | half a chunk | Overlap of the chunks in seconds; `0` halves the computing time |
+| `--top_k` | None | At most this many species per chunk |
 | `--threads` | up to 4 | CPU threads |
 | `--save_csv` | None | CSV file for the detections |
 | `--microphone` | off | Listen until Ctrl+C, to the default microphone or to a device number or name |

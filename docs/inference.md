@@ -12,11 +12,11 @@ test vectors.
 | # | Step |
 |---|---|
 | 1 | Read audio as mono float32 at the model's sample rate; PCM16 is scaled by 1/32768 |
-| 2 | Cut into windows: `chunk_duration` long, half that as hop |
-| 3 | `raw`: divide each window by its peak. `hybrid`: magnitude STFT, compress, min-max normalize |
-| 4 | Run the model, one window at a time |
+| 2 | Cut into chunks: `chunk_duration` long, half that as hop |
+| 3 | `raw`: divide each chunk by its peak. `hybrid`: magnitude STFT, compress, min-max normalize |
+| 4 | Run the model, one chunk at a time |
 | 5 | Apply the sigmoid if the bundle emits logits |
-| 6 | Pool windows into per-file scores (max) and threshold |
+| 6 | Pool chunks into per-file scores (max) and threshold |
 
 Step 1 averages the channels and resamples with a polyphase filter, as in
 training. Any good band-limited resampler stays within the tolerances of the
@@ -31,20 +31,20 @@ The two frontends differ only in step 3. A `raw` model computes its spectrogram
 inside the network, so the caller only normalizes the waveform. A `hybrid`
 model needs a magnitude STFT computed outside the network.
 
-## Windows
+## Chunks
 
-Windows are `chunk_duration` seconds long (2.5 s in every released bundle) and
-step by half that (1.25 s), so a call on a window boundary is whole in the next
-window.
+A chunk is `chunk_duration` seconds long (2.5 s in every released bundle).
+Chunks step by half that (1.25 s), so a call on a chunk boundary is whole in the
+next chunk.
 
-The last window is right-aligned to the end of the recording, not zero-padded.
-A recording shorter than one window is zero-padded once, at the end. Six
-seconds of audio give windows starting at 0, 1.25, 2.5 and 3.5 s.
+The last chunk is right-aligned to the end of the recording, not zero-padded.
+A recording shorter than one chunk is zero-padded once, at the end. Six
+seconds of audio give chunks starting at 0, 1.25, 2.5 and 3.5 s.
 
 ## Normalization
 
-- **`raw`:** divide each window by its own largest absolute sample,
-  `x / (max|x| + 1e-6)`. Normalize per window, not per file.
+- **`raw`:** divide each chunk by its own largest absolute sample,
+  `x / (max|x| + 1e-6)`. Normalize per chunk, not per file.
 - **`hybrid`:** no peak normalization is needed. The spectrogram is min-max
   normalized to [0, 1] in step 3, which removes the recording gain.
 
@@ -55,14 +55,14 @@ these six details changes the model's input:
 
 1. **The hop follows from the frame count**: `hop = samples // spec_width`. For
    2.5 s at 24 kHz into 384 frames, that is 156 samples.
-2. **The STFT is centered.** Zero-pad the window by `fft_length / 2` on both
+2. **The STFT is centered.** Zero-pad the chunk by `fft_length / 2` on both
    sides first, so frame *i* is centered on sample *i · hop*, not started there.
 3. **A periodic Hann window**, `0.5 − 0.5 cos(2πn / N)`: SciPy's and librosa's
    `sym=False`.
 4. **Drop the Nyquist bin.** An `fft_length` of 512 gives 256 rows. The FFT is
    unscaled.
 5. **Compress** per `input_compression`: `sqrt` in every released hybrid bundle.
-6. **Min-max normalize** the window's whole spectrogram to [0, 1]:
+6. **Min-max normalize** the chunk's whole spectrogram to [0, 1]:
    `(S − min) / (max − min + 1e-10)`.
 
 The result is `[fft_length // 2, spec_width, 1]` float32, frequency-major:
@@ -83,12 +83,12 @@ Check `output_activation` in the config:
 Thresholding logits is exact, since the sigmoid is monotonic: a threshold of
 0.5 becomes 0.0, and 0.25 becomes −1.0986.
 
-## From windows to detections
+## From chunks to detections
 
-Pool each class over the windows of a recording with max, as in the
+Pool each class over the chunks of a recording with max, as in the
 evaluation of these models. Then apply the detection threshold.
 
 0.5 is the reported operating point. A lower threshold finds more calls at
 lower precision; [Benchmarks](benchmarks.md) has the recall at 0.25 and 0.5.
-`detect` reports each window by itself instead of pooling them, so a detection
+`detect` reports each chunk by itself instead of pooling them, so a detection
 keeps its time.

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * BirdNET Tiny N6 — reference audio frontend in C. See birdnet_frontend.h.
+ * BirdNET Edge — reference audio frontend in C. See birdnet_frontend.h.
  *
  * The FFT and the complex magnitude are CMSIS-DSP's arm_rfft_fast_f32 and
  * arm_cmplx_mag_f32 (firmware/Drivers/CMSIS-DSP). On a Cortex-M55 build with

@@ -1,6 +1,6 @@
 # Quick Start
 
-Run a model on a recording, on a PC, a Mac or a 64-bit Raspberry Pi. No GPU and
+Run a model on a recording, on a 64-bit Raspberry Pi, a PC or a Mac. No GPU and
 no TensorFlow are needed. Only Linux on a PC is
 [tested](platforms/index.md) so far.
 
@@ -34,6 +34,8 @@ python -m birdnet_edge detect recording.wav --bundle model/
 ```
 
 ```text
+Model: model/BirdNET_Tiny_N6_GLOBAL_3K_V2.6_Raw_INT8.tflite
+
 recording.wav (60.0 s)
     start       end  score  species
      0.00      2.50  0.951  Common Chiffchaff (Phylloscopus collybita)

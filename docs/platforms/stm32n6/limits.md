@@ -69,6 +69,9 @@ embedding's strongest channels. On 2.6 Raw, the difference between board and
 host was 0.43 logits without this step and 0.11 with it (root mean square over
 10 clips, with an output step per class).
 
+The [output step per class](../../conversion.md#output-step-per-class) adds
+0.1 ms to a chunk.
+
 ## Wrong results without an error
 
 The NPU miscomputes two constructs. Both were measured with

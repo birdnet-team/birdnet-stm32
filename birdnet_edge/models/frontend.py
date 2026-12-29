@@ -6,7 +6,7 @@ representations:
 
 - **precomputed**: Pass-through for offline mel spectrograms.
 - **hybrid**: Linear STFT magnitude -> 1x1 Conv2D mel mixer.
-- **raw**: Raw waveform -> learned Gabor quadrature filterbank -> magnitude.
+- **raw**: Raw waveform -> fixed Gabor quadrature filterbank -> magnitude.
 
 Design constraints, in priority order:
 
@@ -15,7 +15,7 @@ Design constraints, in priority order:
    analysis window is long enough to resolve bird harmonics.
 2. **Represent magnitude, not phase.** A single real-valued bandpass filter
    oscillates with the carrier; sampling it at the hop rate aliases. The raw
-   path therefore learns a quadrature (cosine/sine) pair and combines them as
+   path therefore uses a quadrature (cosine/sine) pair and combines them as
    ``max(|re|, |im|) + 0.4 * min(|re|, |im|)`` — within ~4% of the true
    modulus and, unlike ``sqrt(re^2 + im^2)``, INT8-friendly.
 3. **Stay on the NPU.** No global reductions and no data-dependent scaling:

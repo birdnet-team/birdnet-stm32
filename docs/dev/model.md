@@ -74,7 +74,8 @@ All reusable building blocks live in `birdnet_edge/models/blocks.py`:
 
 ### `alpha` (width multiplier)
 
-Scales channel counts across all stages. Default 1.0.
+Scales channel counts across all stages. The builder's default is 1.0; `train`
+passes 1.5.
 
 | alpha | Stage 1 | Stage 2 | Stage 3 | Stage 4 | Relative params |
 |---|---|---|---|---|---|
@@ -96,7 +97,7 @@ Use `birdnet_edge/models/profiler.py` to analyze a model before deployment:
 - `check_n6_compatibility(model)` — flags layers using ops outside the N6 NPU
   supported set
 
-## N6 NPU constraints
+## STM32N6 constraints
 
 The supported operators, channel counts, strides and memory are in
 [Limits of the Chip](../platforms/stm32n6/limits.md). A `--qat` run saves a plain `.keras`

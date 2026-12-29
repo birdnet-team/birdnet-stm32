@@ -7,32 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **The project is called BirdNET Edge.** The Python package is `birdnet_edge`
+  and the distribution `birdnet-edge`. Run commands as
+  `python -m birdnet_edge <command>`; there is no alias for the old name.
+  Published models and their file names keep their names.
+- The base install has no TensorFlow. To train, convert or evaluate, install the
+  `train` extra: `pip install -e ".[train]"`. `dev`, `release` and `all` include
+  it. A command that needs a missing extra names it. The extra excludes NumPy
+  2.6, with which TensorFlow up to 2.22.1 fails to import.
+- The scripts `train.py`, `convert.py` and `test.py` in the repository root are
+  removed. Use `python -m birdnet_edge train`, `convert` and `evaluate`.
+
 ### Added
 
-- `detect`: runs a model on recordings, folders or a microphone and prints the
-  detections, optionally as CSV. It needs no TensorFlow; the scores of raw models
-  equal those of `reference/`. `--precision` picks the INT8, FP16 or FP32 model
-  of a bundle. See [Run on Audio](docs/detect.md).
-- The extras `train` and `microphone`.
+- `detect` runs a model on recordings, folders or a microphone and prints the
+  detections, optionally as CSV. It needs no TensorFlow, and the scores of raw
+  models equal those of `reference/`. See [Run on Audio](docs/detect.md).
 - Documentation for other platforms: [Platforms](docs/platforms/index.md) with
-  what is measured, compiled only and untested, and times on a PC for every model
-  from 1.4 on in [Benchmarks](docs/benchmarks.md#cost-on-the-device).
+  what is measured, compiled only and untested, memory use, and times on a PC for
+  every model from 1.4 on in
+  [Benchmarks](docs/benchmarks.md#cost-on-the-device).
 
 ### Changed
 
-- The project is called BirdNET Edge. The repository, the Python package and the
-  published models keep their names.
-- **The base install has no TensorFlow.** To train, convert or evaluate, install
-  the `train` extra: `pip install -e ".[train]"`. `dev`, `release` and `all`
-  include it. A command that needs a missing extra names it.
-- The `train` extra excludes NumPy 2.6, with which TensorFlow up to 2.22.1 fails
-  to import.
-- `reference/birdnet_tiny_reference.py` runs on `ai-edge-litert`, which it tries
-  before `tflite-runtime` and TensorFlow.
 - The documentation has sections for using a model, for training one and for each
   platform. The pages on deployment and firmware are under
   [`docs/platforms/stm32n6/`](docs/platforms/stm32n6/index.md); their old
   addresses redirect.
+- `reference/birdnet_edge_reference.py` (formerly `birdnet_tiny_reference.py`) runs on `ai-edge-litert`, which it tries
+  before `tflite-runtime` and TensorFlow.
+- Teacher caches are read in parts, which lowers the memory of a training run, and
+  teacher targets exist for chunks longer than 2.5 s.
 
 ## [2.6.0] - 2026-12-29
 

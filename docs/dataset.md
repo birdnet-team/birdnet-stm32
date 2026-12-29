@@ -19,7 +19,7 @@ data/
     └── ...
 ```
 
-Each subfolder name becomes a class label. All audio files must be `.wav` files.
+Each subfolder name becomes a class label. The files can be WAV, MP3, FLAC, OGG or M4A.
 
 ## Noise folders
 
@@ -36,7 +36,7 @@ model, pick a subset of species, for example those of one region.
 
 ## What training does with the data
 
-1. Finds all `.wav` files under `data/train/<class>/`.
+1. Finds all audio files under `data/train/<class>/`.
 2. Caps the files per class if `--max_samples` is set.
 3. Balances each epoch: at most `--class_cap_per_epoch` (default 3,000) files
    per class, a different subset each epoch. With `--class_floor_per_epoch`, a

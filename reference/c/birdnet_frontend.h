@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MIT
- * BirdNET Tiny N6 — reference audio frontend in C.
+ * BirdNET Edge — reference audio frontend in C.
  *
  * Everything a device has to compute before the model runs, for both
  * frontends, as plain C99 plus CMSIS-DSP for the FFT. It mirrors
- * reference/birdnet_tiny_reference.py step for step; the numbers in the step
+ * reference/birdnet_edge_reference.py step for step; the numbers in the step
  * comments refer to reference/README.md.
  *
  *   raw:     window -> peak_normalize()                      -> model input [samples]

@@ -1,4 +1,4 @@
-# INT8 quality on device
+# INT8 quality, 1.2 to 1.7
 
 Measurements of the float-to-INT8 loss per frontend on the 1.2 to 1.7 models,
 the changes that reduced it, and the ideas that did not help. Read it before
@@ -56,8 +56,7 @@ mae ≤ 1/256; `board-test --host_audio_dir` on 25 files):
 | **hybrid, `sqrt` input, 1.3 release** | 0.998863 | 0.000588 | **25/25, 0 flagged** | **0.032** |
 
 The one parity failure is a score of 0.476 on the board against 0.551 on the host,
-across the 0.5 detection threshold. All 25 files keep the same top-1. See
-[Open questions](#open-questions).
+across the 0.5 detection threshold. All 25 files keep the same top-1.
 
 ## What worked
 
@@ -195,20 +194,6 @@ generated firmware config pick it up without further flags.
 
 A model counts as validated only after the device checks in
 [Release Process](release-process.md) pass.
-
-## Open questions
-
-- **Parity residual on equalized raw models.** The two experiment conversions
-  of equalized raw models showed NPU-versus-TFLite score gaps of ~0.07 against
-  0.054 for v1.2, and one crossed the detection threshold. The 1.3 release
-  conversion of the same checkpoint (no MIN/MAX in the graph) measures 0.043,
-  so the residual looks tied to the old magnitude graph rather than to
-  equalization. Not yet confirmed per layer (`stedgeai validate
-  --cut-output-layers`).
-- **Truly earlier QAT.** Every QAT run fine-tuned a finished float model.
-  Training with fake quantization from the start is untested.
-- **Capacity.** The 512-d embedding was chosen before the raw frontend computed
-  correctly on the NPU. Whether a narrower head quantizes as well is open.
 
 ## Measurement protocol
 

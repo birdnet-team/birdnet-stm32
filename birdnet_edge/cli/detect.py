@@ -23,7 +23,7 @@ def get_args() -> argparse.Namespace:
     """Parse command-line arguments."""
     p = argparse.ArgumentParser(
         prog="python -m birdnet_edge detect",
-        description="Find species in recordings with a converted model. Prints one row per window and species.",
+        description="Find species in recordings with a converted model. Prints one row per chunk and species.",
     )
     p.add_argument("audio", nargs="*", help="Audio files, or folders to search for them")
     p.add_argument("--bundle", help="Folder with a .tflite model, *_model_config.json and *_labels.txt")
@@ -37,8 +37,8 @@ def get_args() -> argparse.Namespace:
     p.add_argument("--model_config", help="Its _model_config.json (default: the one next to the model)")
     p.add_argument("--labels", help="Its _labels.txt (default: the one next to the model)")
     p.add_argument("--threshold", type=float, default=0.5, help="Lowest score to report, 0 to 1 (default: 0.5)")
-    p.add_argument("--overlap", type=float, help="Overlap of the windows in seconds (default: half a window)")
-    p.add_argument("--top_k", type=int, help="Report at most this many species per window")
+    p.add_argument("--overlap", type=float, help="Overlap of the chunks in seconds (default: half a chunk)")
+    p.add_argument("--top_k", type=int, help="Report at most this many species per chunk")
     p.add_argument("--threads", type=int, default=min(4, os.cpu_count() or 1), help="CPU threads (default: up to 4)")
     p.add_argument("--save_csv", help="Also write the detections to this CSV file")
     p.add_argument(

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reference implementation of BirdNET Tiny N6 inference, in one readable file.
+"""Reference implementation of BirdNET Edge inference, in one readable file.
 
 This is the specification of everything between an audio file and a detection:
 what a host program or a firmware has to compute, in the order it computes it.
@@ -10,12 +10,12 @@ ported to another language. Every constant comes from the bundle's
 
 Run a bundle on a recording:
 
-    python reference/birdnet_tiny_reference.py \\
+    python reference/birdnet_edge_reference.py \\
         --bundle BirdNET_Tiny_N6_USNE_90_V1.6_Raw --audio recording.wav --explain
 
 Check a re-implementation, stage by stage, against the committed test vectors:
 
-    python reference/birdnet_tiny_reference.py --bundle <bundle> \\
+    python reference/birdnet_edge_reference.py --bundle <bundle> \\
         --check-vectors reference/vectors/BirdNET_Tiny_N6_USNE_90_V1.6_Raw.json
 
 The pipeline, and where each step runs on the STM32N6:

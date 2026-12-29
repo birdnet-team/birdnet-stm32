@@ -7,12 +7,12 @@ trained models.
 
 Everything in the Python package, the CLI, and the project's own firmware
 sources is licensed under the
-[MIT License](https://github.com/birdnet-team/birdnet-stm32/blob/main/LICENSE.md).
+[MIT License](https://github.com/birdnet-team/birdnet-stm32/blob/master/LICENSE.md).
 
 ## Model artifacts — Apache License 2.0
 
 The trained model artifacts are licensed under the
-[Apache License 2.0](https://github.com/birdnet-team/birdnet-stm32/blob/main/LICENSE-MODELS.md).
+[Apache License 2.0](https://github.com/birdnet-team/birdnet-stm32/blob/master/LICENSE-MODELS.md).
 This covers the model files of a release bundle:
 
 - FP32 Keras checkpoints
@@ -33,7 +33,7 @@ licensed separately by STMicroelectronics.
 ## Acceptable use
 
 The
-[BirdNET Acceptable Use Policy](https://github.com/birdnet-team/birdnet-stm32/blob/main/ACCEPTABLE_USE.md)
+[BirdNET Acceptable Use Policy](https://github.com/birdnet-team/birdnet-stm32/blob/master/ACCEPTABLE_USE.md)
 describes how the code and models are meant to be used. BirdNET supports
 biodiversity research, conservation, education, and citizen science. It should
 not be used to facilitate poaching, to locate sensitive species for

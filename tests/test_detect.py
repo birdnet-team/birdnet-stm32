@@ -29,7 +29,7 @@ CONFIGS = {
 @pytest.fixture(scope="module")
 def reference():
     pytest.importorskip("tensorflow", reason="TensorFlow required to build the test model")
-    spec = importlib.util.spec_from_file_location("reference", ROOT / "reference" / "birdnet_tiny_reference.py")
+    spec = importlib.util.spec_from_file_location("reference", ROOT / "reference" / "birdnet_edge_reference.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

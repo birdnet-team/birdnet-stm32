@@ -20,9 +20,10 @@ The
 [`reference/`](https://github.com/birdnet-team/birdnet-stm32/tree/master/reference)
 directory holds:
 
-- [`birdnet_tiny_reference.py`](https://github.com/birdnet-team/birdnet-stm32/blob/master/reference/birdnet_tiny_reference.py):
+- [`birdnet_edge_reference.py`](https://github.com/birdnet-team/birdnet-stm32/blob/master/reference/birdnet_edge_reference.py):
   the specification in one file. It needs NumPy, SoundFile, SciPy for
-  resampling, and a TensorFlow Lite runtime, and nothing from this package.
+  resampling and a LiteRT, TensorFlow Lite or TensorFlow runtime, and nothing
+  from this package.
 - [`c/`](https://github.com/birdnet-team/birdnet-stm32/tree/master/reference/c):
   the windows, the peak normalization and the hybrid STFT in portable C, with
   CMSIS-DSP for the FFT.
@@ -32,15 +33,15 @@ directory holds:
 
 ```bash
 # Run a bundle on a recording; --explain prints each stage's shape and range
-python reference/birdnet_tiny_reference.py --bundle <bundle-dir> --audio recording.wav --explain
+python reference/birdnet_edge_reference.py --bundle <bundle-dir> --audio recording.wav --explain
 
 # Keep every intermediate as .npy, to compare with your own
-python reference/birdnet_tiny_reference.py --bundle <bundle-dir> --audio recording.wav --dump stages/
+python reference/birdnet_edge_reference.py --bundle <bundle-dir> --audio recording.wav --dump stages/
 
 # The C frontend: build on a host, run on the test signal, check every stage
 make -C reference/c
 reference/c/frontend_cli reference/vectors/test_signal.wav hybrid 2.5 512 384 sqrt > stages.jsonl
-python reference/birdnet_tiny_reference.py \
+python reference/birdnet_edge_reference.py \
     --check-vectors reference/vectors/BirdNET_Tiny_N6_USNE_90_V1.8_Hybrid.json --stages stages.jsonl
 ```
 
@@ -48,17 +49,17 @@ python reference/birdnet_tiny_reference.py \
 
 ```bash
 # Check an implementation stage by stage against the recorded test vectors
-python reference/birdnet_tiny_reference.py --bundle <bundle-dir> \
+python reference/birdnet_edge_reference.py --bundle <bundle-dir> \
     --check-vectors reference/vectors/<bundle>.json
 ```
 
 `reference/vectors/test_signal.wav` is a 6 s synthetic recording (24 kHz, mono,
 PCM16) with a sparse whistle, a frequency sweep and one loud transient.
-`reference/vectors/<bundle>.json` records every window's stages:
+`reference/vectors/<bundle>.json` records every chunk's stages:
 
 | Key | Stage |
 |---|---|
-| `window` | the cut audio |
+| `window` | the cut chunk of audio |
 | `stft_magnitude` | hybrid only: the linear magnitude STFT |
 | `compressed` | hybrid only: the STFT after compression |
 | `model_input` | the tensor the model is fed |
@@ -82,7 +83,7 @@ exactly. `--check-vectors` applies these tolerances.
 - a symmetric Hann window,
 - keeping the Nyquist bin,
 - leaving out the min-max normalization,
-- normalizing a whole file instead of each window.
+- normalizing a whole file instead of each chunk.
 
 Compare on audio that the model recognizes. On background audio a broken port
 and a correct one both return low scores.
@@ -90,11 +91,11 @@ and a correct one both return low scores.
 ## Agreement of the reference and the package
 
 The reference script and this package's evaluation path agree on field audio.
-Over 60 windows of a 10-minute recording:
+Over 60 chunks of a 10-minute recording:
 
 | | raw | hybrid |
 |---|---|---|
 | median score difference | 0.00000 | 0.00000 |
 | mean | 0.00055 | 0.00013 |
-| worst single window | 0.051 | 0.035 |
+| worst single chunk | 0.051 | 0.035 |
 | same detections at 0.5 | 100% | 99.98% |

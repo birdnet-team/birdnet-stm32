@@ -69,5 +69,5 @@ flowchart LR
   model on the NPU, so there is no preprocessing to reproduce on the device.
   `hybrid` keeps the STFT outside the graph (host, or the Cortex-M55); see
   [INT8 quality](int8-parity-plan.md).
-- **Channel alignment to 8**: the N6 NPU vectorizes in groups of 8. Misaligned
+- **Channel alignment to 8**: the STM32N6 NPU vectorizes in groups of 8. Misaligned
   channels waste compute cycles or fail compilation.

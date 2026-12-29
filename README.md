@@ -18,12 +18,12 @@ This repository holds the pre-trained models, complete firmware for the STM32N6,
 
 ![BirdNET Edge architecture: raw audio, Gabor filterbank frontend, EfficientNet-B0 backbone and dense head in INT8, float32 input and logits](docs/assets/header.png)
 
-- **Input:** raw 24 kHz audio, one window at a time. The spectrogram is computed inside the network, so the device only has to divide the window by its peak.
-- **Frontend:** a Gabor filterbank with 128 bands, applied at two gains so that quiet calls keep their resolution in INT8, followed by a learned band mix and compression.
+- **Input:** raw 24 kHz audio, one chunk of 2.5 s at a time. The spectrogram is computed inside the network, so the device only has to divide the chunk by its peak.
+- **Frontend:** a fixed Gabor filterbank with 128 bands, applied at two gains so that quiet calls keep their resolution in INT8. Learned are the smoothing, the band mix and the compression.
 - **Backbone:** EfficientNet-B0 with ReLU6, without squeeze-and-excite and with bounded residuals, which keeps the INT8 loss small. Its output is a 1,280-dimensional embedding.
 - **Head:** one dense layer. Its outputs are independent logits, so it can be cut to any species list without retraining, or exchanged on its own.
 
-<sub>The figure shows real tensors of one window from [WABAD](https://zenodo.org/records/14191524), site BIAL. [Model](https://birdnet-team.github.io/birdnet-stm32/dev/model/) and [Audio Frontends](https://birdnet-team.github.io/birdnet-stm32/dev/audio-frontends/) have the details.</sub>
+<sub>The figure shows real tensors of one chunk from [WABAD](https://zenodo.org/records/14191524), site BIAL. [Model](https://birdnet-team.github.io/birdnet-stm32/dev/model/) and [Audio Frontends](https://birdnet-team.github.io/birdnet-stm32/dev/audio-frontends/) have the details.</sub>
 
 ## Where it runs
 
@@ -52,6 +52,8 @@ python -m birdnet_edge detect recording.wav --bundle model/
 ```
 
 ```text
+Model: model/BirdNET_Tiny_N6_GLOBAL_3K_V2.6_Raw_INT8.tflite
+
 recording.wav (60.0 s)
     start       end  score  species
      0.00      2.50  0.951  Common Chiffchaff (Phylloscopus collybita)

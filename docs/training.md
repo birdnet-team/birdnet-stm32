@@ -82,8 +82,8 @@ For `hybrid` and `librosa` models, skip step 3. The released hybrid models also 
 
 | Frontend | Input to model | Description |
 |---|---|---|
-| `raw` (default) | Peak-normalized waveform | The model computes its spectrogram with a fixed Gabor filterbank and learned band mixing and compression, so the whole pipeline is one model. |
-| `hybrid` | Linear magnitude STFT | The model applies a learned mel mixer and magnitude scaling. The STFT runs outside the model. |
+| `raw` (default) | Peak-normalized waveform | The model computes its spectrogram with a fixed Gabor filterbank. Learned are the smoothing, the band mix and the compression. The whole pipeline is one model. |
+| `hybrid` | Linear magnitude STFT | The model applies a mel mixer and magnitude scaling. The STFT runs outside the model. |
 | `librosa` | Mel spectrogram | The mel spectrogram is computed outside the model. |
 
 `hybrid` and `librosa` inputs are specified in
@@ -150,7 +150,7 @@ and the cost of attention follow from the
 |---|---|---|
 | Mixup | `--mixup_alpha`, `--mixup_probability`, `--mixup_cooccurrence` | Mixes 2–3 sources per sample with Dirichlet weights; labels are combined by element-wise max |
 | SpecAugment | `--no_spec_augment`, `--freq_mask_max`, `--time_mask_max` | Random frequency and time masks; on by default |
-| Opus round trip | `--opus_share` | Encodes a share of the training windows with Opus at random settings and decodes them again |
+| Opus round trip | `--opus_share` | Encodes a share of the training chunks with Opus at random settings and decodes them again |
 | Smart crop | `--crop_policy` | Picks the training chunk of a long recording by energy or by teacher score |
 
 - **Mixup.** `--mixup_cooccurrence` takes a `[classes, classes]` `.npy` with 1
@@ -160,7 +160,7 @@ and the cost of attention follow from the
   loader. The `raw` frontend masks its in-model spectrogram during float
   training only; the exported model has no masking.
 - **Opus round trip.** Bitrate (12 to 48 kbit/s), rate control, application,
-  frame length, bandwidth and complexity are drawn per window. It prepares the
+  frame length, bandwidth and complexity are drawn per chunk. It prepares the
   model for audio sent over a narrowband link. It needs the libopus system
   library (Debian/Ubuntu: `libopus0`) and teacher embeddings in the cache.
 - **Smart crop.** `energy` keeps the loudest part of a recording. `teacher`
@@ -171,7 +171,7 @@ and the cost of attention follow from the
 
 ### Teacher targets
 
-`--teacher_cache` points at per-window scores from a larger model, computed
+`--teacher_cache` points at per-chunk scores from a larger model, computed
 once over every training recording. The cache format is documented in
 `birdnet_edge/data/teacher.py`.
 
@@ -180,7 +180,7 @@ once over every training recording. The cache format is documented in
   A recording carries one label for its whole length; the teacher says which
   chunks hold the species. Other classes and recordings missing from the cache
   keep their hard label. Validation always uses hard labels.
-- **Final targets** (`final.npy` in the cache): windows whose stored row is a
+- **Final targets** (`final.npy` in the cache): chunks whose stored row is a
   complete target vector, for example soundscape segments with human
   annotations. The row is used as it is. A value of -1 marks a class whose
   presence is unknown; the loss and `finetune-head` leave these entries out.
@@ -404,7 +404,7 @@ device. See
 | `--no_spec_augment` | False | Disable SpecAugment masking (on by default) |
 | `--freq_mask_max` | 8 | Max frequency mask width (bins) |
 | `--time_mask_max` | 25 | Max time mask width (frames) |
-| `--teacher_cache` | None | Directory of cached per-window teacher scores, and optionally embeddings |
+| `--teacher_cache` | None | Directory of cached per-chunk teacher scores, and optionally embeddings |
 | `--teacher_weight` | 0.5 with `--teacher_cache`, else 0 | Teacher share of the training target in [0, 1] (0 = hard labels only). A species the file does not name takes the teacher's own score from 0.3 and 1 from 0.8 instead of the blend |
 | `--label_sidecar` | None | CSV of per-file label additions (`sample_id`, `positives`, `negatives`; classes separated by `;`): positives join the folder's class in the hard label (recordings with several species), negatives are confirmed absent, held at 0 and never raised by the teacher's soft target |
 | `--teacher_embedding_weight` | 0.2 with embeddings | Weight of a cosine loss to the teacher's embedding of each chunk; on when `--teacher_cache` holds `emb.npy`, 0 disables |
@@ -436,7 +436,7 @@ device. See
 | `--warmup_epochs` | 0.5 | Linear learning-rate warm-up before the cosine decay, in epochs; may be fractional |
 | `--class_cap_per_epoch` | 3000 | At most this many files per class in each epoch (0 = off): a larger class contributes a different subset each epoch, rotating through all its files, so the draw is more balanced without repeating or discarding files. Noise folders are not capped |
 | `--class_floor_per_epoch` | 0 | With `--class_cap_per_epoch`: a class with fewer files repeats them, newly cropped and augmented, up to this many draws per epoch and at most 3 times its own count (0 = off) |
-| `--opus_share` | 0 | Share of the training windows passed through an Opus round trip with random encoder settings (needs the libopus system library) |
+| `--opus_share` | 0 | Share of the training chunks passed through an Opus round trip with random encoder settings (needs the libopus system library) |
 | `--learning_rate` | 2e-4 (1e-5 with `--qat`, 1e-3 with `--linear_probe`) | Initial learning rate |
 | `--val_split` | 0.2 | Validation split fraction when `--data_path_val` is not supplied |
 | `--checkpoint_path` | checkpoints/best_model.keras | Output path (.keras) |

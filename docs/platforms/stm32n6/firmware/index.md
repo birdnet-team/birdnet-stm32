@@ -46,16 +46,18 @@ For each `.wav` file on the SD card:
 
 ## Timing
 
-Measured with the 1.5 models at the default 400 MHz clock profile, 24 kHz, one
-2.5 s chunk per file. [Benchmarks](../../../benchmarks.md#cost-on-the-device)
-lists the times of every released model.
+Per 2.5 s chunk at the default 400 MHz clock profile, without the SD card read.
+[Benchmarks](../../../benchmarks.md#cost-on-the-device) lists every released
+model.
 
-| Stage | Hybrid (256 × 384 input) | Raw | Notes |
-|---|---|---|---|
-| SD read | 59 ms | 59 ms | Depends on the card; a recorder streaming from its microphone does not pay it |
-| STFT | 33 ms | **0 ms** | CMSIS-DSP Helium FFT; raw computes its filterbank on the NPU |
-| NPU inference | 19 ms | 15 ms | Model-dependent |
-| **Total** | **113 ms** | **75 ms** | |
+| Stage | Hybrid (2.0 Hybrid) | Raw (2.6 Raw) | Notes |
+|---|---:|---:|---|
+| STFT | 33 ms | 0 ms | CMSIS-DSP Helium FFT; raw computes its filterbank on the NPU |
+| NPU inference | 20 ms | 69 ms | Model-dependent |
+| **Total** | **53 ms** | **69 ms** | |
+
+The SD card read depends on the card and the file length. A recorder
+that streams from its microphone does not pay it.
 
 ## Source Layout
 

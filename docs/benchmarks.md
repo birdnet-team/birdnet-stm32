@@ -3,22 +3,22 @@
 The models are scored on **WABAD**
 ([Zenodo 14191524](https://zenodo.org/records/14191524)), a public passive
 acoustic monitoring benchmark. Every score is from the INT8 model in the
-bundle, on 2.5 s windows at a 1.25 s hop, pooled over all sites.
+bundle, on 2.5 s chunks at a 1.25 s hop, pooled over all sites. Window cMAP and window AUPRC score one chunk at a time.
 
 | Metric | Meaning |
 |---|---|
-| Event recall | Share of annotated calls whose overlapping window scored above the threshold |
+| Event recall | Share of annotated calls whose overlapping chunk scored above the threshold |
 | Macro recall | Event recall averaged over species |
 | Window cMAP | Average precision per species, averaged over species |
-| Window AUPRC | One precision-recall curve over every window-species decision |
+| Window AUPRC | One precision-recall curve over every chunk-species decision |
 
 ## Against other models
 
 ![WABAD precision-recall curves of BirdNET+ V3.0, BirdNET Tiny 2.6, Perch 2.0 and BirdNET V2.4](assets/wabad_pr.png)
 
-Precision against recall over every window-species decision, on the 665 species
-all four models cover. BirdNET Tiny, the 2.6 Raw model of BirdNET Edge, is
-scored in INT8, the others in float.
+Precision against recall over every chunk-species decision, on the 665 species
+all four models cover. BirdNET Tiny 2.6 is the 2.6 Raw model, scored in INT8. The
+others are scored in float.
 
 | Model | GMAC per second of audio | Window AUPRC |
 |---|---:|---:|

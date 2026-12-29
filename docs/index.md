@@ -44,7 +44,7 @@ has the conditions.
 ## Features
 
 - Three audio frontends: `raw` (waveform into a filterbank inside the model, default),
-  `hybrid` (linear STFT into a learned mel mixer) and `librosa` (precomputed
+  `hybrid` (linear STFT into a mel mixer) and `librosa` (precomputed
   mel).
 - Three backbones: N6-B0 (`efficientnet_b0_n6`, default), a wider N6-B0
   (`efficientnet_b0_n6w`) and a DS-CNN (`dscnn`). See
@@ -66,7 +66,7 @@ birdnet_edge/      # Python package
   training/         # Trainer, QAT, distillation losses, linear probing
   conversion/       # Quantization, validation, ONNX export
   evaluation/       # Metrics, pooling, reporting
-  deploy/           # stedgeai wrappers, N6 loader
+  deploy/           # stedgeai wrappers, STM32N6 loader
 firmware/           # C firmware for the STM32N6570-DK
 reference/          # Reference implementation of the audio processing
 docs/               # This documentation

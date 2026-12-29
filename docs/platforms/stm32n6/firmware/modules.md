@@ -12,7 +12,7 @@ and UART output.
 
 ### Sections
 
-**Board init** — a 12-step sequence that must execute in order. See
+**Board init** — an 11-step sequence that must execute in order. See
 [Building & Flashing — Init Sequence](building.md#init-sequence) for the full
 table.
 

@@ -127,35 +127,27 @@ Cumulative timing and per-file averages. Only printed if `processed > 0`.
 
 ## Host-Side Parsing
 
-The Python `board_test.py` uses these regex patterns:
+`board_test.py` parses the lines with these patterns:
 
 ```python
 # File header
 r"^\[(\d+)/(\d+)\]\s+(.+)$"
 
-# WAV info
-r"^\s+\[WAV\]\s+(\d+)\s+Hz,\s+(\d+)-bit,\s+(\d+)\s+ch,\s+(\d+)\s+samples"
+# Detection result
+r"^\s+\[(\d+)\]\s+(.+?):\s+([\d.]+)%$"
 
 # Per-file benchmark
-r"^\s+\[BENCH\]\s+read=(\d+)ms\s+stft=(\d+)ms\s+npu=(\d+)ms\s+total=(\d+)ms"
-
-# Detection result
-r"^\s+\[(\d+)\]\s+(.+?):\s+([\d.]+)%"
-
-# Skip / error
-r"^\s+\[SKIP\]\s+(.+)$"
-r"^\s+\[ERROR\]\s+(.+)$"
-
-# Done marker
-r"^=== DONE ===$"
+r"^\s+\[BENCH\]\s+read=(\d+)ms\s+stft=(\d+)ms\s+npu=(\d+)ms\s+total=(\d+)ms$"
 
 # Summary
 r"^Processed:\s+(\d+)\s*/\s*(\d+)\s+files\s+\((\d+)\s+errors\)"
 
-# Aggregate benchmark
-r"^Benchmark:.*?read=(\d+)ms\s+stft=(\d+)ms\s+npu=(\d+)ms\s+total=(\d+)ms\s+"
-r"\(avg read=(\d+)ms\s+stft=(\d+)ms\s+npu=(\d+)ms\s+total=(\d+)ms\)"
+# Aggregate benchmark (averages)
+r"^Benchmark:.*avg read=(\d+)ms\s+stft=(\d+)ms\s+npu=(\d+)ms\s+total=(\d+)ms\)$"
 ```
+
+The capture ends at a line that contains `=== DONE ===`. The `[WAV]`, `[SKIP]`
+and `[ERROR]` lines are shown in the log and not parsed.
 
 ### Parsed Output Structure
 

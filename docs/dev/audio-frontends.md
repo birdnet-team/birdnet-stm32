@@ -11,7 +11,7 @@ flowchart LR
     end
     subgraph hybrid ["hybrid"]
         direction LR
-        H1["WAV"] --> H2["Linear STFT |X|\nhost or M55"] --> H3["Learned mel\nConv2D 1×1"] --> H4["Mag scaling\n→ CNN"]
+        H1["WAV"] --> H2["Linear STFT |X|\nhost or M55"] --> H3["Mel mixer\nConv2D 1×1"] --> H4["Mag scaling\n→ CNN"]
     end
     subgraph raw ["raw (waveform, default)"]
         direction LR
@@ -37,25 +37,27 @@ not involved.
 
 ### `hybrid`
 
-The model receives a linear magnitude STFT. A 1×1 Conv2D applies a learned mel
-filterbank, seeded from the Slaney mel basis in `birdnet_edge.audio.stft`.
+The model receives a linear magnitude STFT. A 1×1 Conv2D applies a mel filterbank
+seeded from the Slaney mel basis in `birdnet_edge.audio.stft`. It stays fixed in
+training.
 Any device has to reproduce the STFT exactly as specified in
 [Spectrogram Input](spectrogram-input.md).
 
 ### `raw` (waveform, default)
 
-The model receives waveform samples and computes the spectrogram with a learned
+The model receives waveform samples and computes the spectrogram with a fixed
 Gabor quadrature filterbank.
 
 - Each of the `mel_bins` filters is a Gaussian-windowed complex exponential
-  centered on a mel frequency, learned as a cosine/sine pair. The bank starts
-  from mel-spaced Gabor atoms.
+  centered on a mel frequency, as a cosine/sine pair. The filterbank is fixed in
+  training. Learned are the smoothing over time of each band, the batch norm,
+  the mix of the two exposures per band and the magnitude compression.
 - The magnitude is `max(|re|,|im|) + 0.4·min(|re|,|im|)`, within about 4% of
   the true modulus.
 - The waveform is folded into `hop/2` interleaved channels. `[T, 1]` and
   `[T/fold, fold]` are the same bytes in NHWC, so the fold is free. It turns a
   long, large-stride convolution into a stride-2 convolution. Without the
-  fold, the filterbank would exceed the N6's
+  fold, the filterbank would exceed the STM32N6's
   [stride limit](../platforms/stm32n6/limits.md#summary).
 
 Two invariants of the geometry, both covered by tests:

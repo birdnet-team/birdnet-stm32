@@ -15,7 +15,7 @@ The DS-CNN backbone uses depthwise-separable convolutions:
 
 ## PWL magnitude scaling
 
-| Scaling | Quantization behavior | N6 compatibility | Notes |
+| Scaling | Quantization behavior | NPU compatibility | Notes |
 |---|---|---|---|
 | **PWL** (piecewise-linear) | Depthwise conv + ReLU only | Full | Default |
 | **none** | Pass-through | Full | Baseline for comparisons |
@@ -32,14 +32,14 @@ small magnitudes. Quantizing model inputs to INT8 would:
    fall below INT8 resolution.
 2. **Waste quantization range**: spectrogram values are not uniformly
    distributed — most energy concentrates in a few frequency bands.
-3. **Complicate preprocessing**: the STM32 firmware would need to quantize
+3. **Complicate preprocessing**: the firmware would need to quantize
    float STFT output to INT8 before feeding the NPU, adding complexity
    and latency.
 
 The pipeline uses float32 inputs and outputs with INT8 internal weights and
 activations.
 
-## N6 NPU operators and channel alignment
+## NPU operators and channel alignment
 
 See [Limits of the Chip](../platforms/stm32n6/limits.md).
 
@@ -49,7 +49,7 @@ The QAT implementation uses a native Keras 3 training graph rather than
 TensorFlow Model Optimization Toolkit (tfmot), because:
 
 1. **tfmot is incompatible with Keras 3**.
-2. **tfmot injects FakeQuant ops** that may not be supported by the N6 NPU.
+2. **tfmot injects FakeQuant ops** that may not be supported by NPUs.
 3. **The deployment graph stays clean**: the QAT graph applies differentiable
    per-channel kernel and per-tensor activation INT8 grids. Standard backbone
    variables are shared; separately cloned custom-frontend weights are synced

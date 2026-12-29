@@ -1,7 +1,7 @@
 """Run a converted model on audio: windows, model input, inference, scores.
 
 Needs NumPy, SciPy, SoundFile and a TensorFlow Lite runtime, not TensorFlow. The steps are those of
-``reference/birdnet_tiny_reference.py``; ``tests/test_detect.py`` compares the two.
+``reference/birdnet_edge_reference.py``; ``tests/test_detect.py`` compares the two.
 """
 
 from __future__ import annotations

@@ -98,7 +98,7 @@ ranking across many classes.
 The model config records `"output_activation"`. `evaluate`, `board-test` and
 `measure-operational` apply the sigmoid automatically. Outside this package,
 apply `1 / (1 + exp(-x))`, or compare logits against `log(t / (1 - t))`. See
-[Reference Implementation](inference.md#model-output).
+[Input and Output Contract](inference.md#model-output).
 
 ## Before conversion: equalize
 
@@ -111,8 +111,9 @@ or conversion.
 | `fb`, `pwl_in`, `hinge` | The raw frontend's bands. Exact in float |
 | `embedding` | Channels of the pooled embedding that peak above 4 times the median channel. Their batch-norm gain goes down and their weights in the final layer go up. Exact except where a channel had reached the ReLU6 limit |
 
-A few strong embedding channels coarsen the INT8 step of all the others. On the
-STM32N6 this also makes the scores differ from the host's; see
+A few strong embedding channels coarsen the INT8 step of all the others. On an
+NPU that sums the final layer in 16 bits, this also makes its scores differ from
+the host's; see
 [Precision of the final layer](platforms/stm32n6/limits.md#precision-of-the-final-layer).
 
 `--stages` selects the stages; the default is all four.
@@ -156,9 +157,8 @@ written by [`finetune-head`](training.md#head-fine-tuning)), `convert` gives
 every class its own step: the final layer's weight scales are divided by a
 factor per class, and a float multiplication by the same factors follows the
 dequantization. The integer weights stay the same. The median step of 2.6 Raw is
-0.08 logits, the WABAD window AUPRC rises by 0.005, and an inference on the
-STM32N6 takes 0.1 ms longer. Some compilers reject the float multiplication; see
-[Coral](platforms/coral-ethos-u.md#coral-edge-tpu).
+0.08 logits and the WABAD window AUPRC rises by 0.005. Some compilers reject the
+float multiplication; see [Coral](platforms/coral-ethos-u.md#coral-edge-tpu).
 
 This applies to logit outputs. A config without the values gives one step.
 
@@ -220,8 +220,7 @@ INT8 weights plus about 2 kB of TFLite overhead.
 
 !!! warning "A device has to run two networks"
     The pair needs two networks run back to back, with the embedding passed
-    between them. The STM32N6 firmware runs one network and takes the single
-    file.
+    between them. A device that runs one network takes the single file.
 
 ### Updating the head against a flashed backbone
 

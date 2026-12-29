@@ -28,7 +28,7 @@ python -m birdnet_edge board-test --config config.json
 
 ## Architecture
 
-- **Audio frontend** (`birdnet_edge/models/frontend.py`): Three modes — `librosa` (precomputed mel), `hybrid` (linear STFT + learned mel mixer), `raw` (waveform → learned Gabor quadrature filterbank). All three are supported by the firmware. `mfcc` and `log_mel` were removed in 1.2.0.
+- **Audio frontend** (`birdnet_edge/models/frontend.py`): Three modes — `librosa` (precomputed mel), `hybrid` (linear STFT + mel mixer), `raw` (waveform → fixed Gabor quadrature filterbank). All three are supported by the firmware. `mfcc` and `log_mel` were removed in 1.2.0.
 - **Magnitude scaling**: `pwl` (learned piecewise-linear, default, quantization-friendly) and `none` (pass-through baseline). Decoupled in `birdnet_edge/models/magnitude.py`. `pcen` and `db` were removed in 1.2.0; do not reintroduce a log op here, its dynamic range is what breaks INT8.
 - **Model**: DS-CNN (depthwise-separable CNN) with 4 stages, ReLU6, global avg pool → dropout → dense. Scaled via `alpha` (channel multiplier) and `depth_multiplier` (block repeats).
 - **Building blocks** (`birdnet_edge/models/blocks.py`): channel alignment.

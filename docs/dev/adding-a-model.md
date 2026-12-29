@@ -55,7 +55,7 @@ from birdnet_edge.models.your_model import build_your_model
 model = build_your_model(input_shape=(64, 256, 1), num_classes=len(classes))
 ```
 
-### 3. N6 compatibility constraints
+### 3. STM32N6 compatibility constraints
 
 Your model **must** satisfy these constraints:
 

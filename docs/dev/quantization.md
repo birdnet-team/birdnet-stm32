@@ -2,14 +2,14 @@
 
 ## Strategy
 
-Trained Keras models are converted to INT8 TFLite for the STM32N6 NPU by
+Trained Keras models are converted to INT8 TFLite for NPUs by
 post-training quantization (PTQ), optionally after quantization-aware
 fine-tuning (QAT).
 
 | Aspect | Choice | Rationale |
 |---|---|---|
-| Weight precision | INT8 | Required by N6 NPU |
-| Activation precision | INT8 | Required by N6 NPU |
+| Weight precision | INT8 | Required by the NPUs this project targets |
+| Activation precision | INT8 | Required by the NPUs this project targets |
 | I/O precision | Float32 | Public audio API contract; internal audio quantization still occurs |
 | Calibration | Representative dataset | 1024 samples from training data |
 

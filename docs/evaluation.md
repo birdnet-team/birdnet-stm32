@@ -41,7 +41,7 @@ reports the detections and false alarms a device would produce. It accepts
 INT8 TFLite models only and needs a test set with hard negatives.
 
 It scores whole files. Each draw is a class-balanced set of `--num_files`
-recordings, pinned by seed. The first 60 s of each file is cut into chunks with
+recordings, pinned by seed (`--seeds`, a list). The first 60 s of each file is cut into chunks with
 `--chunk_overlap` (default: half the chunk), every chunk is scored, and the
 scores are pooled per file (`--pooling`, default `max`). A noise file counts as
 an alarm if any of its chunks does.
@@ -244,7 +244,8 @@ in `report/eval_runs/` with the naming convention:
 
 | Argument | Default | Description |
 |---|---|---|
-| `--model_path` | *(required)* | Path to `.keras` or `.tflite` model |
+| `--model_path` | *(required)* | Path to `.keras` or `.tflite` model; the backbone of a split model |
+| `--classifier_path` | None | Classifier `.tflite` that follows the backbone in `--model_path` |
 | `--model_config` | *(inferred)* | Path to `_model_config.json` |
 | `--data_path_test` | *(required)* | Test data root with class subfolders |
 | `--max_files` | -1 (all) | Max files per class |
@@ -262,6 +263,7 @@ in `report/eval_runs/` with the naming convention:
 | `--det_curve` | False | Print ASCII DET curve |
 | `--save_det_plot` | None | Save DET curve plot to image file |
 | `--report_html` | None | Generate a self-contained HTML evaluation report |
+| `--profile_memory` | False | Report the peak memory (RSS) during inference |
 
 ## Full evaluation example
 

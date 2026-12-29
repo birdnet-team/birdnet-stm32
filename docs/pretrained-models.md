@@ -28,8 +28,6 @@ Which one to use:
 
 Notes for 2.6 Raw:
 
-- It replaces 2.5 Raw: same outputs in the same order, same speed, higher
-  scores.
 - Its engine and power-tool outputs need a lower threshold than the other
   outputs.
 - Its first 1,013 outputs are the outputs of 2.0 to 2.4 in the same order.
@@ -51,23 +49,12 @@ For other places or your own list, use
 
 ## Precision
 
+Every file name carries the precision of the stored computation.
+
 | Precision | File | For |
 |---|---|---|
-| INT8 | `_INT8.tflite` | NPUs and small devices; also runs on a PC |
-| FP16 | `_FP16.tflite` | PCs, phones and GPUs |
-| FP32 | `_FP32.tflite`, `_FP32.keras`, `_FP32.onnx` | Retraining, conversion for other runtimes |
-
-2.6 Raw and all earlier models ship INT8 as TFLite, and FP32 as Keras and ONNX
-only. The table below compares the precisions of 2.6 Raw as TFLite, converted
-from its FP32 Keras file, on an AMD Ryzen 7 3800X for one 2.5 s chunk:
-
-| Precision | Size | One thread | Four threads |
-|---|---:|---:|---:|
-| INT8 | 8.0 MB | 15.9 ms | 5.5 ms |
-| FP16 | 14.3 MB | 12.5 ms | 5.7 ms |
-| FP32 | 28.6 MB | 12.5 ms | 5.9 ms |
-
-[`detect --precision`](detect.md#options) picks a file of the bundle.
+| INT8 | `_INT8.tflite` | NPUs, small devices and PCs; float32 audio input and float32 output |
+| FP32 | `_FP32.keras`, `_FP32.onnx` | Retraining, conversion for other runtimes, other tools |
 
 ## What's in a bundle
 

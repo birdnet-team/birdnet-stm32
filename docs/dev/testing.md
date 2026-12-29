@@ -18,6 +18,8 @@ pytest tests/test_audio_io.py
 
 ## Test structure
 
+The main files; `ls tests/` lists all of them.
+
 ```
 tests/
 ├── conftest.py                  # Shared fixtures

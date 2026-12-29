@@ -86,7 +86,7 @@ Overdrive is faster but draws more power and needs a higher core voltage.
 
 ```json
 {
-    "sample_rate": 24000,
+    "sample_rate": 22050,
     "chunk_duration": 2.9,
     "fft_length": 512,
     "spec_width": 256,
@@ -97,7 +97,7 @@ Overdrive is faster but draws more power and needs a higher core voltage.
 
 And computes:
 ```
-APP_CHUNK_SAMPLES = int(sample_rate × chunk_duration)   # 69600
+APP_CHUNK_SAMPLES = int(sample_rate × chunk_duration)   # 63945
 APP_FFT_BINS      = fft_length / 2
 APP_HOP_LENGTH    = from model config (or fft_length // 2 + 2)
 ```

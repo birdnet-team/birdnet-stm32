@@ -15,7 +15,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 C_DIR = ROOT / "reference" / "c"
 VECTORS = ROOT / "reference" / "vectors"
-SPEC = importlib.util.spec_from_file_location("reference", ROOT / "reference" / "birdnet_tiny_reference.py")
+SPEC = importlib.util.spec_from_file_location("reference", ROOT / "reference" / "birdnet_edge_reference.py")
 ref = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(ref)
 

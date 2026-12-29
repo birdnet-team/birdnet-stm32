@@ -47,7 +47,7 @@ Add preprocessing in `birdnet_edge/data/generator.py` and, when appropriate,
 the reusable feature implementation in `birdnet_edge/audio/spectrogram.py`.
 The data generator must produce inputs in the exact shape the model expects.
 
-### 6. N6 compatibility checklist
+### 6. STM32N6 compatibility checklist
 
 Before merging, verify:
 
