@@ -762,7 +762,9 @@ def compare_board_host(
     A file agrees when both hold:
 
     - the board's top-1 is the host's top-1, or a label the host scores within
-      ``tolerance`` of its own top-1 (a tie, not a disagreement);
+      ``tolerance`` of its own top-1 (a tie, not a disagreement), or one of the
+      two lists nothing and the other's score is within ``tolerance`` of the
+      listing ``threshold``;
     - board and host make the same call at ``detection_threshold`` -- unless
       the host's score is within ``tolerance`` of the threshold, where INT8
       rounding on the NPU can legitimately tip it (flagged ``borderline``).
@@ -787,14 +789,20 @@ def compare_board_host(
         board_top1 = board[0][0] if board else ""
         host_top1 = labels[host_top[0]] if host_top else ""
         max_diff = max((abs(score - float(scores[index[label]])) for label, score in board), default=0.0)
+        board_score = board[0][1] if board else 0.0
+        host_score = float(scores[host_top[0]]) if host_top else 0.0
         if board_top1 == host_top1:
             agreement = "match"
-        elif board_top1 and host_top1 and scores[index[board_top1]] >= scores[host_top[0]] - tolerance:
+        elif (
+            board_top1
+            and host_top1
+            and scores[index[board_top1]] >= scores[host_top[0]] - tolerance
+            or not (board_top1 and host_top1)
+            and max(board_score, host_score) <= threshold + tolerance
+        ):
             agreement = "tie"
         else:
             agreement = "mismatch"
-        board_score = board[0][1] if board else 0.0
-        host_score = float(scores[host_top[0]]) if host_top else 0.0
         same_call = (board_score >= detection_threshold) == (host_score >= detection_threshold)
         borderline = not same_call and abs(host_score - detection_threshold) <= tolerance
         flags = [flag for flag, on in (("borderline", borderline), ("drift", max_diff > tolerance)) if on]

@@ -60,6 +60,13 @@ class TestCompareBoardHost:
         assert parity["rows"][0]["agreement"] == "tie"
         assert parity["passed"] is True
 
+    def test_nothing_against_a_barely_listed_score_is_a_tie(self):
+        """One side lists nothing, the other a score just above the listing threshold."""
+        host = {"F1.WAV": np.array([0.011, 0.0, 0.0, 0.0])}
+        assert _compare([_board("F1.WAV")], host)["rows"][0]["agreement"] == "tie"
+        host = {"F1.WAV": np.array([0.3, 0.0, 0.0, 0.0])}
+        assert _compare([_board("F1.WAV")], host)["passed"] is False
+
     def test_drift_that_changes_no_detection_is_flagged_not_failed(self):
         host = {"F1.WAV": np.array([0.9, 0.0, 0.0, 0.0])}
         parity = _compare([_board("F1.WAV", ("a", 0.8))], host)
