@@ -1,4 +1,4 @@
-# PC and Raspberry Pi
+# Raspberry Pi and PC
 
 [`detect`](../detect.md) runs the models on the CPU with
 [LiteRT](https://ai.google.dev/edge/litert) (`ai-edge-litert`), the successor

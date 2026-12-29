@@ -1,33 +1,42 @@
 # BirdNET Edge
 
+BirdNET Edge is a family of compact bird sound classifiers for devices in the
+field: recorders and sensors with a microcontroller and a neural processing
+unit (NPU), or single-board computers like the Raspberry Pi. The current model
+covers 2,518 bird species, 295 other animal species and six non-bird sounds in
+one 8 MB INT8 file. On an STM32N6 microcontroller it takes 69 ms for 2.5 s of
+audio, without a server or a network connection.
+
+The STM32N6 is the reference platform, with firmware in this repository and a
+board test for every release. The same files also run on a PC, which is the
+quickest way to try them.
+
 ![BirdNET Edge architecture: raw audio, Gabor filterbank frontend, EfficientNet-B0 backbone and dense head in INT8, float32 input and logits](assets/header.png)
 
 *Recording: site BIAL of [WABAD](https://zenodo.org/records/14191524).*
-
-Small bird sound models for devices without a server. The same INT8 file runs on a PC and on the neural processing unit (NPU) of an STM32N6 microcontroller, the reference platform with complete firmware and a board test for every release. The Raspberry Pi and other NPUs are supported by the tools but not tested yet.
 
 ## Where to start
 
 | Task | Page |
 |---|---|
-| Find birds in recordings on a PC, a Mac or a Raspberry Pi | [Quick Start](getting-started.md) |
-| Choose a model | [Models](pretrained-models.md), [Benchmarks](benchmarks.md) |
-| Cut a model for a place or a species list | [Species Lists and Places](species-lists.md) |
 | Run a model on the STM32N6570-DK board | [Board Quick Start](platforms/stm32n6/index.md) |
 | Run a model on another device | [Platforms](platforms/index.md), [Port to Another Device](porting.md) |
+| Find birds in recordings on a Raspberry Pi, a PC or a Mac | [Quick Start](getting-started.md) |
+| Choose a model | [Models](pretrained-models.md), [Benchmarks](benchmarks.md) |
+| Cut a model for a place or a species list | [Species Lists and Places](species-lists.md) |
 | Train a model on your own data | [Train a Model](train.md) |
 
 ## Models
 
 Each model takes 2.5 s of audio at 24 kHz.
 
-| Model | Classes | INT8 size | PC, one core | STM32N6 |
+| Model | Classes | INT8 size | STM32N6 | PC, one core |
 |---|---|---:|---:|---:|
-| **[2.6 Raw](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.6)** (latest) | 2,518 bird species, 295 other animal species, 6 non-bird sounds | 8.0 MB | 16 ms | 69 ms |
-| [2.6 Raw, regional](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.6) | 300 bird species of one of eight regions, up to 36 others | 4.7 MB | 16 ms | 59 ms |
-| [2.4 Raw](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.4) | 1,007 bird species, 6 non-bird sounds | 5.6 MB | 16 ms | 62 ms |
-| [2.3 Raw](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.3) | 1,007 bird species, 6 non-bird sounds | 13.2 MB | 27 ms | 91 ms |
-| [2.0 Hybrid](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.0) | 1,007 bird species, 6 non-bird sounds | 2.1 MB | 4 ms | 53 ms |
+| **[2.6 Raw](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.6)** (latest) | 2,518 bird species, 295 other animal species, 6 non-bird sounds | 8.0 MB | 69 ms | 16 ms |
+| [2.6 Raw, regional](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.6) | 300 bird species of one of eight regions, up to 36 others | 4.7 MB | 59 ms | 16 ms |
+| [2.4 Raw](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.4) | 1,007 bird species, 6 non-bird sounds | 5.6 MB | 62 ms | 16 ms |
+| [2.3 Raw](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.3) | 1,007 bird species, 6 non-bird sounds | 13.2 MB | 91 ms | 27 ms |
+| [2.0 Hybrid](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.0) | 1,007 bird species, 6 non-bird sounds | 2.1 MB | 53 ms | 4 ms |
 
 Times are for one 2.5 s chunk; [Benchmarks](benchmarks.md#cost-on-the-device)
 has the conditions.

@@ -6,12 +6,12 @@ release is tested on the board.
 
 | Platform | File of the bundle | Status | Time per 2.5 s chunk (2.6 Raw) | Guide |
 |---|---|---|---:|---|
-| PC, x86-64 Linux | `_INT8.tflite` | Measured | 16 ms on one core, 6 ms on four | [PC and Raspberry Pi](pc-raspberry-pi.md) |
-| PC with Windows, Mac with Apple silicon | `_INT8.tflite` | Untested; the runtime has packages for both | | [PC and Raspberry Pi](pc-raspberry-pi.md) |
-| Raspberry Pi 4 and 5, 64-bit | `_INT8.tflite` | Untested; the runtime has packages for it | | [PC and Raspberry Pi](pc-raspberry-pi.md) |
 | STM32N6570-DK | `_INT8.tflite` | Measured, firmware included | 69 ms | [STM32N6](stm32n6/index.md) |
+| Raspberry Pi 4 and 5, 64-bit | `_INT8.tflite` | Untested; the runtime has packages for it | | [Raspberry Pi and PC](pc-raspberry-pi.md) |
 | Arm Ethos-U55, U65, U85 | `_INT8.tflite` | Compiles, not run | | [Coral and Ethos-U](coral-ethos-u.md#arm-ethos-u) |
 | Coral Edge TPU | `_INT8_backbone.tflite`, classifier on the CPU | Compiles, not run | | [Coral and Ethos-U](coral-ethos-u.md#coral-edge-tpu) |
+| PC, x86-64 Linux | `_INT8.tflite` | Measured | 16 ms on one core, 6 ms on four | [Raspberry Pi and PC](pc-raspberry-pi.md) |
+| PC with Windows, Mac with Apple silicon | `_INT8.tflite` | Untested; the runtime has packages for both | | [Raspberry Pi and PC](pc-raspberry-pi.md) |
 | Phones, browsers, GPUs | `_INT8.tflite` or `_FP32.onnx` | Untested | | [Port to Another Device](../porting.md) |
 
 "Measured" means that the scores were compared with the

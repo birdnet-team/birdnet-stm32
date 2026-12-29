@@ -108,7 +108,7 @@ nav:
       - Evaluation: evaluation.md
   - Platforms:
       - platforms/index.md
-      - PC and Raspberry Pi: platforms/pc-raspberry-pi.md
+      - Raspberry Pi and PC: platforms/pc-raspberry-pi.md
       - Coral and Ethos-U: platforms/coral-ethos-u.md
   - "Platforms: STM32N6":
       - platforms/stm32n6/index.md
