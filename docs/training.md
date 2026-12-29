@@ -133,7 +133,8 @@ through the network in one pass, peak-normalized once.
   species highest. The other stretches treat it as a species the recording does
   not name, because the call may be elsewhere. A class the teacher does not cover
   keeps its label in every stretch. A stretch without a teacher window is left
-  out of the loss for the teacher's classes.
+  out of the loss for the teacher's classes. A recording that is not in the
+  teacher cache keeps its label in every stretch.
 - The loss is the mean over all targets of a batch, so batches of every length
   weigh the same.
 - Recordings are not padded. One that is too short for the length it was drawn

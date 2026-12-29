@@ -166,6 +166,7 @@ def _process_file(path: str, length: tuple[float, int, list[float]] | None = Non
     embedding and ``valid`` then have a leading axis over the stretches, each with the target of its
     own position. With several stretches and teacher scores, the file's label counts in one of them
     (``stretch_labels``), and a stretch without a teacher window is masked on the teacher's classes.
+    A recording that is not in the cache keeps its label in every stretch.
     """
     cfg = _worker_cfg
     label_str = path.split("/")[-2]
@@ -319,7 +320,7 @@ def _process_file(path: str, length: tuple[float, int, list[float]] | None = Non
                 row = np.where(teacher < 0, np.float32(-1.0), np.clip(teacher, 0.0, 1.0)).astype(np.float32)
             elif teacher is not None:
                 row = blend_targets(own, teacher, mask, cfg["teacher_weight"], cfg.get("teacher_background", False))
-            elif len(found) > 1:
+            elif len(found) > 1 and _teacher.index.get(sample_id, (0, 0))[1] > 0:
                 row = np.where(mask, np.float32(MASKED), own)
             else:
                 row = own

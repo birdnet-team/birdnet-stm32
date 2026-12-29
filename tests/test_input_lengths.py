@@ -302,6 +302,20 @@ class TestLoader:
                         found += 1
         assert found
 
+    @pytest.mark.parametrize("name, want", [("noise", [0, 0, 0]), ("bird", [1, 0, 0])])
+    def test_a_recording_out_of_the_cache_keeps_its_label(self, model, tmp_path, cache, name, want):
+        lengths = plan_input_lengths([(2.5, 0.5), (10.0, 0.5)], model)
+        ds = dataset(
+            [recording(tmp_path, name, sid="other")], CLASSES, lengths, teacher_cache=cache, teacher_weight=0.5,
+            teacher_embeddings=True, teacher_background=True, crop_policy="teacher",
+        )  # fmt: skip
+        rows = set()
+        for x, (y, _emb, valid) in ds.take(20):
+            np.testing.assert_array_equal(y, np.tile(want, (len(y), 1)))
+            assert not valid.numpy().any()
+            rows.add(len(y) // len(x))
+        assert rows == {len(p.starts) for p in lengths}
+
     def test_mixup_mixes_every_stretch_on_its_own(self):
         labels = np.zeros((6, 4, 5), np.float32)
         for i in range(5):
