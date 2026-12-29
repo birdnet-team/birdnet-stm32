@@ -139,3 +139,54 @@ class TestLabeledPart:
             ((sample, target),) = worker._process_file(str(tmp_path / "c" / "clip.wav"), length)
             assert target.max() == 1.0
             assert (sample > 0.5).sum() >= min(seconds, 3.0) * SR * 0.99
+
+
+@pytest.mark.parametrize("length", [None, (5.0, 5 * SR, [0.0, 1.25, 2.5])])
+def test_the_teacher_is_read_at_the_position_of_the_chunk_in_the_file(tmp_path, monkeypatch, length):
+    """A long recording is loaded from a random offset; the sample values tell where the chunk was cut."""
+    seconds = 40
+    starts = np.arange(0, seconds - 2.9, 1.25)
+    scores = np.linspace(0.05, 0.25, len(starts))[np.random.default_rng(0).permutation(len(starts))]
+    cache = write(tmp_path / "cache", ["c", "other"], {"rec": (starts, [[1.0, v] for v in scores])})
+    (tmp_path / "c").mkdir()
+    ramp = np.arange(1, seconds * SR + 1) / (seconds * SR)
+    sf.write(tmp_path / "c" / "rec.wav", ramp, SR, subtype="DOUBLE")
+    cfg, _ = _worker_config(
+        ["c", "other"], 1, sample_rate=SR, chunk_duration=2.5, random_offset=True, crop_policy="teacher",
+        teacher_cache=cache, teacher_weight=1.0, teacher_embeddings=True,
+    )  # fmt: skip
+    for name in ("_worker_cfg", "_teacher", "_aux"):
+        monkeypatch.setattr(worker, name, getattr(worker, name))
+    worker._init_worker(cfg)
+    np.random.seed(0)
+    positions = []
+    for _ in range(30):
+        ((sample, target, vector, valid),) = worker._process_file(str(tmp_path / "c" / "rec.wav"), length)
+        x = sample[:, 0].astype(float)
+        start = x[0] * (len(x) - 1) / (x[-1] - x[0]) / SR
+        positions.append(start)
+        for i, offset in enumerate(length[2] if length else [0.0]):
+            row = np.abs(starts + 1.5 - (start + offset + 1.25)).argmin()
+            np.testing.assert_allclose(np.atleast_2d(target)[i, 1], scores[row], atol=1e-3)
+            assert np.atleast_2d(vector)[i, 0] == 2 * row and np.atleast_1d(valid)[i] == 1
+    assert np.ptp(positions) > 20
+
+
+def test_the_teacher_ranks_the_chunks_at_their_position_in_the_file(tmp_path, monkeypatch):
+    seconds, call = 20, 8.75
+    starts = np.arange(0, seconds - 2.9, 1.25)
+    cache = write(tmp_path / "cache", ["c"], {"rec": (starts, [[0.9 if s == call else 0.1] for s in starts])})
+    (tmp_path / "c").mkdir()
+    ramp = np.arange(1, seconds * SR + 1) / (seconds * SR)
+    sf.write(tmp_path / "c" / "rec.wav", ramp, SR, subtype="DOUBLE")
+    cfg, _ = _worker_config(
+        ["c"], 1, sample_rate=SR, chunk_duration=2.5, random_offset=True, crop_policy="teacher",
+        teacher_cache=cache, teacher_weight=1.0,
+    )  # fmt: skip
+    for name in ("_worker_cfg", "_teacher", "_aux"):
+        monkeypatch.setattr(worker, name, getattr(worker, name))
+    worker._init_worker(cfg)
+    np.random.seed(0)
+    # A random 10 s of the 20 s are loaded, and nearly all of them hold the window with the call.
+    targets = [worker._process_file(str(tmp_path / "c" / "rec.wav"))[0][1][0] for _ in range(60)]
+    assert np.mean(np.array(targets) > 0.8) > 0.75
