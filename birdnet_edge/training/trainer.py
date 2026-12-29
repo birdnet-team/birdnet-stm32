@@ -4,8 +4,11 @@ import csv
 import json
 import os
 import shutil
+import zipfile
 from collections.abc import Callable
+from typing import NamedTuple
 
+import numpy as np
 import tensorflow as tf
 
 from birdnet_edge.training.masked_loss import ClippedAUC
@@ -150,6 +153,61 @@ def _truncate_history(csv_path: str, epoch: int) -> None:
         csv.writer(f).writerows(kept)
 
 
+class ResumePoint(NamedTuple):
+    """The checkpoint a resumed run starts from, its epoch, and the saved train state."""
+
+    path: str
+    epoch: int
+    state: dict
+
+
+def resume_point(checkpoint_path: str) -> ResumePoint | None:
+    """Where ``--resume`` continues the run at ``checkpoint_path``; ``None`` without a checkpoint.
+
+    Every epoch writes the last weights (``*_last.keras``) and then the train state, so a stopped run continues from
+    its last completed epoch. Without a matching last checkpoint (older runs) it is the best checkpoint and that
+    checkpoint's epoch, so the schedule and the history never run ahead of the weights.
+    """
+    state_path = checkpoint_path.replace(".keras", "_train_state.json")
+    last_path = checkpoint_path.replace(".keras", "_last.keras")
+    state: dict = {}
+    if os.path.isfile(state_path):
+        with open(state_path) as f:
+            state = json.load(f)
+    if os.path.isfile(last_path) and "last_epoch" in state and state["last_epoch"] == state["epoch"]:
+        return ResumePoint(last_path, int(state["epoch"]), state)
+    if os.path.isfile(checkpoint_path):
+        return ResumePoint(checkpoint_path, int(state.get("best_epoch", state.get("epoch", 0))), state)
+    return None
+
+
+def _training_variables(model: tf.keras.Model, checkpoint_model: tf.keras.Model) -> list:
+    """What a checkpoint does not hold: the optimizer's variables and the weights of training-only heads."""
+    saved = {id(v) for v in checkpoint_model.trainable_variables}
+    return [*model.optimizer.variables, *(v for v in model.trainable_variables if id(v) not in saved)]
+
+
+def _save_training_variables(path: str, epoch: int, variables: list) -> None:
+    with open(path + ".tmp", "wb") as f:
+        np.savez(f, epoch=epoch, **{str(i): v.numpy() for i, v in enumerate(variables)})
+    os.replace(path + ".tmp", path)
+
+
+def _load_training_variables(path: str, epoch: int, variables: list) -> bool:
+    """Restore what :func:`_save_training_variables` wrote for ``epoch``; ``False``, and no change, if it does not fit."""
+    try:
+        with np.load(path) as z:
+            values = [z[str(i)] for i in range(len(z.files) - 1)]
+            fits = int(z["epoch"]) == epoch
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+        return False
+    if not fits or [v.shape for v in values] != [tuple(v.shape) for v in variables]:
+        return False
+    for variable, value in zip(variables, values, strict=True):
+        variable.assign(value)
+    return True
+
+
 def train_model(
     model: tf.keras.Model,
     train_dataset: tf.data.Dataset,
@@ -211,7 +269,9 @@ def train_model(
         prepare_model: Called on the model before training, also on one a resume reloaded (training-only
             settings that the checkpoint does not carry).
         resume: If True, reload the model from the checkpoint and continue from
-            the recorded epoch (the learning-rate schedule is advanced to match).
+            the recorded epoch (see ``resume_point``), with the optimizer state and the weights of
+            training-only heads when their file is there. The learning-rate schedule and the best
+            value carry on. An epoch whose validation did not finish is scored first.
         extra_callbacks: Additional Keras callbacks (e.g. QAT callback).
         jit_compile: XLA-compile the training step (float training; not with fake-quant QAT models).
         checkpoint_model: Optional deployment model that shares weights with
@@ -239,6 +299,7 @@ def train_model(
 
     Raises:
         ValueError: If ``steps_per_epoch`` is not positive.
+        FileNotFoundError: ``resume`` without a checkpoint.
     """
     if steps_per_epoch is None or steps_per_epoch <= 0:
         raise ValueError("steps_per_epoch must be > 0")
@@ -250,38 +311,24 @@ def train_model(
 
     os.makedirs(os.path.dirname(checkpoint_path) or ".", exist_ok=True)
 
-    # Resume. Every epoch writes the last weights (``*_last.keras``) and then the train state, so a stopped run continues
-    # from its last completed epoch. Without a matching last checkpoint (older runs) it falls back to the best-only
-    # checkpoint and rewinds the epoch and the history CSV to that checkpoint's epoch, so the schedule and the history
-    # never run ahead of the weights. The best monitor value is carried over, so the first resumed epoch does not
-    # replace the best checkpoint unless it beats it.
     initial_epoch = 0
     state_path = checkpoint_path.replace(".keras", "_train_state.json")
     last_path = checkpoint_path.replace(".keras", "_last.keras")
+    optimizer_path = checkpoint_path.replace(".keras", "_last_optimizer.npz")
     csv_path = checkpoint_path.replace(".keras", "_history.csv")
     resume_best: float | None = None
     state: dict = {}
-    if resume and os.path.isfile(state_path):
-        with open(state_path) as f:
-            state = json.load(f)
-    if resume and os.path.isfile(last_path) and state.get("last_epoch") == state.get("epoch"):
-        print(f"[resume] Loading the last checkpoint {last_path}")
-        model = load_for_resume(last_path)
-        initial_epoch = int(state["epoch"])
+    if resume:
+        point = resume_point(checkpoint_path)
+        if point is None:
+            raise FileNotFoundError(f"No checkpoint to resume at {checkpoint_path}")
+        initial_epoch, state = point.epoch, point.state
         resume_best = state.get("best")
-        print(f"[resume] Resuming from epoch {initial_epoch}")
-    elif resume and os.path.isfile(checkpoint_path):
-        print(f"[resume] Loading model from {checkpoint_path}")
-        model = load_for_resume(checkpoint_path)
-        initial_epoch = int(state.get("best_epoch", state.get("epoch", 0)))
-        resume_best = state.get("best")
-        if "best_epoch" in state and state["best_epoch"] < state.get("epoch", 0):
-            print(
-                f"[resume] No last checkpoint for epoch {state['epoch']}: rewinding to the best checkpoint's epoch "
-                f"{initial_epoch}"
-            )
+        if initial_epoch < state.get("epoch", 0):
+            print(f"[resume] No last checkpoint for epoch {state['epoch']}: rewinding to the best checkpoint")
             _truncate_history(csv_path, initial_epoch)
-        print(f"[resume] Resuming from epoch {initial_epoch}")
+        print(f"[resume] Loading {point.path}, resuming from epoch {initial_epoch}")
+        model = load_for_resume(point.path)
 
     if prepare_model is not None:  # training-only settings outside the saved config, e.g. the raw SpecAugment
         prepare_model(model)
@@ -353,17 +400,45 @@ def train_model(
         jit_compile=jit_compile,
     )
 
-    class _SaveTrainState(tf.keras.callbacks.Callback):
-        """Save the last weights, then the epoch counter and the best checkpoint's epoch and value, for resume.
+    if resume and not checkpoint_managed:
+        model.optimizer.build(model.trainable_variables)
+        if _load_training_variables(
+            optimizer_path, initial_epoch, _training_variables(model, checkpoint_model or model)
+        ):
+            # The optimizer's own step count carries on: the schedule must not add the finished epochs again.
+            lr_schedule.offset_steps -= int(model.optimizer.iterations)
+            print("[resume] Restored the optimizer state")
+        else:
+            print(
+                f"[resume] No optimizer state for epoch {initial_epoch} in {optimizer_path}: the optimizer starts anew"
+            )
 
-        The last checkpoint goes first, so the state never names an epoch whose weights are not on disk. A run whose
-        checkpoints an external callback owns (QAT's INT8 selection) keeps only the state.
+    class _SaveTrainState(tf.keras.callbacks.Callback):
+        """Save what a resume needs: the last weights, the optimizer, the epoch and the best checkpoint's epoch and value.
+
+        The weights are saved before the epoch is validated, so an error in the validation does not lose them, and the
+        state says that the epoch has no score yet. They go first, so the state never names an epoch whose weights are
+        not on disk. A run whose checkpoints an external callback owns (QAT's INT8 selection) keeps only the state.
         """
 
         def __init__(self):
             super().__init__()
             self.best = resume_best
             self.best_epoch = state.get("best_epoch") if resume_best is not None else None
+            self.epoch = initial_epoch
+
+        def on_epoch_begin(self, epoch, logs=None):
+            self.epoch = epoch + 1
+
+        def on_test_begin(self, logs=None):
+            if checkpoint_managed:
+                return
+            target = checkpoint_model if checkpoint_model is not None else self.model
+            temporary = last_path.replace(".keras", ".tmp.keras")
+            target.save(temporary)
+            os.replace(temporary, last_path)
+            _save_training_variables(optimizer_path, self.epoch, _training_variables(self.model, target))
+            self._write(scored=False)
 
         def on_epoch_end(self, epoch, logs=None):
             value = (logs or {}).get(checkpoint_monitor)
@@ -373,14 +448,30 @@ def train_model(
                 and (self.best is None or (value > self.best if checkpoint_mode == "max" else value < self.best))
             ):
                 self.best, self.best_epoch = float(value), epoch + 1
-            new_state = {"epoch": epoch + 1}
+            self.epoch = epoch + 1
+            self._write(scored=True)
+
+        def _write(self, scored: bool):
+            new_state = {"epoch": self.epoch, "scored": scored}
             if self.best is not None:
                 new_state.update(best=self.best, best_epoch=self.best_epoch)
             if not checkpoint_managed:
-                (checkpoint_model if checkpoint_model is not None else self.model).save(last_path)
-                new_state["last_epoch"] = epoch + 1
-            with open(state_path, "w") as f:
+                new_state["last_epoch"] = self.epoch
+            with open(state_path + ".tmp", "w") as f:
                 json.dump(new_state, f)
+            os.replace(state_path + ".tmp", state_path)
+
+    class _ScoreResumedEpoch(tf.keras.callbacks.Callback):
+        """Validate the epoch a run resumes from when it stopped before that epoch had its score."""
+
+        def on_train_begin(self, logs=None):
+            if state.get("scored", True) or state["epoch"] != initial_epoch:
+                return
+            print(f"[resume] Epoch {initial_epoch} has no validation score yet")
+            logs = {}
+            for callback in callbacks:
+                if callback is not self:
+                    callback.on_epoch_end(initial_epoch - 1, logs)
 
     class _CSVHistoryLogger(tf.keras.callbacks.Callback):
         """Append per-epoch metrics to a CSV file alongside the checkpoint."""
@@ -392,11 +483,13 @@ def train_model(
 
         def on_epoch_end(self, epoch, logs=None):
             logs = logs or {}
-            import csv
-
             write_header = not self._header_written
+            fields = ["epoch"] + sorted(logs.keys())
+            if not write_header:
+                with open(self.csv_path, newline="") as f:
+                    fields = next(csv.reader(f), fields)
             with open(self.csv_path, "w" if write_header else "a", newline="") as f:
-                writer = csv.DictWriter(f, fieldnames=["epoch"] + sorted(logs.keys()))
+                writer = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
                 if write_header:
                     writer.writeheader()
                     self._header_written = True
@@ -462,6 +555,7 @@ def train_model(
         *([] if checkpoint_managed else [checkpoint_callback]),
         _SaveTrainState(),
         _CSVHistoryLogger(csv_path),
+        _ScoreResumedEpoch(),
     ]
     history = model.fit(
         train_dataset,

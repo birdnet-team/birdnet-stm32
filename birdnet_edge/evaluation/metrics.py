@@ -134,7 +134,11 @@ def _prepared_files(
         target = np.zeros((num_classes,), dtype=np.float32)
         if not is_noise:
             target[class_index[label_name]] = 1.0
-        return path, label_name, target, make_chunks_for_file(path, cfg, overlap)
+        chunks = make_chunks_for_file(path, cfg, overlap)
+        if not chunks:  # a second try, for a network disk that did not answer
+            time.sleep(0.5)
+            chunks = make_chunks_for_file(path, cfg, overlap)
+        return path, label_name, target, chunks
 
     workers = num_workers if num_workers is not None else min(8, os.cpu_count() or 1)
     if workers <= 1:

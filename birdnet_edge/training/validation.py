@@ -114,7 +114,11 @@ class FileCmap(tf.keras.callbacks.Callback):
             batch_size=self.batch_size,
         )
         if len(records) != len(self.files):
-            raise RuntimeError("Validation skipped files; refusing to change the selection manifest")
+            missing = sorted(set(self.files) - {record["file"] for record in records})
+            raise RuntimeError(
+                f"Validation could not read {len(missing)} of {len(self.files)} files, e.g. {', '.join(missing[:3])}; "
+                "refusing to change the selection manifest"
+            )
         return macro_cmap(labels, scores)
 
     def on_epoch_end(self, epoch, logs=None):
