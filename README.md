@@ -1,7 +1,7 @@
-# BirdNET-STM32
+# BirdNET Edge
 
 <p align="center">
-  <img src="birdnet-logo.png" alt="BirdNET Live" width="250"><br>
+  <img src="birdnet-logo.png" alt="BirdNET Edge logo" width="250"><br>
   <a href="LICENSE.md"><img src="https://img.shields.io/badge/code-MIT-green.svg" alt="Code license: MIT"></a>
   <a href="LICENSE-MODELS.md"><img src="https://img.shields.io/badge/models-Apache--2.0-green.svg" alt="Model license: Apache 2.0"></a>
   <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.12%2B-blue.svg?logo=python&logoColor=white" alt="Python 3.12+"></a>
@@ -12,121 +12,78 @@
   <a href="https://github.com/birdnet-team/birdnet-stm32/releases/latest"><img src="https://img.shields.io/badge/bird%20species-2%2C518-orange.svg" alt="Latest release: 2,518 bird species"></a>
 </p>
 
-Bird sound classifiers for the [STM32N6570-DK](https://www.st.com/en/evaluation-tools/stm32n6570-dk.html) development board. The models run on the board's neural processing unit (NPU).
+![How BirdNET Edge works: 2.5 s of sound pass a learned frontend, an EfficientNet-B0 backbone and a classifier in INT8 and give a score per species](docs/assets/header.png)
 
-**[Documentation](https://birdnet-team.github.io/birdnet-stm32)**: setup, pre-trained models, training, conversion, evaluation and deployment.
+<sub>Recording: site BIAL of [WABAD](https://zenodo.org/records/14191524).</sub>
 
-<img src="docs/assets/stm32n6570-dk.jpg" alt="STM32N6570-DK board" style="width: 100%;" />
-
-This repository holds:
-
-- pre-trained INT8 models for up to 2,518 bird species, published as release assets;
-- a training and conversion pipeline (Keras to INT8 TFLite) for your own species list;
-- firmware that reads WAV files from an SD card, runs the model on the NPU and reports detections over UART;
-- a [reference implementation](reference/) of the audio processing, in Python and C, for running the models on other devices.
-
-## Pre-trained models
-
-Each model takes 2.5 s of audio at 24 kHz. Download the bundle from its release page.
-
-| Model | Release | Classes | Compute per chunk | INT8 size |
-|---|---|---|---:|---:|
-| **`BirdNET_Tiny_N6_GLOBAL_3K_V2.6_Raw`** | [v2.6](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.6) (latest) | 2,518 bird species, 295 other animal species, 6 non-bird sounds | 69 ms | 8.0 MB |
-| `BirdNET_Tiny_N6_GLOBAL_1K_V2.4_Raw` | [v2.4](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.4) | 1,007 bird species, 6 non-bird sounds | 62 ms | 5.6 MB |
-| `BirdNET_Tiny_N6_GLOBAL_1K_V2.3_Raw` | [v2.3](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.3) | 1,007 bird species, 6 non-bird sounds | 91 ms | 13.2 MB |
-| `BirdNET_Tiny_N6_GLOBAL_1K_V2.0_Hybrid` | [v2.0](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.0) | 1,007 bird species, 6 non-bird sounds | 53 ms | 2.1 MB |
-
-- `_Raw` models take the waveform and run entirely on the NPU.
-- `_Hybrid` models take a spectrogram that the firmware computes on the Cortex-M55 (33 ms of the 53 ms).
-- 2.6 Raw has the most species and the best ranking of all releases. 2.4 Raw is the smallest raw model.
-- The engine and power-tool outputs of 2.6 Raw need a lower threshold than the other outputs.
-- 2.6 Raw needs firmware 2.5.0 or later.
-- The release also has eight regional models (Guatemala, Europe, North America, Central America, South America, Africa, Asia, Oceania) with 300 birds each: 59 ms, 4.7 MB. [`select-classes`](docs/conversion.md#smaller-models-for-a-place-or-a-species-list) cuts a model for any other place or species list.
-
-[Pre-trained Models](docs/pretrained-models.md) lists the bundle contents and all earlier models. [CHANGELOG.md](CHANGELOG.md) has the history of each release. Compute times are measured on the board with CPU and NPU at 400 MHz, without the audio read.
-
-### Benchmark
-
-[WABAD](https://zenodo.org/records/14191524) is a public passive acoustic monitoring benchmark with 61 sites on six continents. BirdNET Tiny is scored in INT8 as flashed, the other models in float, on the 665 species all of them cover.
+Small bird sound models for devices without a server. The same INT8 file runs on a PC and on the neural processing unit (NPU) of an STM32N6 microcontroller, the reference platform with complete firmware and a board test for every release. The Raspberry Pi and other NPUs are supported by the tools but not tested yet.
 
 ![WABAD precision-recall curves of BirdNET+ V3.0, BirdNET Tiny 2.6, Perch 2.0 and BirdNET V2.4](docs/assets/wabad_pr.png)
 
 ![WABAD AP against GMAC per second of audio](docs/assets/wabad_ap_vs_compute.png)
 
-[Benchmarks](docs/benchmarks.md) has the scores of every release, the curves by region, the non-bird outputs and the cost on the device.
+Scores on [WABAD](https://zenodo.org/records/14191524), a public benchmark with 61 sites on six continents, for the 665 species all four models cover. BirdNET Tiny 2.6 is this project's model in INT8, the others are float. [Benchmarks](https://birdnet-team.github.io/birdnet-stm32/benchmarks/) has the details.
 
-### Run a model on the board
+## Run it
 
-1. Install the toolchain (ST Edge AI Core 4.1, STM32CubeProgrammer, STM32CubeIDE, ARM GNU toolchain), copy `config.example.json` to `config.json` and fill in the tool paths. See the [deployment guide](https://birdnet-team.github.io/birdnet-stm32/deployment/).
-2. Format an SD card as FAT32, create an `audio/` directory at its root and copy 16-bit PCM `.wav` files into it. The sample rate must match `sample_rate` in `_model_config.json`; other files are skipped.
-3. Insert the card, connect the board over USB and run:
-
-   ```bash
-   BUNDLE=~/Downloads/<bundle>
-
-   python -m birdnet_stm32 board-test \
-     --model_path    "$BUNDLE"/*_INT8.tflite \
-     --model_config  "$BUNDLE"/*_model_config.json \
-     --labels        "$BUNDLE"/*_labels.txt
-   ```
-
-The command compiles the model for the NPU, flashes the board, runs inference on the first chunk of every WAV file on the card and prints the top predictions.
-
-The TFLite model, config and labels of a bundle are one contract. Keep them together and do not mix files across bundles. Models are licensed under the [Apache License 2.0](LICENSE-MODELS.md).
-
-## Run a model on another device
-
-[`reference/`](reference/) specifies the audio processing a model needs (windows, normalization, the hybrid STFT, logits, pooling) in one Python file without dependencies on this package, and the same frontend in portable C. It ships test vectors for every released model, so a port can be checked stage by stage:
+On a PC, a Mac or a 64-bit Raspberry Pi, with Python 3.12 or later:
 
 ```bash
-python reference/birdnet_tiny_reference.py --bundle <bundle-dir> --audio recording.wav --explain
-python reference/birdnet_tiny_reference.py --bundle <bundle-dir> \
-    --check-vectors reference/vectors/<bundle>.json
+python3 -m venv .venv && source .venv/bin/activate
+pip install https://github.com/birdnet-team/birdnet-stm32/archive/refs/heads/master.zip
+
+curl -LO https://github.com/birdnet-team/birdnet-stm32/releases/download/v2.6/BirdNET_Tiny_N6_GLOBAL_3K_V2.6_Raw.zip
+unzip BirdNET_Tiny_N6_GLOBAL_3K_V2.6_Raw.zip -d model
+
+python -m birdnet_stm32 detect recording.wav --bundle model/
 ```
 
-See [Reference Implementation](https://birdnet-team.github.io/birdnet-stm32/inference/).
+```text
+recording.wav (60.0 s)
+    start       end  score  species
+     0.00      2.50  0.951  Common Chiffchaff (Phylloscopus collybita)
+     0.00      2.50  0.636  Common Blackbird (Turdus merula)
+     0.00      2.50  0.558  Song Thrush (Turdus philomelos)
+```
 
-## Train your own model
+Folders, CSV files and a microphone work too: [Run on Audio](https://birdnet-team.github.io/birdnet-stm32/detect/).
+
+## Models
+
+| Model | Classes | INT8 size | PC, one core | STM32N6 |
+|---|---|---:|---:|---:|
+| **[2.6 Raw](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.6)** (latest) | 2,518 bird species, 295 other animal species, 6 non-bird sounds | 8.0 MB | 16 ms | 69 ms |
+| [2.6 Raw, regional](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.6) | 300 bird species of one of eight regions, up to 36 others | 4.7 MB | 16 ms | 59 ms |
+| [2.4 Raw](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.4) | 1,007 bird species, 6 non-bird sounds | 5.6 MB | 16 ms | 62 ms |
+| [2.3 Raw](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.3) | 1,007 bird species, 6 non-bird sounds | 13.2 MB | 27 ms | 91 ms |
+| [2.0 Hybrid](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.0) | 1,007 bird species, 6 non-bird sounds | 2.1 MB | 4 ms | 53 ms |
+
+Times are for one 2.5 s chunk, on an AMD Ryzen 7 3800X and on the STM32N6570-DK at 400 MHz. [Models](https://birdnet-team.github.io/birdnet-stm32/pretrained-models/) has all releases, the bundle contents and the precisions; [CHANGELOG.md](CHANGELOG.md) has the history.
+
+## Where it runs
+
+| Platform | Status | Guide |
+|---|---|---|
+| PC (Linux) | Measured | [PC and Raspberry Pi](https://birdnet-team.github.io/birdnet-stm32/platforms/pc-raspberry-pi/) |
+| Mac, Windows, Raspberry Pi 4 and 5 | Untested; the runtime supports them | [PC and Raspberry Pi](https://birdnet-team.github.io/birdnet-stm32/platforms/pc-raspberry-pi/) |
+| STM32N6570-DK | Measured, firmware included | [Board Quick Start](https://birdnet-team.github.io/birdnet-stm32/platforms/stm32n6/) |
+| Arm Ethos-U55, U65, U85 | Compiles, not run | [Coral and Ethos-U](https://birdnet-team.github.io/birdnet-stm32/platforms/coral-ethos-u/) |
+| Coral Edge TPU | Compiles in two parts, not run | [Coral and Ethos-U](https://birdnet-team.github.io/birdnet-stm32/platforms/coral-ethos-u/) |
+| Other devices | Reference code and test vectors | [Port to Another Device](https://birdnet-team.github.io/birdnet-stm32/porting/) |
+
+## Your own species or your own model
+
+[`select-classes`](https://birdnet-team.github.io/birdnet-stm32/species-lists/) cuts a model down to the species of a place or to your own list, without training.
+
+To train a model, put the audio into one folder per class, clone the repository, install it with `pip install -e ".[train]"` and run:
 
 ```bash
-# Install
-git clone https://github.com/birdnet-team/birdnet-stm32.git
-cd birdnet-stm32
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-
-# Train (defaults: raw frontend, 2.5 s chunks at 24 kHz)
-python -m birdnet_stm32 train \
-  --data_path_train data/train
-
-# Convert to INT8 TFLite
-python -m birdnet_stm32 convert \
-  --checkpoint_path checkpoints/best_model.keras \
-  --model_config checkpoints/best_model_model_config.json \
-  --data_path_train data/train
-
-# Evaluate
-python -m birdnet_stm32 evaluate \
-  --model_path checkpoints/best_model_quantized.tflite \
-  --model_config checkpoints/best_model_model_config.json \
-  --data_path_test data/test --pooling lme
-
-# Deploy to the STM32N6570-DK (requires config.json; see config.example.json)
-python -m birdnet_stm32 deploy
-
-# Run the firmware on the board (requires an SD card with test audio)
-python -m birdnet_stm32 board-test
+python -m birdnet_stm32 train --data_path_train data/train
+python -m birdnet_stm32 convert --checkpoint_path checkpoints/best_model.keras \
+  --model_config checkpoints/best_model_model_config.json --data_path_train data/train
 ```
 
-Training data is one folder of `.wav` files per class. Guides:
-
-| Step | Guide |
-|---|---|
-| Prepare data | [Dataset Preparation](https://birdnet-team.github.io/birdnet-stm32/dataset/) |
-| Train | [Training](https://birdnet-team.github.io/birdnet-stm32/training/) |
-| Quantize | [Model Conversion](https://birdnet-team.github.io/birdnet-stm32/conversion/) |
-| Score | [Evaluation](https://birdnet-team.github.io/birdnet-stm32/evaluation/) |
-| Flash and test | [Deployment](https://birdnet-team.github.io/birdnet-stm32/deployment/) and [Firmware](https://birdnet-team.github.io/birdnet-stm32/firmware/) |
+See [Train a Model](https://birdnet-team.github.io/birdnet-stm32/train/).
 
 ## License
 
