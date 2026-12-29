@@ -76,7 +76,7 @@ model:
 - **One semantic unit per commit.** Do not mix unrelated changes.
 - **One-line commit messages** in imperative mood:
   - Good: `Add lme pooling to evaluation pipeline`
-  - Good: `Fix channel alignment in hybrid frontend`
+  - Good: `Fix channel alignment in the filterbank`
   - Bad: `Updated some stuff`
   - Bad: `WIP`
 
