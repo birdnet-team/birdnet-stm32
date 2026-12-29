@@ -64,7 +64,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Benchmarks](docs/benchmarks.md#cost-on-the-device).
 - `train --input_lengths`: trains on several input lengths, one per batch. Inputs
   above 3 s are scored in 2.5 s stretches, each with the teacher target of its own
-  position. See [Input lengths](docs/training.md#input-lengths).
+  position; the label of the recording counts in the stretch where the teacher hears
+  it best. See [Input lengths](docs/training.md#input-lengths).
 - `train --validation_3s`: also scores validation on 3 s windows after every epoch.
 - `train --audio_rounding`: rounds a share of the training inputs to the 8-bit grid
   of the converted model's input, optionally with weak noise before the rounding.
@@ -82,6 +83,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   labels belong to; training chunks are drawn there.
 - `train` accepts a `--chunk_duration` of 65,536 samples or more, which the STM32N6
   does not take; it prints a warning.
+- `train` refuses validation files that are also training files (same name and
+  content), a `--checkpoint_path` that already holds a run (unless `--resume` is
+  given), and `--init_checkpoint` with 2 epochs or fewer, which selected no
+  checkpoint.
+- `train` writes its options to `<checkpoint>_train_options.json`.
+
+### Fixed
+
+- `train` stops when more than 1% of the files of a pass give no audio, and prints
+  their number every epoch. A lost disk took its species out of the training without
+  a message, and a loader without any readable file waited forever.
+- A file that never answers no longer costs the files behind it in the queue. Its
+  time counts from the moment a worker takes it.
+- `--resume` goes on with the files that the stopped run had not drawn. The rotation
+  through large classes started again at every resume. It also restores the optimizer
+  state and the weights of the training-only heads, from
+  `<checkpoint>_last_optimizer.npz`; a run without that file resumes as before.
+- `--resume` without a checkpoint is a complete new run. It skipped the normalization
+  of the filterbank.
+- The weights of an epoch are saved before its validation, and a resumed run repeats a
+  validation that failed.
+- Loader workers draw different random numbers. All of them had the same crop offsets
+  in the same order.
+- A chunk is drawn on the labeled part of its clip with `--crop_policy energy` too, and
+  in clips longer than `--max_duration`.
+- Chunks are peak-normalized after the Opus round trip, as inference normalizes its
+  input. A chunk that loses more than 90% of its energy stays uncoded.
+- A class above the per-epoch cap repeats no file in the pass where its rotation starts
+  again.
+- `--init_checkpoint` applies `--dropout` and `--drop_connect`, and trains in mixed
+  precision on a GPU. It kept the rates of the loaded model and ran in float32.
 
 ## [2.6.0] - 2026-12-29
 

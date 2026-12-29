@@ -33,7 +33,10 @@ Training writes these files next to the checkpoint:
 | `my_model_labels.txt` | Ordered class names |
 | `my_model_history.csv` | Metrics per epoch |
 | `my_model_curves.png` | Loss and validation cMAP curves |
+| `my_model_last.keras` | Weights of the last epoch |
+| `my_model_last_optimizer.npz` | Optimizer state of the last epoch, for `--resume` |
 | `my_model_train_state.json` | Epoch counter for `--resume` |
+| `my_model_train_options.json` | All options of the run |
 
 ## Release pipeline
 
@@ -164,7 +167,9 @@ through the network in one pass, peak-normalized once.
 - **SpecAugment.** The frontend's in-model spectrogram is masked during float
   training only; the exported model has no masking.
 - **Opus round trip.** Bitrate (12 to 48 kbit/s), rate control, application,
-  frame length, bandwidth and complexity are drawn per chunk. It prepares the
+  frame length, bandwidth and complexity are drawn per chunk. The coded chunk is
+  peak-normalized again. A chunk that loses more than 90% of its energy (about 3%
+  of the coded ones) stays uncoded. It prepares the
   model for audio sent over a narrowband link. It needs the libopus system
   library (Debian/Ubuntu: `libopus0`) and teacher embeddings in the cache.
 - **Audio rounding.** An INT8 model rounds its input to 256 levels.
@@ -262,7 +267,9 @@ does not select checkpoints.
 ### Reproducibility
 
 Training sets all random seeds (Python, NumPy, TensorFlow) and enables
-`TF_DETERMINISTIC_OPS`. Change the seed with `--seed` (default 42).
+`TF_DETERMINISTIC_OPS`. Change the seed with `--seed` (default 42). The seed fixes
+the files of every pass and their order. With several loader workers the order in
+which chunks reach the batches, and so the crop of a file, depends on their speed.
 
 ### Mixed precision and XLA
 
@@ -283,7 +290,17 @@ python -m birdnet_edge train --epochs 30 --checkpoint_path ckpt/model.keras ...
 python -m birdnet_edge train --epochs 50 --resume --checkpoint_path ckpt/model.keras ...
 ```
 
-`--init_checkpoint` starts a run at epoch 0 from another model's weights.
+A resumed run goes on with the files, the learning rate and the optimizer state of
+the stopped one. The files are those of the uninterrupted run, apart from up to
+about 1,000 around the stop that were loaded but not trained. The first start may
+have `--resume` too: without a checkpoint it is a new run. Without `--resume`,
+training refuses a `--checkpoint_path` that already holds a run.
+
+An epoch's weights are saved before its validation. When the validation fails, for
+example on an unreadable file, `--resume` repeats it.
+
+`--init_checkpoint` starts a run at epoch 0 from another model's weights. Dropout
+and stochastic depth follow the options of the new run.
 
 ### Quantization-Aware Training (QAT)
 
@@ -463,6 +480,14 @@ parallel.
   decode of a long recording; the chunks go through a shuffled in-memory
   reservoir.
 - `--prefetch_batches`: queued batches; higher uses more RAM.
+
+Every epoch prints how many files gave no audio, with a few paths. Such a file is
+left out. Training stops when they are more than 1% of the files of a pass, for
+example because a disk is gone; fix the cause and continue with `--resume`. A file
+that keeps a worker longer than 120 s counts as one of them.
+
+Training also refuses validation files that are in the training folder: files with
+the same name and content, in any class.
 
 Training checks the available host memory every 25 batches. It stops before
 available RAM falls below a reserve of 20% of host RAM (between 2 and 12 GiB).
