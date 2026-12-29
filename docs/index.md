@@ -1,71 +1,42 @@
-# BirdNET-STM32
+# BirdNET Edge
 
-Bird sound classifiers for the
-[STM32N6570-DK](https://www.st.com/en/evaluation-tools/stm32n6570-dk.html)
-development board. The models run on the board's neural processing unit (NPU).
+![How BirdNET Edge works: 2.5 s of sound pass a learned frontend, an EfficientNet-B0 backbone and a classifier in INT8 and give a score per species](assets/header.png)
 
-```mermaid
-flowchart LR
-    A["Train\nKeras model"] --> B["Quantize\nINT8 TFLite"] --> C["Deploy\nSTM32N6 NPU"]
-```
+*Recording: site BIAL of [WABAD](https://zenodo.org/records/14191524).*
 
-## Pre-trained models
+Small bird sound models for devices without a server. The same INT8 file runs on a PC and on the neural processing unit (NPU) of an STM32N6 microcontroller, the reference platform with complete firmware and a board test for every release. The Raspberry Pi and other NPUs are supported by the tools but not tested yet.
+
+## Where to start
+
+| Task | Page |
+|---|---|
+| Find birds in recordings on a PC, a Mac or a Raspberry Pi | [Quick Start](getting-started.md) |
+| Choose a model | [Models](pretrained-models.md), [Benchmarks](benchmarks.md) |
+| Cut a model for a place or a species list | [Species Lists and Places](species-lists.md) |
+| Run a model on the STM32N6570-DK board | [Board Quick Start](platforms/stm32n6/index.md) |
+| Run a model on another device | [Platforms](platforms/index.md), [Port to Another Device](porting.md) |
+| Train a model on your own data | [Train a Model](train.md) |
+
+## Models
 
 Each model takes 2.5 s of audio at 24 kHz.
 
-| Model | Classes | Compute per chunk | INT8 size |
-|---|---|---:|---:|
-| **2.6 Raw** (latest) | 2,518 bird species, 295 other animal species, 6 non-bird sounds | 69 ms | 8.0 MB |
-| 2.4 Raw | 1,007 bird species, 6 non-bird sounds | 62 ms | 5.6 MB |
-| 2.3 Raw | 1,007 bird species, 6 non-bird sounds | 91 ms | 13.2 MB |
-| 2.0 Hybrid | 1,007 bird species, 6 non-bird sounds | 53 ms | 2.1 MB |
+| Model | Classes | INT8 size | PC, one core | STM32N6 |
+|---|---|---:|---:|---:|
+| **[2.6 Raw](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.6)** (latest) | 2,518 bird species, 295 other animal species, 6 non-bird sounds | 8.0 MB | 16 ms | 69 ms |
+| [2.6 Raw, regional](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.6) | 300 bird species of one of eight regions, up to 36 others | 4.7 MB | 16 ms | 59 ms |
+| [2.4 Raw](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.4) | 1,007 bird species, 6 non-bird sounds | 5.6 MB | 16 ms | 62 ms |
+| [2.3 Raw](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.3) | 1,007 bird species, 6 non-bird sounds | 13.2 MB | 27 ms | 91 ms |
+| [2.0 Hybrid](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.0) | 1,007 bird species, 6 non-bird sounds | 2.1 MB | 4 ms | 53 ms |
 
-Raw models run entirely on the NPU. The hybrid model takes a spectrogram that
-the firmware computes on the Cortex-M55.
-
-[Pre-trained Models](pretrained-models.md) has the download links, the bundle
-contents, the benchmark results and the steps to run a model on the board.
-
-## Train your own model
-
-```bash
-# Clone and install
-git clone https://github.com/birdnet-team/birdnet-stm32.git
-cd birdnet-stm32
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-
-# Train (defaults: raw frontend, 2.5 s chunks at 24 kHz)
-python -m birdnet_stm32 train --data_path_train data/train
-
-# Convert to INT8 TFLite
-python -m birdnet_stm32 convert \
-  --checkpoint_path checkpoints/best_model.keras \
-  --model_config checkpoints/best_model_model_config.json \
-  --data_path_train data/train
-
-# Evaluate
-python -m birdnet_stm32 evaluate \
-  --model_path checkpoints/best_model_quantized.tflite \
-  --model_config checkpoints/best_model_model_config.json \
-  --data_path_test data/test
-```
-
-| Step | Guide |
-|---|---|
-| Install | [Getting Started](getting-started.md) |
-| Prepare data | [Dataset Preparation](dataset.md) |
-| Train | [Training](training.md) |
-| Quantize | [Model Conversion](conversion.md) |
-| Score | [Evaluation](evaluation.md) |
-| Flash and test | [Deployment](deployment.md), [Firmware](firmware/index.md) |
-| Run on another device | [Reference Implementation](inference.md) |
+Times are for one 2.5 s chunk; [Benchmarks](benchmarks.md#cost-on-the-device)
+has the conditions.
 
 ## Features
 
 - Three audio frontends: `raw` (waveform into a learned filterbank, default),
   `hybrid` (linear STFT into a learned mel mixer) and `librosa` (precomputed
-  mel). The firmware supports all three.
+  mel).
 - Three backbones: N6-B0 (`efficientnet_b0_n6`, default), a wider N6-B0
   (`efficientnet_b0_n6w`) and a DS-CNN (`dscnn`). See
   [Training](training.md#model-architecture).
@@ -73,14 +44,14 @@ python -m birdnet_stm32 evaluate \
   optional quantization-aware fine-tuning (`--qat`).
 - Evaluation with ROC-AUC, cmAP, F1, per-species AP, DET curves and HTML
   reports.
-- Deployment from the CLI: compile with `stedgeai`, flash over serial, validate
-  on the board.
+- Firmware for the STM32N6570-DK that supports all three frontends.
 
 ## Project layout
 
 ```
 birdnet_stm32/      # Python package
   cli/              # CLI subcommands
+  detection.py      # Runs a converted model on audio, without TensorFlow
   models/           # Backbones, frontend, magnitude scaling, profiler
   audio/            # Audio I/O, spectrogram, augmentation
   training/         # Trainer, QAT, distillation losses, linear probing
@@ -95,5 +66,5 @@ docs/               # This documentation
 All commands use one entry point:
 
 ```bash
-python -m birdnet_stm32 {train,finetune-head,equalize,convert,select-classes,evaluate,measure-operational,deploy,board-test}
+python -m birdnet_stm32 {detect,select-classes,train,finetune-head,equalize,convert,evaluate,measure-operational,deploy,board-test}
 ```

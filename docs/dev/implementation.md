@@ -39,46 +39,9 @@ small magnitudes. Quantizing model inputs to INT8 would:
 The pipeline uses float32 inputs and outputs with INT8 internal weights and
 activations.
 
-## N6 NPU operator coverage
+## N6 NPU operators and channel alignment
 
-The STM32N6 Neural-ART NPU supports a subset of TFLite operators. Verified
-compatible ops (as of X-CUBE-AI 10.2):
-
-| Category | Supported operators |
-|---|---|
-| Convolution | Conv2D, DepthwiseConv2D |
-| Normalization | BatchNormalization (fused into conv) |
-| Activation | ReLU, ReLU6, Sigmoid |
-| Pooling | GlobalAveragePooling2D, AveragePooling2D, MaxPooling2D |
-| Arithmetic | Add, Multiply |
-| Reshape | Reshape, Flatten |
-| Linear | Dense (MatMul + BiasAdd) |
-| Other | Concatenate, Pad |
-
-!!! danger "Always verify with stedgeai"
-    This table is a guideline. Always run `stedgeai analyze` on your TFLite
-    model before attempting deployment. Op support can change between
-    X-CUBE-AI versions.
-
-### Known unsupported ops
-
-- `Softmax` — use `Sigmoid` for multi-label classification instead
-- `LayerNormalization` — use `BatchNormalization`
-- `GRU` / `LSTM` — no recurrent op support
-- `ResizeBilinear` / `ResizeNearestNeighbor` — no upsampling
-- `Exp`, `Log`, `Pow` — no transcendental math
-
-## Channel alignment
-
-The N6 NPU vectorizes computation in groups of 8 channels. The model builder
-enforces this via `_make_divisible(channels, 8)` in
-`birdnet_stm32/models/blocks.py`.
-
-When `alpha=0.25`, stage 1 gets `64 × 0.25 = 16` channels (aligned).
-When `alpha=0.1`, stage 1 would get `64 × 0.1 = 6.4` → rounded to `8`.
-
-Misaligned channels either waste compute (the NPU pads to the next multiple
-of 8) or fail compilation entirely.
+See [Limits of the Chip](../platforms/stm32n6/limits.md).
 
 ## QAT implementation
 

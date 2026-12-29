@@ -4,7 +4,7 @@ How to prepare a software release and its model assets.
 
 ## Versioning
 
-BirdNET-STM32 follows [Semantic Versioning](https://semver.org/):
+BirdNET Edge follows [Semantic Versioning](https://semver.org/):
 
 - **MAJOR**: breaking CLI, configuration, firmware, or model-contract changes;
 - **MINOR**: backward-compatible features;
@@ -78,7 +78,7 @@ the following:
 6. Run `stedgeai analyze` or `stedgeai generate` for the STM32N6 target and
    retain its compatibility/memory report. Release gates run on ST
    Edge AI Core 4.1 with the epoch controller (see
-   [Deployment](../deployment.md#step-1-install-st-edge-ai-core)); steps 6–8
+   [Deployment](../platforms/stm32n6/deployment.md#step-1-install-st-edge-ai-core)); steps 6–8
    must all use the same core version, which the report header records.
 7. Run `stedgeai validate --mode target` on the physical board and retain the
    cross-accuracy report. **The gate is `cos >= 0.99` and `mae <= 1/256`
@@ -95,7 +95,7 @@ the following:
     A model can flash, execute every epoch, report plausible NPU timings and
     compute wrong values. On background audio a broken model and a working one
     both return low scores. See
-    [Audio Frontends](audio-frontends.md#npu-defects-the-raw-frontend-works-around).
+    [Limits of the Chip](../platforms/stm32n6/limits.md#wrong-results-without-an-error).
 
     Build the board's audio set from files the host model classifies
     confidently, and record the host prediction per file next to the board's.

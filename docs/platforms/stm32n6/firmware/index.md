@@ -7,7 +7,7 @@ frontend, runs the model on the NPU and reports detections over UART.
 
 Everything runs on the board: there is no host preprocessing, no streaming and
 no RTOS. The firmware is the integration test for the pipeline from audio to
-classification. 2.5 and 2.6 Raw need firmware 2.5.0 or later.
+classification.
 
 ## At a Glance
 
@@ -47,7 +47,7 @@ For each `.wav` file on the SD card:
 ## Timing
 
 Measured with the 1.5 models at the default 400 MHz clock profile, 24 kHz, one
-2.5 s chunk per file. [Benchmarks](../benchmarks.md#cost-on-the-device)
+2.5 s chunk per file. [Benchmarks](../../../benchmarks.md#cost-on-the-device)
 lists the times of every released model.
 
 | Stage | Hybrid (256 × 384 input) | Raw | Notes |

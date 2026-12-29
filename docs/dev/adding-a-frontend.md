@@ -51,10 +51,7 @@ The data generator must produce inputs in the exact shape the model expects.
 
 Before merging, verify:
 
-- [ ] All ops are in the [N6 NPU supported set](implementation.md#n6-npu-operator-coverage)
-- [ ] Channel counts are multiples of 8
-- [ ] Input size does not exceed the 16-bit activation limit (65,536 elements)
-- [ ] Run `stedgeai analyze` on the exported TFLite model
+- [ ] The [checklist for the STM32N6](../platforms/stm32n6/limits.md#checklist-for-a-new-model-or-frontend) passes
 - [ ] Cosine similarity > 0.95 after PTQ
 
 ### 7. Add tests

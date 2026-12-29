@@ -34,9 +34,7 @@ The M55 is an Armv8.1-M core with:
 
 The NPU is a hardware accelerator for INT8 convolutional neural networks:
 
-- **Supported operators**: Conv2D, DepthwiseConv2D, Dense, Pool (avg/max), Add,
-  ReLU/ReLU6, Softmax, Reshape, and more. Run `stedgeai analyze` on your model
-  to check operator compatibility.
+- **Supported operators**: see [Limits of the Chip](../limits.md#operators).
 - **Memory access**: operates on its own SRAM banks (npuRAM1–6) with DMA-like
   data movement. The CPU communicates with the NPU via the **LL_ATON** runtime
   API.
@@ -46,10 +44,6 @@ The NPU is a hardware accelerator for INT8 convolutional neural networks:
 - **Activations**: live in npuRAM (internal SRAM), not external memory. The
   activation scratch size depends on the model topology and is reported by
   `stedgeai analyze`.
-
-!!! tip "Check NPU compatibility"
-    Run `stedgeai analyze` on every changed model to check that the NPU
-    supports all of its operators.
 
 ## Memory Map
 

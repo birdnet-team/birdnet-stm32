@@ -1,0 +1,49 @@
+# PC and Raspberry Pi
+
+[`detect`](../detect.md) runs the models on the CPU with
+[LiteRT](https://ai.google.dev/edge/litert) (`ai-edge-litert`), the successor
+of `tflite-runtime`. [Quick Start](../getting-started.md) has the installation.
+
+| System | Runtime package | Status |
+|---|---|---|
+| Linux, x86-64 | yes | Measured |
+| Linux, 64-bit Arm (Raspberry Pi OS 64-bit) | yes | Untested |
+| macOS, Apple silicon | yes | Untested |
+| Windows, x86-64 and Arm | yes | Untested |
+| macOS, Intel; Linux, 32-bit Arm | no | Not supported |
+
+`detect` takes the first runtime it finds: `ai_edge_litert`, `tflite_runtime`,
+then TensorFlow.
+
+## Times on a PC
+
+Median of 40 runs after 5 warm-up runs, for one 2.5 s chunk, INT8, on an AMD
+Ryzen 7 3800X with LiteRT 2.5.0. The hybrid time includes 0.5 ms for the
+spectrogram.
+
+| Model | One thread | Four threads |
+|---|---:|---:|
+| 2.6 Raw | 15.6 ms | 5.7 ms |
+| 2.6 Raw, regional | 15.8 ms | 5.7 ms |
+| 2.4 Raw | 15.6 ms | 5.7 ms |
+| 2.3 Raw | 26.7 ms | 8.9 ms |
+| 2.0 Hybrid | 3.8 ms | 1.5 ms |
+| 1.9 Raw | 5.4 ms | 2.2 ms |
+
+A recording is scored in windows that overlap by half, so one hour of audio has
+2,879 windows: about 45 s of computing on one core with 2.6 Raw.
+
+## Raspberry Pi
+
+The models have not been run on a Raspberry Pi yet, so there are no times. What
+is known from the packages:
+
+- A 64-bit system is needed. The runtime has no 32-bit packages.
+- Python 3.12 or later is needed. Raspberry Pi OS based on Debian 13 has
+  Python 3.13; the release based on Debian 12 has 3.11.
+- `detect --microphone` needs the `microphone` extra and `libportaudio2`.
+
+To check an installation, run the [test vectors](../porting.md#test-vectors)
+and `detect` on a recording. A report with the board, the time that `detect`
+prints and the result of the test vectors is welcome as a
+[GitHub issue](https://github.com/birdnet-team/birdnet-stm32/issues).

@@ -61,9 +61,7 @@ Your model **must** satisfy these constraints:
 
 | Constraint | Requirement |
 |---|---|
-| Channel alignment | All channel counts must be multiples of 8 |
-| Supported ops | Only ops in the [N6 supported set](implementation.md#n6-npu-operator-coverage) |
-| Activation memory | Intermediate activations must fit in NPU SRAM |
+| Chip limits | Operators, channel counts, strides and memory as in [Limits of the Chip](../platforms/stm32n6/limits.md) |
 | Output activation | Use `sigmoid` (not `softmax`) for multi-label classification |
 | No FakeQuant ops | Model must be standard Keras — no QAT artifacts |
 

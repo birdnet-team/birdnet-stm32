@@ -1,6 +1,6 @@
 # License and Acceptable Use
 
-BirdNET-STM32 has two licenses: one for the source code and one for the
+BirdNET Edge has two licenses: one for the source code and one for the
 trained models.
 
 ## Source code — MIT

@@ -1,6 +1,7 @@
 # Evaluation
 
-`evaluate` scores a trained or quantized model on a test dataset.
+`evaluate` scores a trained or quantized model on a test dataset. To list the
+detections in a recording instead, use [`detect`](detect.md).
 
 ## Basic usage
 
@@ -166,7 +167,8 @@ statistics to the metrics output:
 
 !!! note "Host timing"
     Latency is measured on the host. For on-device timing, use `board-test`
-    (see [Deployment](deployment.md#board-test)).
+    (see
+    [Board test](platforms/stm32n6/deployment.md#board-test)).
 
 ## Benchmark mode
 

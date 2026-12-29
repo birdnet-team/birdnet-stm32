@@ -82,17 +82,18 @@ For `hybrid` and `librosa` models, skip step 3. The released hybrid models also 
 
 | Frontend | Input to model | Description |
 |---|---|---|
-| `raw` (default) | Peak-normalized waveform | The model computes its spectrogram with a trainable Gabor filterbank. The whole pipeline runs on the NPU. |
-| `hybrid` | Linear magnitude STFT | The model applies a learned mel mixer and magnitude scaling. The STFT runs outside the model (host, or the Cortex-M55). |
+| `raw` (default) | Peak-normalized waveform | The model computes its spectrogram with a trainable Gabor filterbank, so the whole pipeline is one model. |
+| `hybrid` | Linear magnitude STFT | The model applies a learned mel mixer and magnitude scaling. The STFT runs outside the model. |
 | `librosa` | Mel spectrogram | The mel spectrogram is computed outside the model. |
 
 `hybrid` and `librosa` inputs are specified in
 [Spectrogram Input](dev/spectrogram-input.md). `--input_compression` (`sqrt`,
 `log`) compresses them before the model quantizes its input.
 
-!!! warning "Raw frontend memory limit"
-    The raw input must contain fewer than 65,536 samples. At 24 kHz, use a
-    chunk no longer than about 2.7 seconds; 2.5 seconds is the tested setting.
+!!! warning "Length of a raw chunk"
+    `train` refuses raw chunks of 65,536 samples or more, about 2.7 s at 24 kHz.
+    This is a [limit of the STM32N6](platforms/stm32n6/limits.md#summary);
+    2.5 s is the tested setting.
 
 ## Magnitude scaling
 
@@ -105,11 +106,14 @@ For `hybrid` and `librosa` models, skip step 3. The released hybrid models also 
 
 `--backbone` picks the network behind the frontend.
 
-| Backbone | Parameters | MACs | NPU time per chunk | Description |
-|---|---:|---:|---:|---|
-| `efficientnet_b0_n6` (default) | 4.9 M | 539 M | 62 ms | N6-B0: EfficientNet-B0 with ReLU6, no squeeze-and-excite and a bounded residual stream |
-| `efficientnet_b0_n6w` | 12.1 M | 1.18 G | 91 ms | N6-B0 with expansion 4 in stages 2–4 and the residual stream doubled in stages 4–6 |
-| `dscnn` | configurable | | | Depthwise-separable CNN with four stages |
+| Backbone | Parameters | MACs | PC, one core | STM32N6 | Description |
+|---|---:|---:|---:|---:|---|
+| `efficientnet_b0_n6` (default) | 4.9 M | 539 M | 16 ms | 62 ms | N6-B0: EfficientNet-B0 with ReLU6, no squeeze-and-excite and a bounded residual stream |
+| `efficientnet_b0_n6w` | 12.1 M | 1.18 G | 27 ms | 91 ms | N6-B0 with expansion 4 in stages 2–4 and the residual stream doubled in stages 4–6 |
+| `dscnn` | configurable | | | | Depthwise-separable CNN with four stages |
+
+Times are per 2.5 s chunk with 1,013 outputs; see
+[Benchmarks](benchmarks.md#cost-on-the-device) for the conditions.
 
 N6-B0 runs at 128 bands (`--num_mels`) into a 1,280-channel top convolution
 (`--embeddings_size`).
@@ -120,11 +124,9 @@ Options for the EfficientNet backbones:
   `expand,kernel,repeats,channels,stride` group per stage, separated by `/`.
   N6-B0 at half depth is
   `1,3,1,16,1/6,3,1,24,2/6,5,1,40,2/6,3,2,80,2/6,5,2,112,1/6,5,2,192,2/6,3,1,320,1`.
-  Strides other than 1 and 2 are refused: they run on the Cortex-M55 instead of
-  the NPU.
+  Strides other than 1 and 2 are refused.
 - `--attention_stages`: stages (1-based) followed by a channel-attention block
-  (cross-covariance attention, heads of 32 channels). Its L2 norm runs in float
-  on the Cortex-M55, which adds inference time.
+  (cross-covariance attention, heads of 32 channels).
 
 Options for `dscnn`:
 
@@ -136,7 +138,9 @@ Options for `dscnn`:
   When the last stage is as wide as `--embeddings_size`, the separate 1 × 1
   embedding convolution is left out.
 
-Channel counts are rounded to multiples of 8, which the NPU needs.
+Channel counts are rounded to multiples of 8. The strides, the channel counts
+and the cost of attention follow from the
+[limits of the STM32N6](platforms/stm32n6/limits.md).
 
 ## Training options
 
@@ -329,7 +333,7 @@ from the CSV co-occur with everything.
 
 The raw model computes its filterbank twice: once as it is and once at gain 16,
 clamped to ±1. The two are mixed per band into a knee compressor, so quiet
-audio keeps its resolution in INT8. Everything stays on the NPU.
+audio keeps its resolution in INT8.
 `--raw_exposure_gain` sets the gain (default 16); 1 turns the second exposure
 off.
 
@@ -384,7 +388,7 @@ device. See
 | `--max_duration` | 60 | Max seconds to load per file |
 | `--audio_frontend` | raw | `raw`, `hybrid`, or `librosa` |
 | `--mag_scale` | pwl | `pwl` or `none` |
-| `--input_compression` | none | `none`, `sqrt` or `log`: compress a `librosa`/`hybrid` spectrogram before its first INT8 quantization; the firmware applies the same compression |
+| `--input_compression` | none | `none`, `sqrt` or `log`: compress a `librosa`/`hybrid` spectrogram before its first INT8 quantization; the config records it, and the caller applies the same |
 | `--embeddings_size` | 1280 | Embedding channels before the head |
 | `--alpha` | 1.5 | Model width scaling |
 | `--depth_multiplier` | 1 | Block repeats per stage |

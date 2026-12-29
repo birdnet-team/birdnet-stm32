@@ -99,14 +99,8 @@ The calibration dataset:
 
 ## Channel alignment
 
-The N6 NPU vectorizes computation in groups of 8 channels. Misaligned channel
-counts either:
-
-- Waste compute cycles (padding to next multiple of 8)
-- Fail compilation entirely
-
-The model builder enforces alignment via `_make_divisible(channels, 8)`. When
-adding new layers or architectures, always maintain this constraint.
+Keep channel counts at multiples of 8; see
+[Limits of the Chip](../platforms/stm32n6/limits.md#channel-alignment).
 
 ## Validation workflow
 

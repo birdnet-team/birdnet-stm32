@@ -1,55 +1,26 @@
-# Reference Implementation
+# Input and Output Contract
 
 A released bundle is a TFLite model plus the constants needed to feed it. This
-page specifies every step between an audio file and a detection, and how to
-check a port.
+page specifies every step between an audio file and a detection.
 
-The specification is implemented in
-[`reference/birdnet_tiny_reference.py`](https://github.com/birdnet-team/birdnet-stm32/blob/master/reference/birdnet_tiny_reference.py):
-one file that needs NumPy, SoundFile and TensorFlow Lite and nothing from this
-package. The
-[`reference/`](https://github.com/birdnet-team/birdnet-stm32/tree/master/reference)
-directory also holds:
-
-- the same frontend in portable C
-  ([`reference/c/`](https://github.com/birdnet-team/birdnet-stm32/tree/master/reference/c)):
-  windows, peak normalization and the hybrid STFT through CMSIS-DSP,
-- a synthetic test recording,
-- the value of every intermediate stage on that recording, for each released
-  bundle.
-
-```bash
-# Run a bundle on a recording; --explain prints each stage's shape and range
-python reference/birdnet_tiny_reference.py --bundle <bundle-dir> --audio recording.wav --explain
-
-# Check an implementation stage by stage against the recorded test vectors
-python reference/birdnet_tiny_reference.py --bundle <bundle-dir> \
-    --check-vectors reference/vectors/<bundle>.json
-
-# Keep every intermediate as .npy, to compare with your own
-python reference/birdnet_tiny_reference.py --bundle <bundle-dir> --audio recording.wav --dump stages/
-
-# The C frontend: build on a host, run on the test signal, check every stage
-make -C reference/c
-reference/c/frontend_cli reference/vectors/test_signal.wav hybrid 2.5 512 384 sqrt > stages.jsonl
-python reference/birdnet_tiny_reference.py \
-    --check-vectors reference/vectors/BirdNET_Tiny_N6_USNE_90_V1.8_Hybrid.json --stages stages.jsonl
-```
-
-A bundle directory is the unpacked release zip; the script reads its
-`*_INT8.tflite`, `*_model_config.json` and `*_labels.txt`.
+[`detect`](detect.md) does all of this. Read on if you write your own program
+or firmware; [Port to Another Device](porting.md) has the reference code and the
+test vectors.
 
 ## The pipeline
 
-| # | Step | Host | STM32N6 |
-|---|---|---|---|
-| 1 | Read audio as mono float32 at the model's sample rate | resample if needed | PCM16 at 24 kHz already; scale by 1/32768 |
-| 2 | Cut into windows: `chunk_duration` long, half that as hop | ✔ | firmware |
-| 3 | `raw`: divide each window by its peak | ✔ | firmware |
-| 3 | `hybrid`: magnitude STFT, compress, min-max normalize | ✔ | Cortex-M55, CMSIS-DSP |
-| 4 | Run the model, one window at a time | ✔ | NPU |
-| 5 | Apply the sigmoid if the bundle emits logits | ✔ | firmware, or use logit thresholds |
-| 6 | Pool windows into per-file scores (max) and threshold | ✔ | firmware |
+| # | Step |
+|---|---|
+| 1 | Read audio as mono float32 at the model's sample rate; PCM16 is scaled by 1/32768 |
+| 2 | Cut into windows: `chunk_duration` long, half that as hop |
+| 3 | `raw`: divide each window by its peak. `hybrid`: magnitude STFT, compress, min-max normalize |
+| 4 | Run the model, one window at a time |
+| 5 | Apply the sigmoid if the bundle emits logits |
+| 6 | Pool windows into per-file scores (max) and threshold |
+
+Step 1 averages the channels and resamples with a polyphase filter, as in
+training. Any good band-limited resampler stays within the tolerances of the
+test vectors.
 
 Every constant comes from the bundle's `*_model_config.json`: `sample_rate`,
 `chunk_duration`, `audio_frontend`, `fft_length`, `spec_width`,
@@ -79,8 +50,7 @@ seconds of audio give windows starting at 0, 1.25, 2.5 and 3.5 s.
 
 ## The hybrid spectrogram
 
-Specified in detail in [Spectrogram Input](dev/spectrogram-input.md); the
-firmware's `firmware/Src/audio_stft.c` computes it on the Cortex-M55. Each of
+Specified in detail in [Spectrogram Input](dev/spectrogram-input.md). Each of
 these six details changes the model's input:
 
 1. **The hop follows from the frame count**: `hop = samples // spec_width`. For
@@ -111,8 +81,7 @@ Check `output_activation` in the config:
 | `sigmoid` or absent (1.0 to 1.4) | Probabilities in [0, 1] | Use them as they are |
 
 Thresholding logits is exact, since the sigmoid is monotonic: a threshold of
-0.5 becomes 0.0, and 0.25 becomes −1.0986. This project's firmware applies the
-sigmoid and reports probabilities.
+0.5 becomes 0.0, and 0.25 becomes −1.0986.
 
 ## From windows to detections
 
@@ -120,49 +89,6 @@ Pool each class over the windows of a recording with max, as in the
 evaluation of these models. Then apply the detection threshold.
 
 0.5 is the reported operating point. A lower threshold finds more calls at
-lower precision. The model card of each bundle lists the measured detection and
-false-alarm rates at 0.25, 0.5 and 0.75.
-
-## Checking a re-implementation
-
-`reference/vectors/test_signal.wav` is a 6 s synthetic recording (24 kHz, mono,
-PCM16) with a sparse whistle, a frequency sweep and one loud transient. For each
-released bundle, `reference/vectors/<bundle>.json` records every window's stages:
-
-| Key | Stage |
-|---|---|
-| `window` | the cut audio (step 2) |
-| `stft_magnitude` | hybrid only: the linear magnitude STFT (steps 3.1–3.4) |
-| `compressed` | hybrid only: after compression (step 3.5) |
-| `model_input` | the tensor the model is fed |
-| `model_output` | the model's raw outputs (logits from 1.5 on) |
-
-Each array is summarized as its shape, sum, minimum, maximum and first eight
-values in row-major order. `pooled` holds the recording's pooled probabilities.
-A frontend port that prints its stages as JSON lines in this format, as
-`reference/c/frontend_cli` does, is checked with `--check-vectors <vectors>
---stages <file>` without a model or TFLite.
-
-A correct port agrees to about 1e-4 relative on every input stage and within
-one or two INT8 output steps on the model output; detections at 0.5 match
-exactly. `--check-vectors` applies these tolerances.
-
-Common mistakes:
-
-- a non-centered STFT,
-- a symmetric Hann window,
-- keeping the Nyquist bin,
-- leaving out the min-max normalization,
-- normalizing a whole file instead of each window.
-
-The reference script and this package's evaluation path agree on field audio.
-Over 60 windows of a 10-minute recording:
-
-| | raw | hybrid |
-|---|---|---|
-| median score difference | 0.00000 | 0.00000 |
-| mean | 0.00055 | 0.00013 |
-| worst single window | 0.051 | 0.035 |
-| same detections at 0.5 | 100% | 99.98% |
-
-`board-test` flags differences between host and board above 0.05.
+lower precision; [Benchmarks](benchmarks.md) has the recall at 0.25 and 0.5.
+`detect` reports each window by itself instead of pooling them, so a detection
+keeps its time.

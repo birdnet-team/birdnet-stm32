@@ -1,4 +1,4 @@
-# Deployment
+# Toolchain and Deployment
 
 This page covers the toolchain setup, the `deploy` command, on-device
 validation and the board test. To run a downloaded model, set up the toolchain
@@ -146,8 +146,8 @@ Run `stedgeai` from `Utilities/linux` of the install:
 
 !!! tip "Analyze first"
     `stedgeai analyze` reports size, memory and per-layer information without
-    generating output files. Run it on a new model architecture to check that
-    the NPU supports every operator.
+    generating output files. Run it on a new model architecture; see
+    [Limits of the Chip](limits.md).
 
 The output includes `network_generate_report.txt` with model size and compute
 requirements.
@@ -262,6 +262,10 @@ with additional options (e.g., `--valinput` for specific test data):
 The validation runs inference on the physical board and compares results to the
 reference model. Results are saved to `network_validate_report.txt` in the
 output directory.
+
+`stedgeai validate` runs ST's validation firmware with the CPU at 800 MHz and the
+NPU at 1 GHz, so it reports shorter inference times than the published ones,
+which are measured at 400 MHz.
 
 Read the cross-accuracy block in that report as well as the exit status:
 

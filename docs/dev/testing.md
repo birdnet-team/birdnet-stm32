@@ -31,6 +31,7 @@ tests/
 ├── test_data_pipeline.py        # Frontend-aware generator and calibration data
 ├── test_dataset.py              # File discovery, class handling
 ├── test_deploy_config.py        # Deployment configuration and firmware headers
+├── test_detect.py               # detect: scores, table, CSV, microphone, light install
 ├── test_dscnn.py                # DS-CNN model building and scaling
 ├── test_eval_reports.py         # Evaluation reporting (species AP, DET, HTML, benchmark)
 ├── test_frontend_layer.py       # AudioFrontendLayer shapes and modes

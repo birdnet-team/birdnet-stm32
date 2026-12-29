@@ -1,5 +1,5 @@
-site_name: BirdNET-STM32
-site_description: Bird sound classification for edge deployment on STM32N6570-DK with NPU
+site_name: BirdNET Edge
+site_description: Small INT8 bird sound models for PCs, single-board computers and microcontroller NPUs
 site_url: https://birdnet-team.github.io/birdnet-stm32
 repo_url: https://github.com/birdnet-team/birdnet-stm32
 repo_name: birdnet-team/birdnet-stm32
@@ -50,6 +50,16 @@ plugins:
         - docs/gen_ref_pages.py
   - literate-nav:
       nav_file: SUMMARY.md
+  - redirects:
+      redirect_maps:
+        deployment.md: platforms/stm32n6/deployment.md
+        firmware/index.md: platforms/stm32n6/firmware/index.md
+        firmware/hardware.md: platforms/stm32n6/firmware/hardware.md
+        firmware/building.md: platforms/stm32n6/firmware/building.md
+        firmware/configuration.md: platforms/stm32n6/firmware/configuration.md
+        firmware/modules.md: platforms/stm32n6/firmware/modules.md
+        firmware/protocol.md: platforms/stm32n6/firmware/protocol.md
+        firmware/troubleshooting.md: platforms/stm32n6/firmware/troubleshooting.md
 
 markdown_extensions:
   - admonition
@@ -79,27 +89,39 @@ extra_javascript:
   - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
 
 nav:
-  - Home:
+  - Start:
       - index.md
-      - Getting Started: getting-started.md
-      - Pre-trained Models: pretrained-models.md
+      - Quick Start: getting-started.md
+      - Models: pretrained-models.md
       - Benchmarks: benchmarks.md
       - License & Acceptable Use: license.md
-  - Pipeline:
+  - Use a Model:
+      - Run on Audio: detect.md
+      - Species Lists and Places: species-lists.md
+      - Input and Output Contract: inference.md
+      - Port to Another Device: porting.md
+  - Train a Model:
+      - train.md
       - Dataset Preparation: dataset.md
       - Training: training.md
       - Model Conversion: conversion.md
       - Evaluation: evaluation.md
-      - Reference Implementation: inference.md
-      - Deployment: deployment.md
-  - Firmware:
-      - firmware/index.md
-      - Hardware: firmware/hardware.md
-      - Building & Flashing: firmware/building.md
-      - Configuration: firmware/configuration.md
-      - Source Modules: firmware/modules.md
-      - UART Protocol: firmware/protocol.md
-      - Troubleshooting: firmware/troubleshooting.md
+  - Platforms:
+      - platforms/index.md
+      - PC and Raspberry Pi: platforms/pc-raspberry-pi.md
+      - Coral and Ethos-U: platforms/coral-ethos-u.md
+  - "Platforms: STM32N6":
+      - platforms/stm32n6/index.md
+      - Toolchain and Deployment: platforms/stm32n6/deployment.md
+      - Firmware:
+          - platforms/stm32n6/firmware/index.md
+          - Hardware: platforms/stm32n6/firmware/hardware.md
+          - Building & Flashing: platforms/stm32n6/firmware/building.md
+          - Configuration: platforms/stm32n6/firmware/configuration.md
+          - Source Modules: platforms/stm32n6/firmware/modules.md
+          - UART Protocol: platforms/stm32n6/firmware/protocol.md
+          - Troubleshooting: platforms/stm32n6/firmware/troubleshooting.md
+      - Limits of the Chip: platforms/stm32n6/limits.md
   - Development:
       - Architecture: dev/architecture.md
       - Audio Frontends: dev/audio-frontends.md

@@ -98,14 +98,6 @@ Use `birdnet_stm32/models/profiler.py` to analyze a model before deployment:
 
 ## N6 NPU constraints
 
-Run `stedgeai analyze` on every architecture change. The constraints:
-
-- **Channel alignment**: all channel counts must be multiples of 8 for NPU
-  vectorization.
-- **Supported ops**: Conv2D, DepthwiseConv2D, BatchNormalization, ReLU6,
-  GlobalAveragePooling2D, Dense, Add, Multiply (SE), Reshape, Sigmoid.
-  Verify exotic ops with `stedgeai analyze`.
-- **Activation memory**: intermediate activations must fit in NPU SRAM. Large
-  spatial dimensions or channel counts may exceed limits.
-- **QAT checkpoints are plain models**: a `--qat` run saves a `.keras` file
-  without FakeQuant ops, which converts like any other checkpoint.
+The supported operators, channel counts, strides and memory are in
+[Limits of the Chip](../platforms/stm32n6/limits.md). A `--qat` run saves a plain `.keras`
+file without FakeQuant ops, which converts like any other checkpoint.

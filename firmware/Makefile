@@ -9,7 +9,7 @@ LABELS_FILE  ?=
 
 # --- Paths
 # ST Edge AI Core root (the folder holding Middlewares/ and Projects/), e.g. <install>/4.1; an X-CUBE-AI 10.2
-# root works too. See docs/firmware/building.md.
+# root works too. See docs/platforms/stm32n6/firmware/building.md.
 XCUBE_AI_DIR ?= $(HOME)/STEdgeAI/4.1
 MIDDLEWARES_PATH = $(XCUBE_AI_DIR)/Middlewares/ST
 ATONN_RT_PATH = $(MIDDLEWARES_PATH)/AI/Npu/ll_aton

@@ -2,7 +2,7 @@
 
 ## Folder structure
 
-BirdNET-STM32 expects audio files organized by species:
+`train`, `convert` and `evaluate` expect audio files organized by species:
 
 ```
 data/
