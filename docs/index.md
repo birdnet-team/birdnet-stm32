@@ -15,7 +15,7 @@ Each model takes 2.5 s of audio at 24 kHz.
 
 | Model | Classes | Compute per chunk | INT8 size |
 |---|---|---:|---:|
-| **2.5 Raw** (latest) | 2,518 bird species, 295 other animal species, 6 non-bird sounds | 69 ms | 7.9 MB |
+| **2.6 Raw** (latest) | 2,518 bird species, 295 other animal species, 6 non-bird sounds | 69 ms | 8.0 MB |
 | 2.4 Raw | 1,007 bird species, 6 non-bird sounds | 62 ms | 5.6 MB |
 | 2.3 Raw | 1,007 bird species, 6 non-bird sounds | 91 ms | 13.2 MB |
 | 2.0 Hybrid | 1,007 bird species, 6 non-bird sounds | 53 ms | 2.1 MB |
@@ -95,5 +95,5 @@ docs/               # This documentation
 All commands use one entry point:
 
 ```bash
-python -m birdnet_stm32 {train,finetune-head,equalize,convert,evaluate,measure-operational,deploy,board-test}
+python -m birdnet_stm32 {train,finetune-head,equalize,convert,select-classes,evaluate,measure-operational,deploy,board-test}
 ```

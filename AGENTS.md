@@ -59,11 +59,15 @@ In addition:
   naming rules, gates or experiment logs. Those are in this file,
   `CONTRIBUTING.md` and `docs/dev/`.
 - A release adds its history to `CHANGELOG.md` only. In the user docs it adds
-  or replaces table rows: the model table and the benchmark and cost tables in
-  `docs/pretrained-models.md`, and the current-model tables in `README.md` and
-  `docs/index.md`.
+  or replaces table rows: the model tables in `docs/pretrained-models.md`,
+  `README.md` and `docs/index.md`, and the benchmark and cost tables in
+  `docs/benchmarks.md`.
 - `docs/pretrained-models.md` keeps the anchor `the-global-benchmark-20`;
-  changelog entries link to it.
+  changelog entries up to 2.5 link to it.
+- Published plots are in the xkcd style on white, 16:9. They show the newest
+  release and the reference models, on the species all of them cover. The README
+  has the precision-recall plot and the compute plot; the rest is in
+  `docs/benchmarks.md`.
 - Published scores are from the INT8 model as flashed, on WABAD with 2.5 s
   windows at a 1.25 s hop, with three decimals. Name the species and call
   counts a row was scored on when they differ between rows.

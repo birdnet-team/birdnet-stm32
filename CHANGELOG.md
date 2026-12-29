@@ -7,6 +7,89 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-29
+
+Two assets ship: `BirdNET_Tiny_N6_GLOBAL_3K_V2.6_Raw`, which replaces 2.5 Raw with
+the same 2,819 outputs in the same order, the same speed (69 ms on the NPU per
+2.5 s chunk) and higher scores, and `BirdNET_Tiny_N6_REGIONAL_V2.6_Raw`, eight
+models cut from it for one region each (336 outputs, 59 ms, 4.7 MB). 2.4 Raw stays
+available as the smallest global raw model, 2.3 Raw for its recall at 0.5 and
+`BirdNET_Tiny_N6_GLOBAL_1K_V2.0_Hybrid` (release v2.0) as the hybrid model.
+
+### Model performance
+
+Scored on all 61 [WABAD](https://zenodo.org/records/14191524) sites on six
+continents, on the INT8 model that gets flashed:
+
+| Model | Species | Event recall @0.5 | Macro recall @0.5 | Window cMAP | Window AUPRC | NPU time |
+|---|---:|---:|---:|---:|---:|---:|
+| v2.3 Raw | 434 | **0.547** | **0.424** | 0.362 | 0.510 | 91 ms |
+| v2.4 Raw | 437 | 0.519 | 0.394 | 0.341 | 0.492 | **62 ms** |
+| v2.5 Raw, the species of 2.4 | 437 | 0.477 | 0.358 | 0.348 | 0.494 | 69 ms |
+| **v2.6 Raw**, the species of 2.4 | 437 | 0.520 | 0.397 | **0.381** | **0.529** | 69 ms |
+| v2.5 Raw, all its species | 671 | 0.445 | 0.280 | 0.296 | 0.459 | 69 ms |
+| **v2.6 Raw**, all its species | 671 | 0.496 | 0.330 | 0.335 | 0.501 | 69 ms |
+
+The window AUPRC rises in every region but Africa, where it is level with 2.5 and
+below 2.4 (0.423 against 0.430). The mean AP of the six non-bird outputs is 0.657
+(2.5 Raw: 0.614): gun, power tools, human and engine improve, siren and dog fall.
+Per region, per output and for the regional models: [Benchmarks](docs/benchmarks.md).
+
+**The model:** the 2.5 Raw model, trained 30 epochs at a learning rate of 1.2e-3
+instead of 2e-4, without dropout and stochastic depth, with the teacher-embedding
+loss at a tenth of its weight and without online distillation. Dataset v0.8.1 has
+the files of v0.8.0; an epoch draws at most 60,000 labeled clips of one soundscape
+dataset and 30,000 clips without a positive label. Then the classifier refit with
+`finetune-head`, `equalize`, four epochs of quantization-aware training (INT8
+validation cMAP 0.698 -> 0.700) and the scaling of the embedding's outlier
+channels. 7.19 M parameters, 8.0 MB as INT8, 542 M MACs. It passed the release
+gates: Keras/TFLite parity (cosine 0.989; logits far below zero are cut at the
+low end of the new output range), ONNX validation, INT8 catalog cMAP 0.740
+against 0.751 float before the head fine-tune on the 1,013 classes the catalog
+test covers (gate: at most 0.05 below), STM32N6 compilation (83 epochs, 3 in software;
+1,751 kB of NPU activation memory, none in CPU RAM), on-target validation (cos
+0.9999; 41.4 ms per inference on ST's validation firmware at 800 MHz CPU and
+1 GHz NPU) and a 25-file board test (25/25 agree with the host).
+
+### Added
+
+- `select-classes`: cuts an INT8 model down to a species list, to the most likely
+  species of a place (BirdNET+ Geomodel), or to a list filled up with the latter.
+  Every kept score stays identical.
+- `equalize` stage `embedding`: scales channels of the pooled embedding that
+  peak above 4 times the median channel down, and their weights in the final
+  layer up.
+- An output step per class for INT8 logit models. `finetune-head` records each
+  class's highest training logit in the model config, `convert` turns it into a
+  scale per class behind the dequantization.
+- `train --embedding_gain_cap`: bounds the gain of the batch norm in front of the
+  embedding. Training prints the gain spread after every epoch and warns when a
+  few channels outgrow the rest.
+- `train --field_set_cap` and `--field_empty_cap`: rotating per-epoch caps for the
+  clips of one field dataset and for field clips without a positive label.
+- `train --drop_connect`: the stochastic-depth rate of the EfficientNet backbones.
+- [Benchmarks](docs/benchmarks.md): the scores, curves and device costs of all
+  releases on one page, with BirdNET+ V3.0, Perch 2.0 and BirdNET V2.4 for
+  comparison.
+
+### Changed
+
+- `board-test`: a file on which one side lists nothing and the other a score just
+  above the listing threshold counts as a tie.
+- Opus round trips call libopus in the process instead of starting `ffmpeg`:
+  29.5 instead of 99.2 ms of CPU time per window. Training with 10% of the
+  windows coded takes 32.7 instead of 38.5 ms per step. `libopus0` replaces
+  `ffmpeg` as the requirement.
+- Mixup blends only the rows it mixes.
+- Chunks with the same teacher score are drawn at random; before, the first one
+  was always taken.
+
+### Fixed
+
+- A frontend band whose compressor output starts above the split point got a gain
+  so large that XNNPACK rejected the INT8 model, which then ran on the slow
+  reference kernels. The split point has a floor of 0.01.
+
 ## [2.5.0] - 2026-12-20
 
 One model ships: `BirdNET_Tiny_N6_GLOBAL_3K_V2.5_Raw`, the 2.4 Raw model with

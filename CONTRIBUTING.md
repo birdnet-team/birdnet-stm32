@@ -50,7 +50,8 @@ model:
 - Put numbers in tables. Published metrics have three decimals. The text
   around a table is one or two sentences.
 - Keep the model tables to what a user compares. The README lists the current
-  models; `docs/pretrained-models.md` has the one table with all models.
+  models; `docs/pretrained-models.md` has the one table with all models and
+  `docs/benchmarks.md` all scores.
 - State a limitation once, in one sentence, where the user needs it.
 - The history of a release, the reasons for a design and experiment results
   belong in `CHANGELOG.md`; link to it. Do not describe what changed between
