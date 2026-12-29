@@ -20,10 +20,6 @@ from birdnet_edge.cli import detect
 ROOT = Path(__file__).resolve().parent.parent
 SIGNAL = ROOT / "reference" / "vectors" / "test_signal.wav"
 LABELS = ["Parus major_Great Tit", "Engine_Engine", "Turdus merula_Eurasian Blackbird"]
-CONFIGS = {
-    "raw": {"audio_frontend": "raw", "spec_width": 256},
-    "hybrid": {"audio_frontend": "hybrid", "spec_width": 384, "input_compression": "sqrt"},
-}
 
 
 @pytest.fixture(scope="module")
@@ -35,26 +31,26 @@ def reference():
     return module
 
 
-@pytest.fixture(scope="module", params=["raw", "hybrid"])
-def bundle(request, tmp_path_factory):
+@pytest.fixture(scope="module")
+def bundle(tmp_path_factory):
     """A bundle folder with a small untrained logit model."""
     tf = pytest.importorskip("tensorflow", reason="TensorFlow required to build the test model")
     tf.keras.utils.set_random_seed(3)
-    x = inputs = tf.keras.Input((60000, 1) if request.param == "raw" else (256, 384, 1), batch_size=1)
+    x = inputs = tf.keras.Input((60000, 1), batch_size=1)
     x = tf.keras.layers.Reshape((-1, 96))(x)
     x = tf.keras.layers.Dense(8, activation="relu")(x)
     x = tf.keras.layers.GlobalMaxPooling1D()(x)
     model = tf.keras.Model(inputs, tf.keras.layers.Dense(3)(x))
-    folder = tmp_path_factory.mktemp(request.param)
+    folder = tmp_path_factory.mktemp("bundle")
     (folder / "Tiny_INT8.tflite").write_bytes(tf.lite.TFLiteConverter.from_keras_model(model).convert())
     config = {
         "sample_rate": 24000,
         "chunk_duration": 2.5,
-        "fft_length": 512,
+        "spec_width": 448,
         "output_activation": "logit",
         "num_classes": 3,
         "class_names": LABELS,
-        **CONFIGS[request.param],
+        "backbone": "efficientnet_b0_n6",
     }
     (folder / "Tiny_model_config.json").write_text(json.dumps(config))
     (folder / "Tiny_labels.txt").write_text("\n".join(LABELS) + "\n")
@@ -75,9 +71,7 @@ def test_scores_match_the_reference(bundle, reference, tmp_path, rate):
     detector = detection.Detector(detection.find_model(bundle))
     starts, scores = zip(*detector.score(detection.read_audio(path, 24000)), strict=True)
     assert list(starts) == reference.window_starts(len(expected["audio"]), 60000, 30000)
-    # Raw is the same arithmetic. The hybrid STFT runs in float32 here and in float64 in the reference.
-    tolerance = 0 if detector.config.audio_frontend == "raw" else 1e-4
-    np.testing.assert_allclose(np.stack(scores), expected["probabilities"], rtol=0, atol=tolerance)
+    np.testing.assert_allclose(np.stack(scores), expected["probabilities"], rtol=0, atol=0)
 
 
 def test_a_folder_gives_a_table_and_a_csv(bundle, tmp_path, monkeypatch, capsys):
@@ -215,7 +209,7 @@ def test_the_command_prints_the_model_it_runs(bundle, tmp_path, monkeypatch, cap
 def test_labels_split_into_scientific_and_common_name():
     assert detection.split_label("Parus major_Great Tit") == ("Parus major", "Great Tit")
     assert detection.split_label("Engine_Engine") == ("Engine", "Engine")
-    assert detection.split_label("northern_cardinal") == ("", "northern cardinal")
+    assert detection.split_label("northern_cardinal") == ("", "northern cardinal")  # no scientific name
 
 
 def test_the_small_runtime_comes_first(monkeypatch):

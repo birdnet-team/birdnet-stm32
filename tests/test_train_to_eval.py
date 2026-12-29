@@ -11,9 +11,9 @@ tf = pytest.importorskip("tensorflow", reason="TensorFlow required for integrati
 
 @pytest.fixture
 def synthetic_dataset(tmp_path):
-    """Create a tiny synthetic dataset (2 classes × 5 files × 3s)."""
-    sr = 22050
-    duration = 3.0
+    """Create a tiny synthetic dataset (2 classes × 5 files × 2 s)."""
+    sr = 16000
+    duration = 2.0
     classes = ["class_a", "class_b"]
 
     for split in ("train", "test"):
@@ -36,34 +36,20 @@ class TestTrainToEval:
 
     def test_pipeline(self, synthetic_dataset, tmp_path):
         """Full pipeline should complete without errors and produce valid metrics."""
-        from birdnet_edge.audio.io import load_audio_file
-        from birdnet_edge.audio.spectrogram import get_spectrogram_from_audio
+        from test_builder import tiny_model
+
+        from birdnet_edge.audio.io import load_audio_file, peak_normalize
         from birdnet_edge.data.dataset import load_file_paths_from_directory
         from birdnet_edge.evaluation.metrics import evaluate
-        from birdnet_edge.models.dscnn import build_dscnn_model
         from birdnet_edge.models.runners import TFLiteRunner
 
         train_dir, test_dir, classes = synthetic_dataset
 
         # ── 1. Build model ──────────────────────────────────────────────
-        num_mels = 32
-        spec_width = 64
-        sr = 22050
-        cd = 3
-
-        model = build_dscnn_model(
-            num_mels=num_mels,
-            spec_width=spec_width,
-            sample_rate=sr,
-            chunk_duration=cd,
-            embeddings_size=64,
-            num_classes=len(classes),
-            audio_frontend="librosa",
-            alpha=0.25,
-            depth_multiplier=1,
-            mag_scale="none",
-        )
-        model.compile(optimizer="adam", loss="categorical_crossentropy")
+        sr = 16000
+        cd = 2
+        model = tiny_model(sample_rate=sr, chunk_duration=cd, num_classes=len(classes))
+        model.compile(optimizer="adam", loss="binary_crossentropy")
 
         # ── 2. Quick train (2 epochs) ──────────────────────────────────
         train_paths, train_classes = load_file_paths_from_directory(train_dir, classes=classes)
@@ -72,10 +58,7 @@ class TestTrainToEval:
             chunks = load_audio_file(p, sample_rate=sr, chunk_duration=cd)
             if len(chunks) == 0:
                 continue
-            spec = get_spectrogram_from_audio(
-                chunks[0], sample_rate=sr, n_fft=256, mel_bins=num_mels, spec_width=spec_width
-            )
-            X_train.append(spec[:, :, np.newaxis])
+            X_train.append(peak_normalize(chunks[0])[:, np.newaxis])
             label = os.path.basename(os.path.dirname(p))
             y = np.zeros(len(classes), dtype=np.float32)
             y[classes.index(label)] = 1.0
@@ -108,15 +91,7 @@ class TestTrainToEval:
 
         # ── 4. Evaluate with TFLite ────────────────────────────────────
         test_paths, _ = load_file_paths_from_directory(test_dir, classes=classes)
-        cfg = {
-            "sample_rate": sr,
-            "chunk_duration": cd,
-            "num_mels": num_mels,
-            "spec_width": spec_width,
-            "fft_length": 256,
-            "audio_frontend": "librosa",
-            "mag_scale": "none",
-        }
+        cfg = {"sample_rate": sr, "chunk_duration": cd}
         runner = TFLiteRunner(tflite_path)
         metrics, per_file, y_true, y_scores = evaluate(
             runner,

@@ -30,7 +30,6 @@ from birdnet_edge.conversion.quantize import stratified_sample_paths
 from birdnet_edge.data.dataset import load_file_paths_from_directory
 from birdnet_edge.evaluation.metrics import make_chunks_for_file
 from birdnet_edge.evaluation.pooling import pool_scores
-from birdnet_edge.models.frontend import hybrid_fft_bins
 from birdnet_edge.models.runners import TFLiteRunner, runner_for_config
 from birdnet_edge.training.config import ModelConfig
 
@@ -84,12 +83,7 @@ def _manifest_record(paths: list[str], root: str | Path) -> dict[str, Any]:
 
 
 def _expected_input_tail(cfg: dict[str, Any]) -> tuple[int, ...]:
-    frontend = cfg["audio_frontend"]
-    if frontend == "raw":
-        return (int(cfg["sample_rate"] * cfg["chunk_duration"]), 1)
-    if frontend == "hybrid":
-        return (hybrid_fft_bins(int(cfg["fft_length"])), int(cfg["spec_width"]), 1)
-    return (int(cfg["num_mels"]), int(cfg["spec_width"]), 1)
+    return (int(cfg["sample_rate"] * cfg["chunk_duration"]), 1)
 
 
 def _load_and_validate_int8_model(model_path: str | Path, cfg: dict[str, Any], classes: list[str]) -> TFLiteRunner:
@@ -206,9 +200,7 @@ def measure_operational(
 
     total_chunks = 0
     for position, path in enumerate(paths):
-        chunks = make_chunks_for_file(
-            path, cfg, cfg["audio_frontend"], cfg.get("mag_scale", "none"), int(cfg["fft_length"]), chunk_overlap
-        )
+        chunks = make_chunks_for_file(path, cfg, chunk_overlap)
         if not chunks:
             relative = os.path.relpath(path, data_path)
             raise RuntimeError(f"No audio chunks from {relative}; the draw would not be comparable across models")

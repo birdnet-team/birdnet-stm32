@@ -36,7 +36,6 @@ from birdnet_edge.conversion.split import (
 )
 from birdnet_edge.conversion.validate import cosine_similarity, parity_metrics, validate_models
 from birdnet_edge.data.dataset import load_file_paths_from_directory
-from birdnet_edge.models.frontend import hybrid_fft_bins, normalize_frontend_name
 from birdnet_edge.models.runners import ChainedTFLiteRunner, TFLiteRunner, load_keras_model
 from birdnet_edge.training.config import ModelConfig
 
@@ -57,9 +56,9 @@ def get_args() -> argparse.Namespace:
         default="logit",
         choices=["sigmoid", "logit"],
         help=(
-            "What the converted model emits. 'logit' (default, every release from 1.5) removes the "
+            "What the converted model emits. 'logit' (default) removes the "
             "final sigmoid before conversion, so the output stays off the INT8 1/256 probability grid: "
-            "measured +0.021 (raw) and +0.044 (hybrid) catalog cMAP. The caller applies the sigmoid, "
+            "measured +0.021 catalog cMAP. The caller applies the sigmoid, "
             "or compares logits against log(t/(1-t)); see docs/inference.md. A config recording "
             "the choice is written next to the model."
         ),
@@ -641,18 +640,8 @@ def main():
             sr = int(cfg["sample_rate"])
             cd = cfg["chunk_duration"]
             T = int(sr * cd)
-            spec_width = int(cfg["spec_width"])
-            n_fft = int(cfg["fft_length"])
-            frontend = normalize_frontend_name(cfg["audio_frontend"])
-            num_mels = int(cfg["num_mels"])
-            fft_bins = hybrid_fft_bins(n_fft)
             for _ in tqdm(range(count), desc="Random samples", unit="sample"):
-                if frontend == "librosa":
-                    yield [np.random.rand(1, num_mels, spec_width, 1).astype(np.float32)]
-                elif frontend == "hybrid":
-                    yield [np.random.rand(1, fft_bins, spec_width, 1).astype(np.float32)]
-                else:
-                    yield [np.random.randn(1, T, 1).astype(np.float32)]
+                yield [np.random.randn(1, T, 1).astype(np.float32)]
 
         def rep_data_gen_val():
             return rep_data_gen(num_samples=args.validate_samples)

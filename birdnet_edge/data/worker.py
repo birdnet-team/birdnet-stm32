@@ -13,7 +13,6 @@ from pathlib import Path
 import numpy as np
 
 from birdnet_edge.audio.activity import smart_crop, sort_by_activity
-from birdnet_edge.audio.augmentation import apply_spec_augment
 from birdnet_edge.audio.io import (
     chunk_start_samples,
     estimate_num_chunks,
@@ -21,7 +20,6 @@ from birdnet_edge.audio.io import (
     peak_normalize,
     split_audio_into_chunks,
 )
-from birdnet_edge.audio.spectrogram import get_spectrogram_from_audio
 from birdnet_edge.data.aux_targets import AuxTargets
 from birdnet_edge.data.teacher import TeacherTargets, blend_targets, labeled_starts
 
@@ -162,18 +160,9 @@ def _process_file(path: str):
     sr = cfg["sr"]
     cd = cfg["cd"]
     T = cfg["T"]
-    fft_length = cfg["fft_length"]
-    mel_bins = cfg["mel_bins"]
-    spec_width = cfg["spec_width"]
-    mag_scale = cfg["mag_scale"]
-    compression = cfg.get("input_compression", "none")
     load_duration = cfg.get("load_duration", cfg.get("max_duration"))
     snr_threshold = cfg["snr_threshold"]
     random_offset = cfg["random_offset"]
-    spec_augment = cfg["spec_augment"]
-    freq_mask_max = cfg["freq_mask_max"]
-    time_mask_max = cfg["time_mask_max"]
-    audio_frontend = cfg["audio_frontend"]
     max_chunks = cfg["max_chunks_per_file"]
     candidate_chunks = cfg.get("candidate_chunks_per_file", min(8, max(4, max_chunks * 2)))
 
@@ -226,11 +215,8 @@ def _process_file(path: str):
         and sample_id in _teacher
     )
     if teacher_rank:
-        # Rank candidates by the teacher's score for the labelled species *before*
-        # computing any features: ranking needs only each chunk's position, and a
-        # spectrogram for every half-overlapping candidate would multiply the
-        # hybrid loader's STFT work by the candidate count. A chunk without a
-        # usable teacher score ranks last. Chunks with the same score (a short
+        # Rank candidates by the teacher's score for the labelled species, which needs
+        # only each chunk's position. A chunk without a usable teacher score ranks last. Chunks with the same score (a short
         # segment inside one teacher window) are drawn at random, so every part of
         # the audio is trained.
         order = np.random.permutation(len(audio_chunks))
@@ -243,58 +229,21 @@ def _process_file(path: str):
         audio_chunks = [audio_chunks[i] for i in keep]
         chunk_starts = [chunk_starts[i] for i in keep]
 
-    # --- Compute spectrograms / raw features for all chunks ---
-    # Chunks are ranked on the uncompressed spectrogram whatever the model input
-    # is, so input compression changes the representation and not which chunks
-    # a file contributes.
-    if audio_frontend == "librosa":
-        pairs = [
-            get_spectrogram_from_audio(
-                chunk,
-                sr,
-                n_fft=fft_length,
-                mel_bins=mel_bins,
-                spec_width=spec_width,
-                mag_scale=mag_scale,
-                compression=compression,
-                with_uncompressed=True,
-            )
-            for chunk in audio_chunks
-        ]
-    elif audio_frontend == "hybrid":
-        pairs = [
-            get_spectrogram_from_audio(
-                chunk,
-                sr,
-                n_fft=fft_length,
-                mel_bins=-1,
-                spec_width=spec_width,
-                compression=compression,
-                with_uncompressed=True,
-            )
-            for chunk in audio_chunks
-        ]
-    elif audio_frontend == "raw":
-        pairs = [(chunk, chunk) for chunk in audio_chunks]
-    else:
-        raise ValueError(f"Invalid audio frontend: {audio_frontend}")
-    features = [ranked for _, ranked in pairs]
-    model_input = {id(ranked): item for item, ranked in pairs}
-    start_of = {id(ranked): start for (_, ranked), start in zip(pairs, chunk_starts, strict=True)}
+    start_of = {id(chunk): start for chunk, start in zip(audio_chunks, chunk_starts, strict=True)}
 
     # Most salient first: already in teacher order (and cut to max_chunks) under
     # the teacher policy, drawn at random on a clip's labeled part; otherwise by energy, which is also the teacher policy's
     # fallback for noise recordings, teacher-less classes and uncached files.
     pool = (
-        list(features)
+        list(audio_chunks)
         if teacher_rank or part is not None
-        else (sort_by_activity(features, threshold=snr_threshold) or features)
+        else (sort_by_activity(audio_chunks, threshold=snr_threshold) or audio_chunks)
     )
     if not pool:
         return None
 
     # Take up to max_chunks salient items
-    selected = [(model_input[id(ranked)], start_of[id(ranked)]) for ranked in pool[:max_chunks]]
+    selected = [(chunk, start_of[id(chunk)]) for chunk in pool[:max_chunks]]
 
     aux = _aux.lookup(sample_id) if _aux is not None else None
     blend = _teacher is not None and cfg.get("teacher_weight", 0.0) > 0
@@ -315,17 +264,10 @@ def _process_file(path: str):
             vector = _teacher.embedding(sample_id, window_offset_s + start / sr, cd)
             valid = np.float32(vector is not None)
             vector = np.zeros(_teacher.embedding_dim, np.float16) if vector is None else vector.astype(np.float16)
-        if audio_frontend == "raw":
-            x = item[:T]
-            if x.shape[0] < T:
-                x = np.pad(x, (0, T - x.shape[0]))
-            sample = peak_normalize(x)
-        else:
-            sample = item
-
-        if spec_augment and audio_frontend in ("librosa", "hybrid"):
-            sample = apply_spec_augment(sample, freq_mask_max=freq_mask_max, time_mask_max=time_mask_max)
-
+        x = item[:T]
+        if x.shape[0] < T:
+            x = np.pad(x, (0, T - x.shape[0]))
+        sample = peak_normalize(x)
         sample = np.expand_dims(sample, axis=-1).astype(np.float32)
         item = (sample, target, vector, valid) if embed else (sample, target)
         results.append(item + aux if aux is not None else item)

@@ -1,8 +1,8 @@
 """Batch generator and tf.data.Dataset wrapper for training and validation.
 
 Uses ``multiprocessing.Pool`` for true parallel audio loading and
-preprocessing, bypassing the GIL so FLAC decode, resampling, smart-crop,
-and spectrogram computation run concurrently across CPU cores. A feeder
+preprocessing, bypassing the GIL so FLAC decode, resampling, smart-crop
+and peak normalization run concurrently across CPU cores. A feeder
 process runs the pool and assembles batches (``birdnet_edge.data.feeder``).
 
 Long files yield multiple salient chunks per open, stored in a shuffled
@@ -26,7 +26,6 @@ from birdnet_edge.data.feeder import (  # noqa: F401  (ClassCappedPasses is re-e
     sample_stream,
 )
 from birdnet_edge.data.worker import _init_worker, _process_file, set_arena
-from birdnet_edge.models.frontend import hybrid_fft_bins, normalize_frontend_name
 
 
 def mixup_batch(
@@ -132,9 +131,6 @@ def _compute_reservoir_limits(
 
 def _worker_config(
     classes: list[str],
-    audio_frontend: str,
-    spec_width: int,
-    mel_bins: int,
     max_chunks_per_file: int,
     **kwargs: Any,
 ) -> tuple[dict, tuple[int, ...]]:
@@ -144,19 +140,12 @@ def _worker_config(
         ``(worker_cfg, sample_shape)``: the picklable config handed to every
         worker (see ``birdnet_edge.data.worker``) and one sample's shape.
     """
-    audio_frontend = normalize_frontend_name(audio_frontend)
     sr = kwargs.get("sample_rate", 24000)
     cd = kwargs.get("chunk_duration", 3)
-    fft_length = kwargs.get("fft_length", 512)
     chunk_len = int(sr * cd)
-    mag_scale = kwargs.get("mag_scale", "pwl")
-    input_compression = kwargs.get("input_compression", "none")
     max_duration = kwargs.get("max_duration", 60)
     snr_threshold = kwargs.get("snr_threshold", 0.5)
     random_offset = kwargs.get("random_offset", False)
-    spec_augment = kwargs.get("spec_augment", False)
-    freq_mask_max = kwargs.get("freq_mask_max", 8)
-    time_mask_max = kwargs.get("time_mask_max", 25)
     crop_policy = kwargs.get("crop_policy", "energy")
     teacher_cache = kwargs.get("teacher_cache")
     teacher_weight = float(kwargs.get("teacher_weight", 0.0))
@@ -173,33 +162,16 @@ def _worker_config(
 
     num_classes = len(classes)
 
-    # Determine output shapes
-    if audio_frontend == "librosa":
-        sample_shape: tuple[int, ...] = (mel_bins, spec_width, 1)
-    elif audio_frontend == "hybrid":
-        sample_shape = (hybrid_fft_bins(fft_length), spec_width, 1)
-    elif audio_frontend == "raw":
-        sample_shape = (chunk_len, 1)
-    else:
-        raise ValueError(f"Invalid audio frontend: {audio_frontend}")
+    sample_shape = (chunk_len, 1)
 
     # Worker config (picklable dict — no closures)
     worker_cfg = {
-        "audio_frontend": audio_frontend,
         "sr": sr,
         "cd": cd,
         "T": chunk_len,
-        "fft_length": fft_length,
-        "mel_bins": mel_bins,
-        "spec_width": spec_width,
-        "mag_scale": mag_scale,
-        "input_compression": input_compression,
         "max_duration": max_duration,
         "snr_threshold": snr_threshold,
         "random_offset": random_offset,
-        "spec_augment": spec_augment,
-        "freq_mask_max": freq_mask_max,
-        "time_mask_max": time_mask_max,
         "noise_labels": ("noise", "silence", "background", "other"),
         "class_to_idx": {c: i for i, c in enumerate(classes)},
         "num_classes": num_classes,
@@ -222,9 +194,6 @@ def _worker_config(
 def sample_chunks(
     file_paths: list[str],
     classes: list[str],
-    audio_frontend: str = "hybrid",
-    spec_width: int = 256,
-    mel_bins: int = 64,
     num_workers: int = 8,
     max_chunks_per_file: int = 1,
     **kwargs: Any,
@@ -240,7 +209,7 @@ def sample_chunks(
     Returns:
         The worker's tuples, in file order; files that fail to load are skipped.
     """
-    worker_cfg, _ = _worker_config(classes, audio_frontend, spec_width, mel_bins, max_chunks_per_file, **kwargs)
+    worker_cfg, _ = _worker_config(classes, max_chunks_per_file, **kwargs)
     if num_workers <= 0:
         _init_worker(worker_cfg)
         results = [_process_file(path) for path in file_paths]
@@ -256,18 +225,15 @@ def sample_chunks(
 def load_dataset(
     file_paths: list[str],
     classes: list[str],
-    audio_frontend: str = "hybrid",
     batch_size: int = 32,
-    spec_width: int = 256,
-    mel_bins: int = 64,
     num_workers: int = 8,
     max_chunks_per_file: int = 1,
     **kwargs: Any,
 ) -> tf.data.Dataset:
     """Build a high-throughput tf.data pipeline with multiprocessing workers.
 
-    Uses ``multiprocessing.Pool`` so FLAC decode, resampling, smart-crop,
-    and spectrogram computation run in **separate processes**, bypassing the
+    Uses ``multiprocessing.Pool`` so FLAC decode, resampling, smart-crop
+    and peak normalization run in **separate processes**, bypassing the
     GIL entirely.
 
     When ``max_chunks_per_file > 1``, each file open extracts up to that many
@@ -278,10 +244,7 @@ def load_dataset(
     Args:
         file_paths: Audio file paths.
         classes: Ordered class names.
-        audio_frontend: 'librosa' | 'hybrid' | 'raw'.
         batch_size: Batch size.
-        spec_width: Target spectrogram width.
-        mel_bins: Number of mel bins.
         num_workers: Number of worker processes (0 = single-process fallback).
         max_chunks_per_file: Max salient chunks to extract per file open.
         **kwargs: Forwarded to loading logic (sample_rate, chunk_duration, etc.).
@@ -298,9 +261,7 @@ def load_dataset(
         valid, aux, aux_valid)``: float32 ``[B, 5]`` location/date targets and
         ``[B, 2]`` flags (location known, date known), zeroed for mixed chunks.
     """
-    worker_cfg, sample_shape = _worker_config(
-        classes, audio_frontend, spec_width, mel_bins, max_chunks_per_file, **kwargs
-    )
+    worker_cfg, sample_shape = _worker_config(classes, max_chunks_per_file, **kwargs)
     cd = worker_cfg["cd"]
     num_classes = worker_cfg["num_classes"]
     teacher_embeddings = worker_cfg["teacher_embeddings"]

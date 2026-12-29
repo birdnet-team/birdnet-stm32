@@ -27,7 +27,7 @@ def _one_file_per_class(tmp_path, n_classes=6):
 
 
 def _feeder(paths, classes, batch_size, **overrides):
-    worker_cfg, sample_shape = _worker_config(classes, "raw", 256, 64, 1, sample_rate=SR, chunk_duration=CD)
+    worker_cfg, sample_shape = _worker_config(classes, 1, sample_rate=SR, chunk_duration=CD)
     stream_kwargs = dict(
         file_paths=paths,
         worker_cfg=worker_cfg,
@@ -130,7 +130,6 @@ def test_load_dataset_matches_in_process_batches(tmp_path):
     """The feeder path delivers the same batch structure and label contract as the serial one."""
     paths, classes = _one_file_per_class(tmp_path)
     common = dict(
-        audio_frontend="raw",
         batch_size=len(paths),
         sample_rate=SR,
         chunk_duration=CD,
@@ -161,7 +160,7 @@ if __name__ == "__main__":
         sf.write(path, np.random.default_rng(i).standard_normal(8000).astype(np.float32) * 0.3, 8000)
         paths.append(path)
     classes = ["a"]
-    cfg, shape = _worker_config(classes, "raw", 256, 64, 1, sample_rate=8000, chunk_duration=1.0)
+    cfg, shape = _worker_config(classes, 1, sample_rate=8000, chunk_duration=1.0)
     kw = dict(file_paths=paths, worker_cfg=cfg, num_workers=2, batch_size=2, reservoir_high=8, reservoir_low=4,
               max_inflight_files=32, file_task_timeout_s=0.0)
     feeder = BatchFeeder(kw, chunk_layout(shape, 1), seed=0)

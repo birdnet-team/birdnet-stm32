@@ -121,7 +121,7 @@ class TestLabeledPart:
         x[int(3.75 * SR) : int(6.75 * SR)] = 0.8  # only the labeled part is loud
         sf.write(tmp_path / "c" / "clip.wav", x, SR)
         cfg, _ = _worker_config(
-            ["a", "b", "c"], "raw", 256, 64, 2, sample_rate=SR, chunk_duration=chunk, random_offset=True,
+            ["a", "b", "c"], 2, sample_rate=SR, chunk_duration=chunk, random_offset=True,
             crop_policy="teacher", teacher_cache=addon, teacher_weight=0.5,
         )  # fmt: skip
         for name in ("_worker_cfg", "_teacher", "_aux"):

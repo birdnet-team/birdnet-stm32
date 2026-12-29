@@ -12,10 +12,8 @@ from sklearn.metrics import average_precision_score, precision_recall_curve, roc
 from tqdm import tqdm
 
 from birdnet_edge.audio.io import load_audio_file, peak_normalize
-from birdnet_edge.audio.spectrogram import get_spectrogram_from_audio
 from birdnet_edge.data.dataset import NOISE_CLASSES
 from birdnet_edge.evaluation.pooling import pool_scores
-from birdnet_edge.models.frontend import hybrid_fft_bins, normalize_frontend_name
 
 
 def class_average_precision(labels: np.ndarray, scores: np.ndarray) -> np.ndarray:
@@ -85,69 +83,32 @@ class ModelRunner(Protocol):
         ...
 
 
-def make_chunks_for_file(
-    path: str,
-    cfg: dict,
-    frontend: str,
-    mag_scale: str,
-    n_fft: int,
-    chunk_overlap: float,
-) -> list[np.ndarray]:
+def make_chunks_for_file(path: str, cfg: dict, chunk_overlap: float) -> list[np.ndarray]:
     """Build a list of model-ready inputs from one audio file by chunking.
 
     Args:
         path: Audio file path.
-        cfg: Training config dict (sample_rate, chunk_duration, num_mels, spec_width).
-        frontend: 'librosa'|'hybrid'|'raw'.
-        mag_scale: Magnitude scaling for precomputed paths.
-        n_fft: FFT length.
-        chunk_overlap: Overlap fraction (seconds) between consecutive chunks.
+        cfg: Model config dict (sample_rate, chunk_duration).
+        chunk_overlap: Overlap (seconds) between consecutive chunks.
 
     Returns:
-        List of per-chunk inputs ready for model.predict.
+        List of per-chunk inputs ``[samples, 1]`` ready for model.predict: peak-normalized waveforms.
     """
     sr = int(cfg["sample_rate"])
     cd = float(cfg["chunk_duration"])
-    num_mels = int(cfg["num_mels"])
-    spec_width = int(cfg["spec_width"])
-    compression = cfg.get("input_compression", "none")
 
     chunks = load_audio_file(
         path, sample_rate=sr, max_duration=60, chunk_duration=cd, random_offset=False, chunk_overlap=chunk_overlap
     )
 
     out: list[np.ndarray] = []
-    if frontend == "librosa":
-        for ch in chunks:
-            S = get_spectrogram_from_audio(
-                ch,
-                sample_rate=sr,
-                n_fft=n_fft,
-                mel_bins=num_mels,
-                spec_width=spec_width,
-                mag_scale=mag_scale,
-                compression=compression,
-            )
-            out.append(S[:, :, None].astype(np.float32))
-    elif frontend == "hybrid":
-        fft_bins = hybrid_fft_bins(n_fft)
-        for ch in chunks:
-            S = get_spectrogram_from_audio(
-                ch, sample_rate=sr, n_fft=n_fft, mel_bins=-1, spec_width=spec_width, compression=compression
-            )
-            if S.shape[0] != fft_bins:
-                S = S[:fft_bins, :spec_width]
-            out.append(S[:, :, None].astype(np.float32))
-    elif frontend == "raw":
-        chunk_len = int(cfg["chunk_duration"] * cfg["sample_rate"])
-        for ch in chunks:
-            x = ch[:chunk_len]
-            if x.shape[0] < chunk_len:
-                x = np.pad(x, (0, chunk_len - x.shape[0]))
-            x = peak_normalize(x)
-            out.append(x[:, None].astype(np.float32))
-    else:
-        raise ValueError(f"Invalid audio_frontend: {frontend}")
+    chunk_len = int(cd * sr)
+    for ch in chunks:
+        x = ch[:chunk_len]
+        if x.shape[0] < chunk_len:
+            x = np.pad(x, (0, chunk_len - x.shape[0]))
+        x = peak_normalize(x)
+        out.append(x[:, None].astype(np.float32))
     return out
 
 
@@ -155,9 +116,6 @@ def _prepared_files(
     files: list[str],
     classes: list[str],
     cfg: dict,
-    frontend: str,
-    mag_scale: str,
-    n_fft: int,
     overlap: float,
     num_workers: int | None,
 ) -> Iterator[tuple[str, str, np.ndarray | None, list[np.ndarray]]]:
@@ -176,7 +134,7 @@ def _prepared_files(
         target = np.zeros((num_classes,), dtype=np.float32)
         if not is_noise:
             target[class_index[label_name]] = 1.0
-        return path, label_name, target, make_chunks_for_file(path, cfg, frontend, mag_scale, n_fft, overlap)
+        return path, label_name, target, make_chunks_for_file(path, cfg, overlap)
 
     workers = num_workers if num_workers is not None else min(8, os.cpu_count() or 1)
     if workers <= 1:
@@ -226,10 +184,6 @@ def evaluate(
     Returns:
         Tuple of (metrics dict, per_file list, y_true array, y_scores array).
     """
-    frontend = normalize_frontend_name(cfg["audio_frontend"])
-    mag_scale = cfg.get("mag_scale", "none")
-    n_fft = int(cfg["fft_length"])
-
     y_true: list[np.ndarray] = []
     y_scores: list[np.ndarray] = []
     per_file: list[dict] = []
@@ -280,7 +234,7 @@ def evaluate(
         scored[:] = [available[offset:]] if offset < len(available) else []
 
     for path, label_name, target, chunks in tqdm(
-        _prepared_files(files, classes, cfg, frontend, mag_scale, n_fft, overlap, num_workers),
+        _prepared_files(files, classes, cfg, overlap, num_workers),
         total=len(files),
         desc="Evaluating",
         unit="file",

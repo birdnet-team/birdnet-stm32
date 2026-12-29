@@ -35,12 +35,6 @@ def spec_width():
 
 
 @pytest.fixture
-def fft_length():
-    """Default FFT length."""
-    return 512
-
-
-@pytest.fixture
 def num_classes():
     """Default number of classes for test models."""
     return 10

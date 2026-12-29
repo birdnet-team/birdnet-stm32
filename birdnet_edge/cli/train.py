@@ -15,11 +15,10 @@ from birdnet_edge.data.dataset import (
     load_file_paths_from_directory,
 )
 from birdnet_edge.data.generator import ClassCappedPasses, estimate_samples_per_epoch, load_dataset, sample_chunks
-from birdnet_edge.models.dscnn import BACKBONES, DW_KERNEL_SIZES, STAGE_WIDTHS, build_dscnn_model
-from birdnet_edge.models.frontend import RELEASE_RAW_BANK, RELEASE_RAW_MAGNITUDE, normalize_frontend_name
+from birdnet_edge.models.builder import BACKBONES, build_model
 from birdnet_edge.models.profiler import print_profile
 from birdnet_edge.training.config import ModelConfig
-from birdnet_edge.training.trainer import _WARMUP_EPOCHS, compute_hop_length, train_model
+from birdnet_edge.training.trainer import _WARMUP_EPOCHS, train_model
 
 
 def _read_meminfo_gb() -> tuple[float, float]:
@@ -36,14 +35,6 @@ def _read_meminfo_gb() -> tuple[float, float]:
     except OSError:
         return 0.0, 0.0
     return mem_total_kb / (1024 * 1024), mem_avail_kb / (1024 * 1024)
-
-
-def filterbank_design(audio_frontend: str) -> tuple[str, str]:
-    """``(raw_magnitude, raw_bank)`` for a model: the raw filterbank's release design for the raw frontend, and the
-    neutral values the other frontends' configs accept (they have no raw filterbank)."""
-    if audio_frontend == "raw":
-        return RELEASE_RAW_MAGNITUDE, RELEASE_RAW_BANK
-    return "alpha_max", "pair"
 
 
 class AdaptiveLoaderTuner(tf.keras.callbacks.Callback):
@@ -185,11 +176,8 @@ TRAIN_EPOCHS = 50
 TRAIN_LEARNING_RATE = 2e-4
 TRAIN_WARMUP_EPOCHS = 0.5
 CLASS_CAP_PER_EPOCH = 3000
-# Input width (frames per chunk) per frontend: the release geometries.
-SPEC_WIDTH = {"raw": 448, "hybrid": 384, "librosa": 256}
-# Raw frontend: a second, clamped filterbank exposure at this gain, mixed per
-# band into a knee compressor (every raw release from 1.7); 1 is one exposure.
-RAW_EXPOSURE_GAIN = 16.0
+# Frontend frames per chunk.
+SPEC_WIDTH = 448
 # Teacher share of the training target whenever --teacher_cache is given.
 TEACHER_WEIGHT = 0.5
 # Cosine loss to the teacher's embedding, against a BCE of ~0.06: at 0.2 the two
@@ -249,14 +237,8 @@ def get_args() -> argparse.Namespace:
 
     # -- Audio ----------------------------------------------------------------
     parser.add_argument("--sample_rate", type=int, default=24000, help="Audio sample rate (Hz)")
-    parser.add_argument("--num_mels", type=int, default=128, help="Number of mel bins (2.2: 128; up to 2.1: 64)")
-    parser.add_argument(
-        "--spec_width",
-        type=int,
-        default=None,
-        help=f"Frames per chunk (default per frontend: {', '.join(f'{k} {v}' for k, v in SPEC_WIDTH.items())})",
-    )
-    parser.add_argument("--fft_length", type=int, default=512, help="FFT length")
+    parser.add_argument("--num_mels", type=int, default=128, help="Number of frontend bands")
+    parser.add_argument("--spec_width", type=int, default=SPEC_WIDTH, help="Frontend frames per chunk")
     parser.add_argument("--chunk_duration", type=float, default=2.5, help="Audio chunk duration (seconds)")
     parser.add_argument(
         "--max_duration",
@@ -267,51 +249,13 @@ def get_args() -> argparse.Namespace:
             "for the candidate chunks (smart-crop bounded by --max_chunks_per_file)."
         ),
     )
-    parser.add_argument(
-        "--audio_frontend",
-        type=str,
-        default="raw",
-        choices=["raw", "hybrid", "librosa"],
-        help="Audio frontend mode",
-    )
-    parser.add_argument(
-        "--mag_scale",
-        type=str,
-        default="pwl",
-        choices=["pwl", "none"],
-        help="Magnitude scaling: learned hinge sum (pwl) or none",
-    )
-    parser.add_argument(
-        "--input_compression",
-        type=str,
-        default="none",
-        choices=["none", "sqrt", "log"],
-        help="Compress a librosa/hybrid spectrogram input before it is quantized (computed on host/M55)",
-    )
 
     # -- Model architecture ---------------------------------------------------
     parser.add_argument(
         "--embeddings_size",
         type=int,
         default=1280,
-        help="Embeddings layer size (2.2: 1280, N6-B0's top conv; up to 2.1: 1024)",
-    )
-    parser.add_argument("--alpha", type=float, default=1.5, help="Width multiplier")
-    parser.add_argument("--depth_multiplier", type=int, default=1, help="Depth multiplier")
-    parser.add_argument(
-        "--dw_kernel_size",
-        type=int,
-        default=5,
-        choices=list(DW_KERNEL_SIZES),
-        help="Depthwise kernel size in stages 2-4 (stage 1 stays 3x3)",
-    )
-    parser.add_argument(
-        "--stage_widths",
-        type=int,
-        nargs=4,
-        default=list(STAGE_WIDTHS),
-        metavar="W",
-        help="Base output channels of the four stages, before --alpha",
+        help="Channels of the backbone's top conv, the embedding",
     )
     parser.add_argument(
         "--backbone",
@@ -319,35 +263,16 @@ def get_args() -> argparse.Namespace:
         default="efficientnet_b0_n6",
         choices=list(BACKBONES),
         help=(
-            "Backbone behind the frontend: efficientnet_b0_n6 (2.2 and 2.4: EfficientNet-B0 with ReLU6, no "
-            "squeeze-and-excite and a bounded residual stream), efficientnet_b0_n6w (2.3: that with wider bottlenecks) or dscnn "
-            "(releases up to 2.1; --alpha, --depth_multiplier, --dw_kernel_size and --stage_widths apply to it only)"
+            "Backbone behind the frontend: efficientnet_b0_n6 (EfficientNet-B0 with ReLU6, no "
+            "squeeze-and-excite and a bounded residual stream) or efficientnet_b0_n6w (that with wider bottlenecks)"
         ),
     )
     parser.add_argument(
         "--b0_blocks",
         default=None,
         help=(
-            "Stage table for the EfficientNet backbones instead of their own: 'e,k,r,c,s/e,k,r,c,s/...' (expand ratio, "
-            "depthwise kernel, repeats, output channels, first stride per stage), e.g. N6-B0 at half width or depth "
-            "for the 2.5 size study"
-        ),
-    )
-    parser.add_argument(
-        "--attention_stages",
-        type=int,
-        nargs="*",
-        default=[],
-        help="Stages of the EfficientNet backbone (1-based) followed by a channel-attention block (EdgeNeXt's "
-        "transposed attention); none by default",
-    )
-    parser.add_argument(
-        "--raw_exposure_gain",
-        type=float,
-        default=None,
-        help=(
-            f"Gain of the raw filterbank's second, clamped exposure, mixed per band into a knee compressor "
-            f"(default {RAW_EXPOSURE_GAIN:g} for the raw frontend; 1 = one exposure)"
+            "Stage table instead of the backbone's own: 'e,k,r,c,s/e,k,r,c,s/...' (expand ratio, "
+            "depthwise kernel, repeats, output channels, first stride per stage), e.g. N6-B0 at half width or depth"
         ),
     )
 
@@ -656,11 +581,6 @@ def get_args() -> argparse.Namespace:
 
     # Derive positive flags from --no_* flags
     args.spec_augment = not args.no_spec_augment
-    frontend = normalize_frontend_name(args.audio_frontend)
-    if args.spec_width is None:
-        args.spec_width = SPEC_WIDTH[frontend]
-    if args.raw_exposure_gain is None:
-        args.raw_exposure_gain = RAW_EXPOSURE_GAIN if frontend == "raw" else 1.0
     if args.teacher_weight is None:
         args.teacher_weight = TEACHER_WEIGHT if args.teacher_cache else 0.0
     if args.crop_policy is None:
@@ -693,8 +613,6 @@ def get_args() -> argparse.Namespace:
             )
         if args.aux_weight <= 0:
             parser.error(f"--aux_weight must be > 0 with --aux_table, got {args.aux_weight}")
-    if (args.b0_blocks or args.attention_stages) and args.backbone == "dscnn":
-        parser.error("--b0_blocks and --attention_stages apply to the EfficientNet backbones only")
     if args.b0_blocks:
         from birdnet_edge.models.efficientnet import parse_blocks
 
@@ -748,9 +666,8 @@ def get_args() -> argparse.Namespace:
 
 
 def main():
-    """Train a DS-CNN model on a class-structured audio dataset."""
+    """Train a model on a class-structured audio dataset."""
     args = get_args()
-    args.audio_frontend = normalize_frontend_name(args.audio_frontend)
 
     # Enable dynamic GPU memory growth so we don't reserve all VRAM
     for gpu in tf.config.list_physical_devices("GPU"):
@@ -771,12 +688,11 @@ def main():
             os.environ["TF_DETERMINISTIC_OPS"] = "1"
             print(f"Deterministic mode enabled (seed={seed}).")
 
-    # Early warning for STM32N6 raw frontend constraint
-    if args.audio_frontend == "raw":
-        T = int(args.sample_rate * args.chunk_duration)
-        if T >= (1 << 16):
-            print(f"[WARN] STM32N6 constraint: raw input length {T} >= 65536.")
-            print("       Use --sample_rate 16000 or --chunk_duration 2, or --audio_frontend hybrid.")
+    # Early warning for the STM32N6 input limit
+    T = int(args.sample_rate * args.chunk_duration)
+    if T >= (1 << 16):
+        print(f"[WARN] STM32N6 constraint: input length {T} >= 65536.")
+        print("       Use --sample_rate 16000 or --chunk_duration 2.")
 
     # Mixed precision
     if args.mixed_precision:
@@ -796,8 +712,6 @@ def main():
 
         run_linear_probe(args)
         return
-
-    hop_length = compute_hop_length(args.sample_rate, args.chunk_duration, args.spec_width)
 
     # Load file paths
     top_classes = load_classes_file(args.classes_file) if args.classes_file else None
@@ -835,11 +749,6 @@ def main():
         sample_rate=args.sample_rate,
         max_duration=args.max_duration,
         chunk_duration=args.chunk_duration,
-        spec_width=args.spec_width,
-        mel_bins=args.num_mels,
-        fft_length=args.fft_length,
-        mag_scale=args.mag_scale,
-        input_compression=args.input_compression,
         prefetch_batches=args.prefetch_batches,
     )
 
@@ -923,14 +832,10 @@ def main():
         )
     # How a training chunk is drawn and labelled; shared with the projector fit below.
     chunk_kwargs = dict(
-        audio_frontend=args.audio_frontend,
         num_workers=args.num_workers,
         max_chunks_per_file=args.max_chunks_per_file,
         random_offset=True,
         snr_threshold=0.1,
-        spec_augment=args.spec_augment,
-        freq_mask_max=args.freq_mask_max,
-        time_mask_max=args.time_mask_max,
         crop_policy=args.crop_policy,
         teacher_cache=args.teacher_cache,
         teacher_weight=args.teacher_weight,
@@ -980,7 +885,6 @@ def main():
     val_dataset = load_dataset(
         selection_paths,
         classes,
-        audio_frontend=args.audio_frontend,
         batch_size=args.batch_size,
         num_workers=args.num_workers,
         max_chunks_per_file=1,
@@ -988,7 +892,6 @@ def main():
         mixup_probability=0.0,
         random_offset=False,
         snr_threshold=0.5,
-        spec_augment=False,
         **val_kwargs,
     )
 
@@ -999,31 +902,17 @@ def main():
     )
     val_steps = max(1, math.ceil(len(selection_paths) / float(args.batch_size)))
 
-    raw_magnitude, raw_bank = filterbank_design(args.audio_frontend)
-
     # Build model
     print("Building model...")
-    model = build_dscnn_model(
+    model = build_model(
         num_mels=args.num_mels,
         spec_width=args.spec_width,
         sample_rate=args.sample_rate,
         chunk_duration=args.chunk_duration,
-        audio_frontend=args.audio_frontend,
         num_classes=len(classes),
-        alpha=args.alpha,
-        depth_multiplier=args.depth_multiplier,
-        dw_kernel_size=args.dw_kernel_size,
-        stage_widths=args.stage_widths,
         backbone=args.backbone,
         b0_blocks=args.b0_blocks,
-        attention_stages=args.attention_stages,
         embeddings_size=args.embeddings_size,
-        fft_length=args.fft_length,
-        mag_scale=args.mag_scale,
-        raw_magnitude=raw_magnitude,
-        raw_bank=raw_bank,
-        raw_exposure_gain=args.raw_exposure_gain,
-        raw_exposure_mode="compress",
         dropout_rate=args.dropout,
         drop_connect=args.drop_connect,
     )
@@ -1037,26 +926,12 @@ def main():
         sample_rate=args.sample_rate,
         num_mels=args.num_mels,
         spec_width=args.spec_width,
-        fft_length=args.fft_length,
         chunk_duration=args.chunk_duration,
-        hop_length=hop_length,
-        audio_frontend=args.audio_frontend,
-        mag_scale=args.mag_scale,
-        input_compression=args.input_compression,
-        raw_magnitude=raw_magnitude,
-        raw_bank=raw_bank,
         embeddings_size=args.embeddings_size,
-        alpha=args.alpha,
-        depth_multiplier=args.depth_multiplier,
-        dw_kernel_size=args.dw_kernel_size,
-        stage_widths=list(args.stage_widths),
         backbone=args.backbone,
         b0_blocks=args.b0_blocks,
-        attention_stages=list(args.attention_stages),
         num_classes=len(classes),
         class_names=classes,
-        raw_exposure_gain=args.raw_exposure_gain,
-        raw_exposure_mode="compress",
         dropout_rate=args.dropout,
     )
     if args.init_checkpoint:
@@ -1066,7 +941,7 @@ def main():
 
         start = load_keras_model(args.init_checkpoint)
         got, want = start.get_layer("audio_frontend"), model.get_layer("audio_frontend")
-        for key in ("mode", "raw_exposure_gain", "raw_exposure_mode", "mel_bins", "spec_width"):
+        for key in ("mel_bins", "spec_width"):
             if getattr(got, key) != getattr(want, key):
                 raise SystemExit(
                     f"--init_checkpoint {key}={getattr(got, key)!r} but the flags say {getattr(want, key)!r}"
@@ -1075,7 +950,7 @@ def main():
             raise SystemExit("--init_checkpoint does not match the architecture flags")
         model = start
         print(f"Starting from {args.init_checkpoint} (epoch 0)")
-    elif args.raw_exposure_gain > 1.0 and not args.resume:
+    elif not args.resume:
         # The low exposure must span +-1 per band before training: the clamps
         # are in the graph from the first step, and the filterbank is frozen, so
         # this normalization holds for the whole run.
@@ -1184,17 +1059,14 @@ def main():
                     print(f"[location/date head] fitted by ridge regression: {fit_aux_head(wrapped, aux_batches)}")
             return wrapped
 
-    def _arm_raw_spec_augment(m: tf.keras.Model) -> None:
-        # The raw frontend computes the spectrogram in the model, out of the loader's reach (which
-        # applies SpecAugment for librosa/hybrid only), so float training masks the frontend output in
-        # the graph instead. Not in the saved config: finetune-head, QAT and conversion run without it.
-        if args.audio_frontend == "raw" and args.spec_augment and not (args.qat or args.linear_probe):
+    def _arm_spec_augment(m: tf.keras.Model) -> None:
+        # The frontend computes the spectrogram in the model, out of the loader's reach, so float
+        # training masks the frontend output in the graph. Not in the saved config: finetune-head, QAT and conversion run without it.
+        if args.spec_augment and not (args.qat or args.linear_probe):
             m.get_layer("audio_frontend").train_spec_augment = (args.freq_mask_max, args.time_mask_max)
-            print(
-                f"SpecAugment on the raw frontend output (freq <= {args.freq_mask_max}, time <= {args.time_mask_max})"
-            )
+            print(f"SpecAugment on the frontend output (freq <= {args.freq_mask_max}, time <= {args.time_mask_max})")
 
-    _arm_raw_spec_augment(model)
+    _arm_spec_augment(model)
 
     # Train
     print("Starting training...")
@@ -1214,7 +1086,7 @@ def main():
             gradient_clip_norm=args.grad_clip,
             embedding_gain_cap=args.embedding_gain_cap,
             resume=args.resume,
-            prepare_model=_arm_raw_spec_augment,
+            prepare_model=_arm_spec_augment,
             extra_callbacks=extra_callbacks,
             # A run from --init_checkpoint starts near a trained model: its first
             # epoch, still at warm-up learning rates, validates high, and the

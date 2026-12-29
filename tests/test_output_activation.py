@@ -30,7 +30,7 @@ class FakeRunner:
 class TestConfigField:
     def test_defaults_to_sigmoid_so_existing_configs_load_unchanged(self):
         assert ModelConfig().output_activation == "sigmoid"
-        assert ModelConfig.from_dict({"num_classes": 0}).output_activation == "sigmoid"
+        assert ModelConfig.from_dict({"backbone": "efficientnet_b0_n6"}).output_activation == "sigmoid"
 
     def test_accepts_logit(self):
         assert ModelConfig(output_activation="logit").output_activation == "logit"

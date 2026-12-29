@@ -16,7 +16,6 @@ import numpy as np
 import soundfile as sf
 
 from birdnet_edge.audio.io import chunk_start_samples, fast_resample, peak_normalize
-from birdnet_edge.audio.stft import spectrogram_input
 from birdnet_edge.training.config import ModelConfig
 
 RUNTIMES = ("ai_edge_litert.interpreter", "tflite_runtime.interpreter", "tensorflow.lite.python.interpreter")
@@ -114,8 +113,7 @@ def find_model(
 def split_label(label: str) -> tuple[str, str]:
     """Scientific and common name of a label.
 
-    Labels of 2.x models read ``<scientific>_<common>``. The machine names of 1.x models
-    (``northern_cardinal``) have no scientific name.
+    Labels read ``<scientific>_<common>``; a label without that form is returned as the common name.
     """
     first, _, rest = label.partition("_")
     if rest and (" " in label or first == rest):
@@ -141,21 +139,19 @@ class Detection:
 
 
 class Detector:
-    """A converted raw or hybrid model, ready to score audio.
+    """A converted model, ready to score audio.
 
     Args:
         files: Model, config and labels, from :func:`find_model`.
         threads: Interpreter threads.
 
     Raises:
-        ValueError: The model has the ``librosa`` frontend, or the labels do not match its outputs.
+        ValueError: The config describes a model this version does not build, or the labels do not match its outputs.
         RuntimeError: No TensorFlow Lite runtime is installed.
     """
 
     def __init__(self, files: ModelFiles, threads: int = 1):
         self.config = ModelConfig.load(files.config)
-        if self.config.audio_frontend not in ("raw", "hybrid"):
-            raise ValueError(f"only raw and hybrid models are supported, not '{self.config.audio_frontend}'")
         lines = files.labels.read_text(encoding="utf-8").splitlines()
         self.labels = [line.strip() for line in lines if line.strip()]
         self.sample_rate = int(self.config.sample_rate)
@@ -170,15 +166,7 @@ class Detector:
 
     def model_input(self, window: np.ndarray) -> np.ndarray:
         """One window as the model's input tensor, without the batch axis."""
-        if self.config.audio_frontend == "raw":
-            return peak_normalize(window)[:, None].astype(np.float32)
-        return spectrogram_input(
-            window,
-            self.sample_rate,
-            int(self.config.fft_length),
-            int(self.config.spec_width),
-            compression=self.config.input_compression,
-        )[:, :, None]
+        return peak_normalize(window)[:, None].astype(np.float32)
 
     def score_window(self, window: np.ndarray) -> np.ndarray:
         """Probability of every class in one window of ``window_samples`` samples."""

@@ -1,11 +1,11 @@
-"""CLI entry point for raw-frontend per-band equalization (before QAT or conversion)."""
+"""CLI entry point for per-band equalization of the frontend (before QAT or conversion)."""
 
 import argparse
 import json
 import os
 import shutil
 
-from birdnet_edge.conversion.equalize import EMBEDDING_STAGE, STAGES, equalize_embedding, equalize_raw_frontend
+from birdnet_edge.conversion.equalize import EMBEDDING_STAGE, STAGES, equalize_embedding, equalize_frontend
 from birdnet_edge.conversion.quantize import calibration_source, representative_data_gen, stratified_sample_paths
 from birdnet_edge.models.runners import load_keras_model
 from birdnet_edge.training.config import ModelConfig
@@ -68,7 +68,7 @@ def main():
     calibration, check = tensors[: args.gain_samples], tensors[args.gain_samples : args.gain_samples + CHECK_SAMPLES]
     report: dict = {}
     if stages != [EMBEDDING_STAGE]:
-        report = equalize_raw_frontend(model, calibration, check, stages=[s for s in stages if s != EMBEDDING_STAGE])
+        report = equalize_frontend(model, calibration, check, stages=[s for s in stages if s != EMBEDDING_STAGE])
     if EMBEDDING_STAGE in stages:
         embedding = equalize_embedding(model, calibration, check)
         report.update(embedding)

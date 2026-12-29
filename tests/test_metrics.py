@@ -49,11 +49,6 @@ class TestEvaluateMetrics:
         cfg = {
             "sample_rate": sr,
             "chunk_duration": int(duration),
-            "num_mels": 64,
-            "spec_width": 256,
-            "fft_length": 512,
-            "audio_frontend": "librosa",
-            "mag_scale": "none",
         }
         return files, classes, cfg
 
@@ -100,11 +95,6 @@ class TestEvaluateMetrics:
         cfg = {
             "sample_rate": 22050,
             "chunk_duration": 3,
-            "num_mels": 64,
-            "spec_width": 256,
-            "fft_length": 512,
-            "audio_frontend": "librosa",
-            "mag_scale": "none",
         }
         runner = FakeRunner(np.array([[0.7, 0.2]], dtype=np.float32))
         _metrics, per_file, y_true, _y_scores = evaluate(runner, [str(path)], ["bird_a", "bird_b"], cfg)
@@ -116,11 +106,6 @@ class TestEvaluateMetrics:
         cfg = {
             "sample_rate": 22050,
             "chunk_duration": 3,
-            "num_mels": 64,
-            "spec_width": 256,
-            "fft_length": 512,
-            "audio_frontend": "librosa",
-            "mag_scale": "none",
         }
         runner = FakeRunner(np.array([[0.5, 0.5]]))
         with pytest.raises(RuntimeError, match="No valid test samples"):

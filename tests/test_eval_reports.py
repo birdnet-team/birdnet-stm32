@@ -269,7 +269,7 @@ class TestSaveBenchmarkJson:
 
     def test_json_with_config(self, tmp_path):
         metrics = {"roc-auc": 0.85}
-        cfg = {"sample_rate": 22050, "audio_frontend": "hybrid"}
+        cfg = {"sample_rate": 22050, "chunk_duration": 2.5}
         out = str(tmp_path / "bench.json")
         save_benchmark_json(metrics, ["a"], "m.tflite", out, config=cfg)
         with open(out) as f:
@@ -398,11 +398,6 @@ class TestLatencyMeasurement:
         cfg = {
             "sample_rate": sr,
             "chunk_duration": int(duration),
-            "num_mels": 64,
-            "spec_width": 256,
-            "fft_length": 512,
-            "audio_frontend": "librosa",
-            "mag_scale": "none",
         }
         return files, classes, cfg
 

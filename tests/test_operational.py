@@ -186,9 +186,7 @@ def _fixture(tmp_path, folders, class_names):
         sample_rate=8,
         num_mels=2,
         spec_width=2,
-        fft_length=4,
         chunk_duration=1,
-        audio_frontend="raw",
         num_classes=len(class_names),
         class_names=class_names,
     ).save(config)

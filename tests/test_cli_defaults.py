@@ -83,31 +83,20 @@ class TestBestPathDefaults:
 
     def test_training_defaults_are_the_release_recipe(self):
         args = _train()
-        assert args.audio_frontend == "raw"
-        assert args.mag_scale == "pwl"
-        assert args.input_compression == "none"
         assert args.sample_rate == 24000
         assert args.chunk_duration == pytest.approx(2.5)
         assert args.backbone == "efficientnet_b0_n6"
         assert args.num_mels == 128
         assert args.embeddings_size == 1280
-        assert args.alpha == pytest.approx(1.5)
-        assert args.dw_kernel_size == 5
-        assert args.stage_widths == [32, 86, 342, 683]
         assert args.spec_width == 448
-        assert args.raw_exposure_gain == pytest.approx(16.0)
         assert args.max_chunks_per_file == 1
         assert args.class_cap_per_epoch == 3000
         assert args.epochs == 50
         assert args.learning_rate == pytest.approx(2e-4)
         assert args.warmup_epochs == pytest.approx(0.5)
 
-    def test_frontend_sets_its_geometry(self):
-        hybrid = _train("--audio_frontend", "hybrid")
-        assert (hybrid.spec_width, hybrid.raw_exposure_gain) == (384, 1.0)
-        assert _train("--audio_frontend", "librosa").spec_width == 256
+    def test_spec_width_may_be_set(self):
         assert _train("--spec_width", "512").spec_width == 512
-        assert _train("--raw_exposure_gain", "1").raw_exposure_gain == 1.0
 
     def test_a_teacher_cache_turns_on_the_teacher(self, tmp_path):
         plain = _train()
@@ -136,11 +125,19 @@ class TestBestPathDefaults:
         assert (args.epochs, args.learning_rate) == (3, pytest.approx(1e-4))
 
     def test_disproven_options_are_gone(self):
-        with pytest.raises(SystemExit):
-            _train("--mag_scale", "cpwl")
         for flag in (
             ["--upsample_ratio", "0.5"],
-            ["--raw_exposure_mode", "channels"],
+            ["--audio_frontend", "hybrid"],
+            ["--fft_length", "512"],
+            ["--mag_scale", "none"],
+            ["--input_compression", "sqrt"],
+            ["--alpha", "1"],
+            ["--depth_multiplier", "2"],
+            ["--dw_kernel_size", "3"],
+            ["--stage_widths", "32", "64", "128", "256"],
+            ["--attention_stages", "7"],
+            ["--raw_exposure_gain", "1"],
+            ["--backbone", "dscnn"],
             ["--dw_weight_decay", "0"],
             ["--dw_activation", "leaky_relu"],
             ["--frontend_trainable"],
@@ -249,21 +246,3 @@ def test_warmup_epochs_defaults_to_half_an_epoch_and_may_be_set(monkeypatch, tmp
     assert train.get_args().warmup_epochs == 0.5
     monkeypatch.setattr(sys, "argv", ["train", "--data_path_train", str(tmp_path), "--warmup_epochs", "2"])
     assert train.get_args().warmup_epochs == 2
-
-
-class TestFilterbankDesign:
-    """Every frontend trains: the raw filterbank's release options only go into raw models."""
-
-    @pytest.mark.parametrize("frontend", ["raw", "hybrid", "librosa"])
-    def test_each_frontend_gets_a_valid_config(self, frontend):
-        from birdnet_edge.cli.train import filterbank_design
-        from birdnet_edge.training.config import ModelConfig
-
-        raw_magnitude, raw_bank = filterbank_design(frontend)
-        ModelConfig(audio_frontend=frontend, raw_magnitude=raw_magnitude, raw_bank=raw_bank, num_classes=3)
-
-    def test_raw_gets_the_release_design(self):
-        from birdnet_edge.cli.train import filterbank_design
-        from birdnet_edge.models.frontend import RELEASE_RAW_BANK, RELEASE_RAW_MAGNITUDE
-
-        assert filterbank_design("raw") == (RELEASE_RAW_MAGNITUDE, RELEASE_RAW_BANK)

@@ -93,14 +93,8 @@ def main() -> None:
 
     model = load_keras_model(args.checkpoint_path)
     common = dict(
-        audio_frontend=cfg["audio_frontend"],
-        spec_width=cfg["spec_width"],
-        mel_bins=cfg["num_mels"],
         sample_rate=cfg["sample_rate"],
         chunk_duration=cfg["chunk_duration"],
-        fft_length=cfg.get("fft_length", 512),
-        mag_scale=cfg.get("mag_scale", "pwl"),
-        input_compression=cfg.get("input_compression", "none"),
     )
     train_kwargs = dict(common, crop_policy=args.crop_policy)
     if args.teacher_cache:
