@@ -83,6 +83,7 @@ def load_audio_window(
     chunk_duration: float = 3.0,
     random_offset: bool = False,
     return_offset: bool = False,
+    around: float | None = None,
 ) -> np.ndarray | tuple[np.ndarray, float]:
     """Load one contiguous mono waveform window from disk.
 
@@ -102,6 +103,8 @@ def load_audio_window(
         return_offset: Also return where in the file the window starts, in
             seconds. Callers that attach per-window targets (teacher scores)
             need it to place a chunk on the file's own timeline.
+        around: Center the window on this position (seconds), as far as the
+            file's ends allow, instead of drawing an offset.
 
     Returns:
         Mono float32 waveform, or ``(waveform, offset_seconds)`` with
@@ -121,7 +124,9 @@ def load_audio_window(
         else:
             read_duration = total_duration
 
-        if random_offset:
+        if around is not None:
+            offset_sec = min(max(0.0, around - read_duration / 2), total_duration - read_duration)
+        elif random_offset:
             max_start_sec = max(0.0, total_duration - max(chunk_duration, read_duration))
             offset_sec = float(np.random.uniform(0.0, max_start_sec)) if max_start_sec > 0 else 0.0
         else:

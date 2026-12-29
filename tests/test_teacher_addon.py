@@ -113,3 +113,29 @@ class TestLabeledPart:
                 assert target.shape == ((len(stretches), 3) if stretches else (3,))
                 if chunk > 1.25:
                     assert target[..., 2].max() == 1.0
+
+    @pytest.mark.parametrize("policy", ["teacher", "energy"])
+    @pytest.mark.parametrize("clip_s, part", [(10, 7.0), (40, 0.0), (40, 18.0), (40, 37.0)])
+    @pytest.mark.parametrize("chunk, length", [(1.25, None), (2.5, None), (2.5, (1.25, int(1.25 * SR), [0.0]))])
+    def test_the_loaded_window_holds_the_part(self, tmp_path, policy, clip_s, part, chunk, length, monkeypatch):
+        """Also when the clip is longer than a window of a few chunks, or than ``max_duration``."""
+        starts = np.arange(0, clip_s - 2.9, 1.25)
+        cache = write(tmp_path / "cache", ["c"], {"clip": (starts, [[1.0]] * len(starts))}, final=True)
+        np.savez(cache / "label_parts.npz", sample_id=np.array(["clip"]), start_s=[part], length_s=[3.0])
+        (tmp_path / "c").mkdir()
+        x = np.random.default_rng(0).uniform(-0.01, 0.01, clip_s * SR).astype(np.float32)
+        x[int(part * SR) : int((part + 3) * SR)] += 0.8  # the only call
+        x[:: SR // 2] = 0.9  # clicks everywhere, so energy alone does not find it
+        sf.write(tmp_path / "c" / "clip.wav", x, SR)
+        cfg, _ = _worker_config(
+            ["c"], 1, sample_rate=SR, chunk_duration=chunk, max_duration=20, random_offset=True,
+            crop_policy=policy, teacher_cache=cache, teacher_weight=0.5,
+        )  # fmt: skip
+        for name in ("_worker_cfg", "_teacher", "_aux"):
+            monkeypatch.setattr(worker, name, getattr(worker, name))
+        worker._init_worker(cfg)
+        seconds = length[0] if length else chunk
+        for _ in range(20):
+            ((sample, target),) = worker._process_file(str(tmp_path / "c" / "clip.wav"), length)
+            assert target.max() == 1.0
+            assert (sample > 0.5).sum() >= min(seconds, 3.0) * SR * 0.99

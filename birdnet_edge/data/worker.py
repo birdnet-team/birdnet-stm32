@@ -212,8 +212,9 @@ def _process_file(path: str, length: tuple[float, int, list[float]] | None = Non
 
     crop_policy = cfg.get("crop_policy", "energy")
     sample_id = Path(path).stem
-    # A field clip with context: chunks are drawn on the part its human labels belong to (training only).
-    part = _teacher.label_parts.get(sample_id) if crop_policy == "teacher" and _teacher is not None else None
+    # A field clip with context: chunks are drawn on the part its human labels belong to (training only), so the
+    # loaded window has to hold that part, at any chunk length and crop policy.
+    part = _teacher.label_parts.get(sample_id) if _teacher is not None else None
     if part is not None:
         load_duration = cfg.get("max_duration")
 
@@ -225,6 +226,7 @@ def _process_file(path: str, length: tuple[float, int, list[float]] | None = Non
             chunk_duration=cd,
             random_offset=random_offset,
             return_offset=True,
+            around=None if part is None else part[0] + part[1] / 2,
         )
     except Exception:
         return None
