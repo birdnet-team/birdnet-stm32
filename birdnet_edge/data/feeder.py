@@ -25,7 +25,7 @@ import time
 import traceback
 from collections import deque
 from collections.abc import Callable, Iterator
-from itertools import count
+from itertools import count, islice
 from multiprocessing import shared_memory
 from typing import Any
 
@@ -48,6 +48,8 @@ _MAX_DRY_PASSES = 3
 
 # How often the feeder checks its files in flight for a timeout.
 _TIMEOUT_CHECK_S = 1.0
+# Files of one pass that may give no audio (unreadable, or slower than the file timeout) before training stops.
+MAX_FAILED_SHARE = 0.01
 
 
 def _pool_context():
@@ -507,6 +509,8 @@ def sample_stream(
     inflight: Callable[[], int] | None = None,
     report: Callable[[str, Any], None] | None = None,
     reclaim: Callable[[], None] | None = None,
+    seed: int | None = None,
+    skip_files: int = 0,
 ) -> Iterator[int]:
     """Infinite stream of arena cells holding training chunks, shuffled through a reservoir.
 
@@ -515,16 +519,30 @@ def sample_stream(
     chunks into cells taken from ``cells``; ``class_floor`` sets the capped draw's per-class floor; the consumer gives a cell back once it has read it.
     ``reclaim`` is called whenever the stream waits, to collect cells given back from elsewhere;
     ``inflight`` returns the current cap on files in flight (tuned online by the trainer);
-    ``report`` receives loader events (skipped files, timeouts).
+    ``report`` receives loader events: ``failed_files`` and ``stalled_files``, each ``(count so far, last paths)``.
+
+    A file that gives no chunk is left out of its pass. A file that keeps a worker longer than ``file_task_timeout_s``
+    is too; the pool is then replaced and the other files in flight are sent again.
+
+    The files of every pass and their order follow from ``seed`` alone, whatever the workers' speed. ``skip_files``
+    starts the stream that many files later, so a resumed run goes on with the files it has not drawn yet.
+
+    Raises:
+        RuntimeError: More than ``MAX_FAILED_SHARE`` of the files of a pass failed.
+        ValueError: No files.
 
     With ``length_shares`` (one share per entry of ``worker_cfg["lengths"]``) every ``batch_size`` cells in a row
     hold chunks of one length, see ``LengthPlan``.
     """
     max_chunks_per_file = int(worker_cfg["max_chunks_per_file"])
+    if not file_paths:
+        raise ValueError("no files to load")
+    draw = random.Random(random.getrandbits(64) if seed is None else seed)
     capped = (
         ClassCappedPasses(
             file_paths,
             class_cap,
+            rng=draw,
             field=field,
             field_share=field_share,
             per_recording=per_recording,
@@ -544,6 +562,9 @@ def sample_stream(
     else:
         _init_worker(worker_cfg)
     done: queue.SimpleQueue = queue.SimpleQueue()  # (job id, cells written) from the pool's result thread
+    errors: deque = deque(maxlen=1)  # the last exception a worker raised
+    failures: deque = deque(maxlen=3)  # the last files without a chunk
+    n_failed = n_stalled = failed_in_pass = 0
     job_ids = count()
     plan = None
     if length_shares:
@@ -554,13 +575,34 @@ def sample_stream(
         for p in file_paths:
             of_class.setdefault(p.split("/")[-2], []).append(p)
 
+    def next_pass() -> list[str]:
+        if capped is not None:
+            return capped.next_pass()
+        files = list(file_paths)
+        draw.shuffle(files)
+        return files
+
+    def failed(path) -> None:
+        """Count a file without a chunk; stop when too many of this pass are."""
+        nonlocal n_failed, failed_in_pass
+        n_failed += 1
+        failed_in_pass += 1
+        failures.append(str(path))
+        report("failed_files", (n_failed, list(failures)))
+        if failed_in_pass > MAX_FAILED_SHARE * pass_size:
+            raise RuntimeError(
+                f"{failed_in_pass} of the {pass_size} files of this pass gave no audio, more than {MAX_FAILED_SHARE:.0%}: "
+                f"{', '.join(failures)}. Check the disk and the links, or remove the files."
+                + (f" Last error in a worker: {errors[0]!r}" if errors else "")
+            )
+
     def settle(path, tries, taken, order, result) -> None:
         """Book what a worker made of ``path`` in the length plan; queue another file when it was too short."""
         written, used = result
         if plan.arrived(order[0], used, len(taken), taken[:written]):
             cells.give(taken[written:])
             if not written:
-                report("last_skipped_file", str(path))
+                failed(path)
             return
         cells.give(taken)
         others = of_class[path.split("/")[-2]]
@@ -570,16 +612,17 @@ def sample_stream(
         else:
             plan.dropped += 1
 
+    shuffled = next_pass()
+    while 0 < len(shuffled) <= skip_files:
+        skip_files -= len(shuffled)
+        shuffled = next_pass()
+
     try:
         while True:
-            if capped is not None:
-                shuffled = capped.next_pass()
-            else:
-                shuffled = list(file_paths)
-                random.shuffle(shuffled)
-
+            pass_size, failed_in_pass = len(shuffled), 0
             reservoir: list[int] = []
-            todo = deque((path, _REPLACE_TRIES) for path in shuffled)
+            todo = deque((path, _REPLACE_TRIES) for path in shuffled[skip_files:])
+            skip_files = 0
 
             if pool is None:
                 while todo:
@@ -601,7 +644,7 @@ def sample_stream(
                         continue
                     written = _process_into(path, taken) or 0
                     if not written:
-                        report("last_skipped_file", path)
+                        failed(path)
                     reservoir.extend(taken[:written])
                     cells.give(taken[written:])
                     if len(reservoir) >= reservoir_high:
@@ -609,7 +652,8 @@ def sample_stream(
                         while len(reservoir) > reservoir_low:
                             yield reservoir.pop()
             else:
-                pending: dict[int, tuple] = {}  # job id -> (path, started, cells, tries, lengths to try)
+                pending: dict[int, tuple] = {}  # job id -> (path, cells, tries, lengths to try), oldest first
+                started: dict[int, float] = {}  # when a job was first seen at a worker
                 last_timeout_check = time.monotonic()
 
                 while todo or pending:
@@ -624,14 +668,14 @@ def sample_stream(
                         path, tries = todo.popleft()
                         job = next(job_ids)
                         taken = cells.take(max_chunks_per_file)
-                        pending[job] = (path, time.monotonic(), taken, tries, order)
+                        pending[job] = (path, taken, tries, order)
                         if plan:
                             plan.submitted(order[0], len(taken))
                         pool.apply_async(
                             _process_length_into if plan else _process_into,
                             (path, taken, order) if plan else (path, taken),
                             callback=lambda n, job=job: done.put((job, n)),
-                            error_callback=lambda _e, job=job: done.put((job, None)),
+                            error_callback=lambda e, job=job: (errors.append(e), done.put((job, None))),
                         )
 
                     made_progress = False
@@ -643,37 +687,40 @@ def sample_stream(
                         entry = pending.pop(job, None)
                         if entry is None:
                             continue  # from a pool recycled after a timeout
-                        path, _started, taken, tries, order = entry
+                        started.pop(job, None)
+                        path, taken, tries, order = entry
                         made_progress = True
                         if plan:
                             settle(path, tries, taken, order, written or (0, order[0]))
                             continue
                         written = written or 0
                         if not written:
-                            report("last_skipped_file", str(path))
+                            failed(path)
                         reservoir.extend(taken[:written])
                         cells.give(taken[written:])
 
                     now = time.monotonic()
                     if file_task_timeout_s > 0 and now - last_timeout_check > _TIMEOUT_CHECK_S:
                         last_timeout_check = now
-                        stalled = [p for p, started, *_ in pending.values() if now - started > file_task_timeout_s]
+                        # The pool takes the jobs in order, so the oldest ones are at the workers; the others wait.
+                        for job in islice(pending, num_workers):
+                            started.setdefault(job, now)
+                        stalled = [job for job, since in started.items() if now - since > file_task_timeout_s]
                         if stalled:
-                            report(
-                                "last_loader_timeout",
-                                {
-                                    "path": str(stalled[0]),
-                                    "timeout_s": float(file_task_timeout_s),
-                                    "pending_jobs": int(len(pending)),
-                                },
-                            )
                             _terminate_worker_pool(pool)  # no worker writes into the arena after this
                             pool = _create_worker_pool(num_workers, worker_cfg)
-                            for _path, _started, taken, _tries, order in pending.values():
+                            for _path, taken, _tries, order in pending.values():
                                 cells.give(taken)
                                 if plan:
                                     plan.arrived(order[0], order[0], len(taken), [])
+                            lost = [pending.pop(job)[0] for job in stalled]
+                            todo.extendleft([(path, tries) for path, _, tries, _ in pending.values()][::-1])
                             pending.clear()
+                            started.clear()
+                            n_stalled += len(lost)
+                            report("stalled_files", (n_stalled, lost))
+                            for path in lost:
+                                failed(path)
                             continue
 
                     if plan and (plan.buffered() >= reservoir_low or not made_progress):
@@ -705,6 +752,7 @@ def sample_stream(
                 random.shuffle(reservoir)
                 while reservoir:
                     yield reservoir.pop()
+            shuffled = next_pass()
     finally:
         _terminate_worker_pool(pool)
 

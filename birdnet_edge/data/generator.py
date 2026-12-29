@@ -273,6 +273,9 @@ def load_dataset(
         every batch: the inputs are ``[B, samples, 1]``, and the labels have one row per stretch of every chunk,
         ``[B * stretches, C]`` and so on. ``audio_rounding`` holds the arguments of
         ``birdnet_edge.audio.augmentation.round_audio``.
+
+        ``seed`` fixes the files of every pass and their order (default: drawn from ``random``). A run that resumes
+        after ``start_batch`` batches goes on with the files it has not drawn yet.
     """
     worker_cfg, sample_shape = _worker_config(classes, max_chunks_per_file, **kwargs)
     input_lengths = kwargs.get("input_lengths") or []
@@ -335,6 +338,11 @@ def load_dataset(
         sample_shape = (max(p.samples for p in input_lengths), 1)
     layout = chunk_layout(sample_shape, num_classes, embedding_dim, aux_dim, stretches)
 
+    seed = kwargs.get("seed")
+    start_batch = int(kwargs.get("start_batch", 0))
+    # Files that so many batches took: exact with one chunk per file, otherwise as estimate_samples_per_epoch counts.
+    skip_files = int(start_batch * batch_size / estimate_samples_per_epoch(1000, max_chunks_per_file) * 1000)
+
     def _report(key, value):
         if isinstance(loader_control, dict):
             loader_control[key] = value
@@ -348,8 +356,13 @@ def load_dataset(
         carries over to the next pass, as ``batch(drop_remainder=True)`` on an infinite sample
         stream would.
         """
+        stream_seed = random.getrandbits(63) if seed is None else int(seed)
+        stream_kwargs.update(seed=stream_seed, skip_files=skip_files)
         if num_workers > 0:
-            feeder = BatchFeeder(stream_kwargs, layout, seed=random.getrandbits(63))
+            # The rest of the feeder's random draws (crops, lengths) must not repeat those from before a resume.
+            feeder = BatchFeeder(
+                stream_kwargs, layout, seed=random.Random(f"{stream_seed} {start_batch}").getrandbits(63)
+            )
             try:
                 while True:
                     yield _structure(feeder.next(loader_control))

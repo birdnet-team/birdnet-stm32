@@ -56,6 +56,38 @@ class TestBatchFeeder:
         finally:
             feeder.close()
 
+    def test_a_lost_folder_stops_the_run(self, tmp_path):
+        paths, classes = _one_file_per_class(tmp_path)
+        many = [p for p in paths for _ in range(20)]
+        os.remove(paths[2])
+        feeder = _feeder(many, classes, batch_size=4)
+        try:
+            with pytest.raises(RuntimeError, match="gave no audio, more than 1%.*class_2/rec.wav"):
+                for _ in range(40):
+                    feeder.next()
+        finally:
+            feeder.close()
+
+    def test_a_stalled_file_costs_no_other_file(self, tmp_path):
+        """A named pipe never answers: it is given up, and the files behind it in the queue are still trained."""
+        (tmp_path / "a").mkdir()
+        paths = []
+        for i in range(150):
+            paths.append(str(tmp_path / "a" / f"{i}.wav"))
+            sf.write(paths[-1], np.r_[1.0, (i + 1) / 1000, np.zeros(SR - 2)], SR, subtype="FLOAT")
+        os.mkfifo(tmp_path / "a" / "pipe.wav")
+        feeder = _feeder(
+            [*paths, str(tmp_path / "a" / "pipe.wav")], ["a"], batch_size=10, num_workers=1, file_task_timeout_s=2.0
+        )
+        control: dict = {}
+        try:
+            seen = [round(float(v) * 1000) for _ in range(15) for v in feeder.next(control)[0][:, 1, 0]]
+            assert sorted(seen) == list(range(1, 151))
+            assert control["stalled_files"] == (1, [str(tmp_path / "a" / "pipe.wav")])
+            assert control["failed_files"][0] == 1
+        finally:
+            feeder.close()
+
     def test_close_stops_the_process_and_frees_shared_memory(self, tmp_path):
         paths, classes = _one_file_per_class(tmp_path)
         feeder = _feeder(paths, classes, batch_size=4)
@@ -112,19 +144,74 @@ class TestBatchFeeder:
         finally:
             feeder.close()
 
-    def test_loader_events_reach_the_control_dict(self, tmp_path):
+    def test_failed_files_reach_the_control_dict(self, tmp_path):
         paths, classes = _one_file_per_class(tmp_path)
         bad = tmp_path / "class_0" / "broken.wav"
         bad.write_bytes(b"not audio")
-        feeder = _feeder([str(bad), *paths], classes, batch_size=len(paths))
+        many = [p for p in paths for _ in range(20)]
+        feeder = _feeder([str(bad), *many], classes, batch_size=len(many))  # 1 of 121 is below the limit
         control = {"max_inflight_files": 40}
         try:
-            for _ in range(3):
+            for _ in range(4):
                 feeder.next(control)
-            assert control["last_skipped_file"] == str(bad)
+            count, last = control["failed_files"]
+            assert count >= 3 and set(last) == {str(bad)}  # once per pass
             assert feeder.inflight.value == 40
         finally:
             feeder.close()
+
+
+def _numbered_files(tmp_path):
+    """40 files of a large class and 8 of a small one; the second sample of each holds its number, from 1."""
+    paths = []
+    for cls, n in (("large", 40), ("small", 8)):
+        (tmp_path / cls).mkdir()
+        for i in range(n):
+            paths.append(str(tmp_path / cls / f"{i}.wav"))
+            sf.write(paths[-1], np.r_[1.0, len(paths) / 1000, np.zeros(SR - 2)], SR, subtype="FLOAT")
+    return paths
+
+
+def _batches(paths, n, **kwargs):
+    kwargs = {"num_workers": 0, "sample_rate": SR, "chunk_duration": CD, "mixup_alpha": 0.0, "seed": 7, **kwargs}
+    return [x.numpy() for x, _ in load_dataset(paths, ["large", "small"], batch_size=4, **kwargs).take(n)]
+
+
+@pytest.mark.parametrize("workers", [0, 2])
+@pytest.mark.parametrize("cap", [0, 8])
+def test_a_resumed_run_draws_the_files_of_an_uninterrupted_one(tmp_path, workers, cap):
+    paths = _numbered_files(tmp_path)
+    size = (16 if cap else 48) // 4  # batches per pass
+
+    def passes(n, **kwargs):
+        numbers = [round(float(v) * 1000) for x in _batches(paths, n, **kwargs) for v in x[:, 1, 0]]
+        return [sorted(numbers[i : i + 4 * size]) for i in range(0, len(numbers), 4 * size)]
+
+    kwargs = {"num_workers": workers, "class_cap_per_epoch": cap}
+    whole = passes(6 * size, **kwargs)
+    assert set(sum(whole[:5], [])) == set(range(1, 49))
+    assert passes(4 * size, start_batch=2 * size, **kwargs) == whole[2:]
+    (half,) = passes(size // 2, start_batch=size + size // 2, **kwargs)
+    assert set(half) < set(whole[1])
+
+
+def test_a_resumed_run_with_input_lengths_draws_the_same_files(tmp_path, monkeypatch):
+    from birdnet_edge.data import feeder
+    from birdnet_edge.training.input_lengths import InputLength
+
+    paths = _numbered_files(tmp_path)
+    process, drawn = feeder._process_length_into, []
+    monkeypatch.setattr(feeder, "_process_length_into", lambda path, *a: (drawn.append(path), process(path, *a))[1])
+    lengths = [InputLength(0.5, SR // 2, 0.5, [0.0]), InputLength(1.0, SR, 0.5, [0.0])]
+    orders = []
+    for start, n in ((0, 48), (22, 20)):
+        drawn.clear()
+        shapes = [
+            x.shape[1] for x in _batches(paths, n, input_lengths=lengths, class_cap_per_epoch=8, start_batch=start)
+        ]
+        assert set(shapes) == {SR // 2, SR}
+        orders.append(list(drawn))
+    assert orders[1][:80] == orders[0][4 * 22 :][:80]
 
 
 def _first_draw(_):
@@ -171,7 +258,7 @@ def test_load_dataset_matches_in_process_batches(tmp_path):
 _HANGUP_CHILD = """
 import os, sys, time
 import numpy as np, soundfile as sf
-from birdnet_edge.data.feeder import BatchFeeder, _create_worker_pool, _terminate_worker_pool, chunk_layout
+from birdnet_edge.data.feeder import BatchFeeder, chunk_layout
 from birdnet_edge.data.generator import _worker_config
 
 if __name__ == "__main__":

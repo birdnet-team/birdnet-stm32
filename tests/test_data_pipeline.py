@@ -1,6 +1,7 @@
 """Tests for the multiprocessing data pipeline and reservoir logic."""
 
 import numpy as np
+import pytest
 import soundfile as sf
 
 from birdnet_edge.data.feeder import CellPool, sample_stream
@@ -127,7 +128,9 @@ class TestProcessFile:
         paths, classes = _make_long_dataset(tmp_path, file_duration=30)
         observed: dict[str, float | bool] = {}
 
-        def fake_load_audio_window(path, sample_rate, max_duration, chunk_duration, random_offset, return_offset=False):
+        def fake_load_audio_window(
+            path, sample_rate, max_duration, chunk_duration, random_offset, return_offset=False, **_
+        ):
             observed["max_duration"] = max_duration
             observed["random_offset"] = random_offset
             audio = np.ones(int(sample_rate * chunk_duration * 4), dtype=np.float32)
@@ -322,13 +325,12 @@ class TestLoadDataset:
         assert len(set(batch)) == 32
         assert len(cells) == 200 - 32 - 1  # the batch's cells, and the stuck file's
 
-    def test_loader_control_tracks_skipped_corrupt_file(self, monkeypatch):
-        """load_dataset should surface the last skipped unreadable file."""
+    def test_the_in_process_loader_counts_failed_files_and_stops_on_many(self, monkeypatch):
+        """One file of 101 is reported, one of two ends the stream."""
         classes = ["class_0"]
         good_path = "/tmp/class_0/good.wav"
         bad_path = "/tmp/class_0/bad.wav"
-        paths = [bad_path, good_path]
-        loader_control: dict[str, str] = {}
+        loader_control: dict = {}
 
         def fake_process_file(path):
             if path == bad_path:
@@ -338,11 +340,8 @@ class TestLoadDataset:
             return [(sample, label)]
 
         monkeypatch.setattr("birdnet_edge.data.worker._process_file", fake_process_file)
-        monkeypatch.setattr("birdnet_edge.data.feeder.random.shuffle", lambda seq: None)
-
-        ds = load_dataset(
-            paths,
-            classes,
+        kwargs = dict(
+            classes=classes,
             batch_size=1,
             num_workers=0,
             max_chunks_per_file=1,
@@ -353,5 +352,8 @@ class TestLoadDataset:
             loader_control=loader_control,
         )
 
-        next(iter(ds))
-        assert loader_control["last_skipped_file"] == bad_path
+        list(load_dataset([bad_path, *[good_path] * 100], **kwargs).take(100))
+        count, last = loader_control["failed_files"]
+        assert count >= 1 and set(last) == {bad_path}
+        with pytest.raises(Exception, match="1 of the 2 files of this pass gave no audio"):
+            list(load_dataset([bad_path, good_path], **kwargs).take(3))
