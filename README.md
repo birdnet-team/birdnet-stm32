@@ -12,17 +12,20 @@
   <a href="https://github.com/birdnet-team/birdnet-stm32/releases/latest"><img src="https://img.shields.io/badge/bird%20species-2%2C518-orange.svg" alt="Latest release: 2,518 bird species"></a>
 </p>
 
+BirdNET Edge is a family of compact bird sound classifiers that run where the microphone is: on a PC, a Raspberry Pi or a neural processing unit (NPU). The current model covers 2,518 bird species, 295 other animal species and six non-bird sounds in one 8 MB INT8 file and needs 16 ms of one PC core for 2.5 s of audio.
+
+This repository holds the pre-trained models, a command to run them on recordings, the training and conversion pipeline, and complete firmware for the STM32N6, the reference platform on which every release is tested.
+
+## How it works
+
 ![BirdNET Edge architecture: raw audio, Gabor filterbank frontend, EfficientNet-B0 backbone and dense head in INT8, float32 input and logits](docs/assets/header.png)
 
-<sub>Recording: site BIAL of [WABAD](https://zenodo.org/records/14191524).</sub>
+- **Input:** raw 24 kHz audio, one window at a time. The spectrogram is computed inside the network, so a device needs no signal processing of its own.
+- **Frontend:** a Gabor filterbank with 128 bands, applied at two gains so that quiet calls keep their resolution in INT8, followed by a learned band mix and compression.
+- **Backbone:** EfficientNet-B0 with ReLU6, without squeeze-and-excite and with bounded residuals, which keeps the INT8 loss small. Its output is a 1,280-dimensional embedding.
+- **Head:** one dense layer. Its outputs are independent logits, so it can be cut to any species list without retraining, or exchanged on its own.
 
-Small bird sound models for devices without a server. The same INT8 file runs on a PC and on the neural processing unit (NPU) of an STM32N6 microcontroller, the reference platform with complete firmware and a board test for every release. The Raspberry Pi and other NPUs are supported by the tools but not tested yet.
-
-![WABAD precision-recall curves of BirdNET+ V3.0, BirdNET Tiny 2.6, Perch 2.0 and BirdNET V2.4](docs/assets/wabad_pr.png)
-
-![WABAD AP against GMAC per second of audio](docs/assets/wabad_ap_vs_compute.png)
-
-Scores on [WABAD](https://zenodo.org/records/14191524), a public benchmark with 61 sites on six continents, for the 665 species all four models cover. BirdNET Tiny 2.6 is this project's model in INT8, the others are float. [Benchmarks](https://birdnet-team.github.io/birdnet-stm32/benchmarks/) has the details.
+<sub>The figure shows real tensors of one window from [WABAD](https://zenodo.org/records/14191524), site BIAL. [Model](https://birdnet-team.github.io/birdnet-stm32/dev/model/) and [Audio Frontends](https://birdnet-team.github.io/birdnet-stm32/dev/audio-frontends/) have the details.</sub>
 
 ## Run it
 
@@ -47,6 +50,14 @@ recording.wav (60.0 s)
 ```
 
 Folders, CSV files and a microphone work too: [Run on Audio](https://birdnet-team.github.io/birdnet-stm32/detect/).
+
+## Benchmark
+
+![WABAD precision-recall curves of BirdNET+ V3.0, BirdNET Tiny 2.6, Perch 2.0 and BirdNET V2.4](docs/assets/wabad_pr.png)
+
+![WABAD AP against GMAC per second of audio](docs/assets/wabad_ap_vs_compute.png)
+
+Scores on [WABAD](https://zenodo.org/records/14191524), a public benchmark with 61 sites on six continents, for the 665 species all four models cover. BirdNET Tiny 2.6 is this project's model in INT8, the others are float. [Benchmarks](https://birdnet-team.github.io/birdnet-stm32/benchmarks/) has the details.
 
 ## Models
 
