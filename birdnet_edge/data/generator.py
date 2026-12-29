@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 import tensorflow as tf
 
+from birdnet_edge.audio.augmentation import round_audio
 from birdnet_edge.data.aux_targets import AUX_DIM
 from birdnet_edge.data.feeder import (  # noqa: F401  (ClassCappedPasses is re-exported)
     BatchFeeder,
@@ -270,7 +271,8 @@ def load_dataset(
 
         ``input_lengths`` (a list of ``birdnet_edge.training.input_lengths.InputLength``) draws one of them for
         every batch: the inputs are ``[B, samples, 1]``, and the labels have one row per stretch of every chunk,
-        ``[B * stretches, C]`` and so on.
+        ``[B * stretches, C]`` and so on. ``audio_rounding`` holds the arguments of
+        ``birdnet_edge.audio.augmentation.round_audio``.
     """
     worker_cfg, sample_shape = _worker_config(classes, max_chunks_per_file, **kwargs)
     input_lengths = kwargs.get("input_lengths") or []
@@ -434,6 +436,13 @@ def load_dataset(
             return coded, tuple(labels) + (samples,)
 
         dataset = dataset.map(_apply_opus, num_parallel_calls=4)
+
+    audio_rounding = kwargs.get("audio_rounding")
+    if audio_rounding:
+        dataset = dataset.map(
+            lambda samples, labels: (round_audio(samples, *audio_rounding), labels),
+            num_parallel_calls=tf.data.AUTOTUNE,
+        )
 
     if input_lengths:
 

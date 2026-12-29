@@ -507,6 +507,18 @@ def get_args() -> argparse.Namespace:
         default=0.0,
         help="Share of training windows passed through an Opus round trip with random encoder settings (default 0).",
     )
+    parser.add_argument(
+        "--audio_rounding",
+        type=float,
+        nargs="+",
+        default=None,
+        metavar=("PROBABILITY", "NOISE_DB"),
+        help=(
+            "Round this share of the training inputs to the 8-bit grid of the converted model's input. Two more "
+            "values add white noise before the rounding, at a random level between them in dB relative to the "
+            "input's RMS, e.g. '0.5 -60 -40'. Float training only (default: off)"
+        ),
+    )
     parser.add_argument("--resume", action="store_true", default=False, help="Resume training from checkpoint")
     parser.add_argument(
         "--init_checkpoint",
@@ -665,7 +677,7 @@ def get_args() -> argparse.Namespace:
     has_gpu = bool(tf.config.list_physical_devices("GPU"))
     args.mixed_precision = args.jit_compile = float_training and has_gpu
 
-    for name in ("input_lengths", "validation_3s"):
+    for name in ("input_lengths", "audio_rounding", "validation_3s"):
         if getattr(args, name) and not float_training:
             parser.error(f"--{name} applies to float training only (not --qat or --linear_probe)")
     if args.input_lengths:
@@ -681,6 +693,13 @@ def get_args() -> argparse.Namespace:
             parser.error(f"--input_lengths: {exc}")
         if args.max_duration and max(seconds for seconds, _ in args.input_lengths) > args.max_duration:
             parser.error("--input_lengths: a length exceeds --max_duration")
+    if args.audio_rounding:
+        probability, *noise = args.audio_rounding
+        if not 0.0 < probability <= 1.0 or len(noise) not in (0, 2) or (noise and noise[0] > noise[1]):
+            parser.error(
+                "--audio_rounding takes a probability in (0, 1] and optionally a lower and an upper noise level"
+            )
+
     if args.validation_subset < 0:
         parser.error("--validation_subset must be non-negative")
 
@@ -967,6 +986,7 @@ def main():
         mixup_probability=args.mixup_probability,
         mixup_cooccurrence=np.load(args.mixup_cooccurrence) if args.mixup_cooccurrence else None,
         opus_share=args.opus_share,
+        audio_rounding=args.audio_rounding,
         input_lengths=input_lengths,
         **chunk_kwargs,
         **train_kwargs,

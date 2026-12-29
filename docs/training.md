@@ -148,6 +148,7 @@ through the network in one pass, peak-normalized once.
 | Mixup | `--mixup_alpha`, `--mixup_probability`, `--mixup_cooccurrence` | Mixes 2–3 sources per sample with Dirichlet weights; labels are combined by element-wise max |
 | SpecAugment | `--no_spec_augment`, `--freq_mask_max`, `--time_mask_max` | Random frequency and time masks; on by default |
 | Opus round trip | `--opus_share` | Encodes a share of the training chunks with Opus at random settings and decodes them again |
+| Audio rounding | `--audio_rounding` | Rounds a share of the inputs to the 8-bit grid of the converted model's input, optionally after adding weak noise |
 | Smart crop | `--crop_policy` | Picks the training chunk of a long recording by energy or by teacher score |
 
 - **Mixup.** `--mixup_cooccurrence` takes a `[classes, classes]` `.npy` with 1
@@ -159,6 +160,11 @@ through the network in one pass, peak-normalized once.
   frame length, bandwidth and complexity are drawn per chunk. It prepares the
   model for audio sent over a narrowband link. It needs the libopus system
   library (Debian/Ubuntu: `libopus0`) and teacher embeddings in the cache.
+- **Audio rounding.** An INT8 model rounds its input to 256 levels.
+  `--audio_rounding 0.5` does the same to half of the training inputs.
+  `--audio_rounding 0.5 -60 -40` first adds white noise to them, at a random
+  level between -60 and -40 dB relative to the RMS of the input. The targets
+  stay as they are.
 - **Smart crop.** `energy` keeps the loudest part of a recording. `teacher`
   (the default with `--teacher_cache`) keeps the chunk where the teacher scores
   the labeled species highest. It falls back to energy for noise recordings,
@@ -422,6 +428,7 @@ device. See
 | `--class_cap_per_epoch` | 3000 | At most this many files per class in each epoch (0 = off): a larger class contributes a different subset each epoch, rotating through all its files, so the draw is more balanced without repeating or discarding files. Noise folders are not capped |
 | `--class_floor_per_epoch` | 0 | With `--class_cap_per_epoch`: a class with fewer files repeats them, newly cropped and augmented, up to this many draws per epoch and at most 3 times its own count (0 = off) |
 | `--opus_share` | 0 | Share of the training chunks passed through an Opus round trip with random encoder settings (needs the libopus system library) |
+| `--audio_rounding` | off | Share of the training inputs rounded to 8 bits; two more values add white noise before the rounding, at a random level between them in dB relative to the input's RMS |
 | `--learning_rate` | 2e-4 (1e-5 with `--qat`, 1e-3 with `--linear_probe`) | Initial learning rate |
 | `--val_split` | 0.2 | Validation split fraction when `--data_path_val` is not supplied |
 | `--checkpoint_path` | checkpoints/best_model.keras | Output path (.keras) |

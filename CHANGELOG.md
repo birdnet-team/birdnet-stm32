@@ -66,6 +66,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   above 3 s are scored in 2.5 s stretches, each with the teacher target of its own
   position. See [Input lengths](docs/training.md#input-lengths).
 - `train --validation_3s`: also scores validation on 3 s windows after every epoch.
+- `train --audio_rounding`: rounds a share of the training inputs to the 8-bit grid
+  of the converted model's input, optionally with weak noise before the rounding.
 
 ### Changed
 
