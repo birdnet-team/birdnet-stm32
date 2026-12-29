@@ -17,7 +17,7 @@ import tensorflow as tf
 from tensorflow.keras import layers
 
 from birdnet_stm32.models.blocks import _make_divisible
-from birdnet_stm32.models.efficientnet import B0_BLOCKS, B0_WIDE_BLOCKS, efficientnet_b0_backbone
+from birdnet_stm32.models.efficientnet import B0_BLOCKS, B0_WIDE_BLOCKS, DROP_CONNECT_RATE, efficientnet_b0_backbone
 from birdnet_stm32.models.frontend import (
     RELEASE_RAW_BANK,
     RELEASE_RAW_MAGNITUDE,
@@ -137,6 +137,7 @@ def build_dscnn_model(
     raw_exposure_mode: str = "compress",
     frontend_trainable: bool = False,
     dropout_rate: float = 0.5,
+    drop_connect: float = DROP_CONNECT_RATE,
     head_pooling: str = "gap",
     dw_kernel_size: int = 3,
     stage_widths: tuple[int, ...] | list[int] | None = None,
@@ -173,6 +174,7 @@ def build_dscnn_model(
             channel before band_bn).
         frontend_trainable: Make frontend sub-layers trainable.
         dropout_rate: Dropout rate before the classifier head.
+        drop_connect: Stochastic-depth rate of the EfficientNet backbones' last block.
         head_pooling: Pooling head, one of ``HEAD_POOLINGS``.
         dw_kernel_size: Depthwise kernel size in stages 2-4; stage 1, which
             carries the largest feature map, stays 3x3.
@@ -275,10 +277,14 @@ def build_dscnn_model(
         raise ValueError("b0_blocks and attention_stages apply to the EfficientNet backbones only")
     if backbone == "efficientnet_b0_n6":
         blocks = tuple(tuple(int(v) for v in b) for b in b0_blocks) if b0_blocks else B0_BLOCKS
-        x = efficientnet_b0_backbone(x, embeddings_size, blocks=blocks, attention_stages=attention_stages)
+        x = efficientnet_b0_backbone(
+            x, embeddings_size, blocks=blocks, attention_stages=attention_stages, drop_connect=drop_connect
+        )
     elif backbone == "efficientnet_b0_n6w":
         blocks = tuple(tuple(int(v) for v in b) for b in b0_blocks) if b0_blocks else B0_WIDE_BLOCKS
-        x = efficientnet_b0_backbone(x, embeddings_size, blocks=blocks, attention_stages=attention_stages)
+        x = efficientnet_b0_backbone(
+            x, embeddings_size, blocks=blocks, attention_stages=attention_stages, drop_connect=drop_connect
+        )
     else:
         # Stem (3x3, stride 1x2) to lift channels
         stem_ch = _make_divisible(int(16 * alpha), 8)

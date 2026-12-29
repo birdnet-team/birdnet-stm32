@@ -124,3 +124,51 @@ def test_floor_repeats_a_file_at_most_three_times():
 def test_floor_leaves_noise_folders_alone():
     passes = ClassCappedPasses(paths({"big": 10, "noise": 2}), cap=8, floor=6, rng=random.Random(0))
     assert per_class(passes.next_pass()) == {"big": 8, "noise": 2}
+
+
+def set_dataset(n_big, n_small, n_empty):
+    """Class 'c' with labeled clips of two datasets, and noise clips without a positive label."""
+    files, table = [], {}
+    for name, n, folder in [("big", n_big, "c"), ("small", n_small, "c"), ("big", n_empty, "noise")]:
+        for i in range(n):
+            stem = f"{name}_{folder}_{i}"
+            files.append(f"/d/{folder}/{stem}.flac")
+            table[stem] = (f"{name}_site{i % 5}", f"{name}_{folder}_rec{i // 2}", name)
+    return files + [f"/d/noise/plain{i}.flac" for i in range(7)] + ["/d/c/focal.flac"], table
+
+
+def test_set_caps_limit_a_pass_and_rotate_through_every_clip():
+    files, table = set_dataset(50, 6, 25)
+    passes = ClassCappedPasses(files, cap=100, rng=random.Random(0), field=table, set_cap=20, empty_cap=10)
+    seen = set()
+    for _ in range(3):
+        n = len(passes)
+        out = passes.next_pass()
+        assert len(out) == n == len(set(out)) == 20 + 6 + 10 + 7 + 1
+        assert sum("/big_c_" in p for p in out) == 20
+        assert sum("/big_noise_" in p for p in out) == 10
+        seen.update(out)
+    assert seen == set(files)
+
+
+def test_set_caps_above_the_pool_sizes_change_nothing():
+    files, table = set_dataset(50, 6, 25)
+    capped = ClassCappedPasses(files, cap=30, rng=random.Random(3), field=table, set_cap=50, empty_cap=25)
+    plain = ClassCappedPasses(files, cap=30, rng=random.Random(3), field=table)
+    assert len(capped) == len(plain)
+    assert not capped.pools
+
+
+def test_a_table_without_sets_ignores_the_set_caps():
+    files, table = set_dataset(50, 6, 25)
+    table = {k: v[:2] for k, v in table.items()}
+    out = ClassCappedPasses(files, cap=100, rng=random.Random(0), field=table, set_cap=5, empty_cap=5).next_pass()
+    assert set(out) == set(files)
+
+
+def test_the_field_table_reads_an_optional_set_column(tmp_path):
+    from birdnet_stm32.data.sidecar import load_field_table
+
+    path = tmp_path / "field.csv"
+    path.write_text("sample_id,site,recording,set\na,s1,r1,big\nb,s2,r2,\n")
+    assert load_field_table(path) == {"a": ("s1", "r1", "big"), "b": ("s2", "r2")}

@@ -5,6 +5,7 @@ Usage:
     python -m birdnet_stm32 finetune-head ...
     python -m birdnet_stm32 convert ...
     python -m birdnet_stm32 equalize ...
+    python -m birdnet_stm32 select-classes ...
     python -m birdnet_stm32 evaluate ...
     python -m birdnet_stm32 measure-operational ...
     python -m birdnet_stm32 deploy ...
@@ -19,7 +20,7 @@ def main():
     """Dispatch to the appropriate CLI subcommand."""
     if len(sys.argv) < 2:
         print(
-            "Usage: birdnet-stm32 {train,finetune-head,convert,equalize,evaluate,measure-operational,deploy,board-test}"
+            "Usage: birdnet-stm32 {train,finetune-head,convert,equalize,select-classes,evaluate,measure-operational,deploy,board-test}"
         )
         sys.exit(1)
 
@@ -52,6 +53,10 @@ def main():
         from birdnet_stm32.cli.equalize import main as equalize_main
 
         equalize_main()
+    elif command == "select-classes":
+        from birdnet_stm32.cli.select_classes import main as select_classes_main
+
+        select_classes_main()
     elif command == "evaluate":
         from birdnet_stm32.cli.evaluate import main as evaluate_main
 
@@ -71,7 +76,7 @@ def main():
     else:
         print(f"Unknown command: {command}")
         print(
-            "Usage: birdnet-stm32 {train,finetune-head,convert,equalize,evaluate,measure-operational,deploy,board-test}"
+            "Usage: birdnet-stm32 {train,finetune-head,convert,equalize,select-classes,evaluate,measure-operational,deploy,board-test}"
         )
         sys.exit(1)
 

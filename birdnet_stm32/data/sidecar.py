@@ -39,11 +39,16 @@ def load_label_sidecar(path: str | Path, classes: list[str]) -> dict[str, tuple[
     return out
 
 
-def load_field_table(path: str | Path) -> dict[str, tuple[str, str]]:
-    """Map sample id -> (site, recording) for the field clips the class cap draws for diversity.
+def load_field_table(path: str | Path) -> dict[str, tuple[str, ...]]:
+    """Map sample id -> (site, recording) or (site, recording, set) for the field clips the class cap draws for diversity.
 
     A CSV with ``sample_id,site,recording``: field recordings (soundscape segments, field
-    clips) and where they come from. Files not listed are focal. See ``ClassCappedPasses``.
+    clips) and where they come from. Files not listed are focal. An optional column ``set``
+    names the dataset of a clip, for the per-set caps. See ``ClassCappedPasses``.
     """
     with Path(path).open(newline="") as f:
-        return {row["sample_id"]: (row["site"], row["recording"]) for row in csv.DictReader(f) if row.get("sample_id")}
+        return {
+            row["sample_id"]: (row["site"], row["recording"], *([row["set"]] if row.get("set") else []))
+            for row in csv.DictReader(f)
+            if row.get("sample_id")
+        }

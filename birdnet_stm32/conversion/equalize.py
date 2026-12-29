@@ -35,10 +35,18 @@ from collections.abc import Iterable, Sequence
 import numpy as np
 import tensorflow as tf
 
+from birdnet_stm32.conversion.split import find_embedding_layer
+from birdnet_stm32.training.embedding_gain import EMBEDDING_NORM, embedding_norm
+
 STAGES = ("fb", "pwl_in", "hinge")
+EMBEDDING_STAGE = "embedding"  # ``equalize_embedding``: the pooled embedding's channels, on any frontend
 PERCENTILE = 99.9
 # Largest float output change accepted as "function-preserving".
 MAX_OUTPUT_DIFF = 1e-3
+# An even embedding's largest channel peaks at about 4 times the median channel; runaway ones reached 25.
+MAX_SPREAD = 4.0
+# Largest change of a score accepted from scaling the embedding: channels that reached the ReLU6 limit move a little.
+MAX_EMBEDDING_DIFF = 0.1
 
 
 class _Collector:
@@ -225,3 +233,54 @@ def normalize_exposure_bank(model: tf.keras.Model, tensors: Sequence[np.ndarray]
     per_bn = 1.0 / r if fe.calib_channels == m else np.concatenate([1.0 / r, 1.0 / r])
     _rescale_band_bn(fe.band_bn, per_bn)
     return {"exposure_norm_range": [float(r.min()), float(r.max())], "exposure_gain": fe.raw_exposure_gain}
+
+
+def equalize_embedding(
+    model: tf.keras.Model, tensors: Sequence[np.ndarray], check: Sequence[np.ndarray], max_spread: float = MAX_SPREAD
+) -> dict:
+    """Scale the few embedding channels that outgrow the rest down, and the head's weights for them up.
+
+    The pooled embedding has one INT8 step for all channels, and the NPU keeps the final layer's sum in 16 bits. A few
+    channels far above the rest coarsen both. The last batch norm's gain and offset of a channel are multiplied by
+    ``s``, its row of the head's kernel divided by ``s``. The function stays the same except where the channel reached
+    the ReLU6 limit before: there it now passes values above it.
+
+    Args:
+        model: Float Keras model with a batch norm ``top_bn``, a pooled embedding and a dense head; edited in place.
+        tensors: Calibration inputs (with batch dimension) that measure each channel's peak.
+        check: Held-out inputs that measure the change of the output.
+        max_spread: Channels peaking above this many times the median channel's peak are scaled to it.
+
+    Returns:
+        Report with the number of scaled channels, the spread before and after, and the largest output change.
+
+    Raises:
+        RuntimeError: The output moved by more than ``MAX_EMBEDDING_DIFF``; the model must be discarded.
+    """
+    norm = embedding_norm(model)
+    head = model.layers[-1]
+    if norm is None or not isinstance(head, tf.keras.layers.Dense):
+        return {"embedding_skipped": f"no '{EMBEDDING_NORM}' in front of a dense head"}
+    probe = tf.keras.Model(model.inputs, find_embedding_layer(model).output)
+    peak = np.max([np.asarray(probe(x, training=False)).max(axis=0) for x in tensors], axis=0)
+    limit = max_spread * float(np.median(peak))
+    s = np.where(peak > limit, limit / np.maximum(peak, 1e-12), 1.0).astype(np.float32) if limit > 0 else None
+    report = {"embedding_spread_before": spread(peak), "embedding_channels_scaled": 0}
+    if s is None or (s == 1.0).all():
+        return report
+    reference = np.concatenate([model(x, training=False).numpy() for x in check])
+    norm.gamma.assign(norm.gamma * s)
+    norm.beta.assign(norm.beta * s)
+    kernel, *bias = head.get_weights()
+    head.set_weights([kernel / s[:, None], *bias])
+    diff = float(np.abs(np.concatenate([model(x, training=False).numpy() for x in check]) - reference).max())
+    after = np.max([np.asarray(probe(x, training=False)).max(axis=0) for x in tensors], axis=0)
+    report.update(
+        embedding_channels_scaled=int((s < 1).sum()),
+        embedding_smallest_scale=float(s.min()),
+        embedding_spread_after=spread(after),
+        embedding_max_output_diff=diff,
+    )
+    if diff > MAX_EMBEDDING_DIFF:
+        raise RuntimeError(f"Scaling the embedding changed the float model (max output diff {diff:.2e})")
+    return report

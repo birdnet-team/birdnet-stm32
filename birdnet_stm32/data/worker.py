@@ -223,12 +223,16 @@ def _process_file(path: str):
         # computing any features: ranking needs only each chunk's position, and a
         # spectrogram for every half-overlapping candidate would multiply the
         # hybrid loader's STFT work by the candidate count. A chunk without a
-        # usable teacher score ranks last.
+        # usable teacher score ranks last. Chunks with the same score (a short
+        # segment inside one teacher window) are drawn at random, so every part of
+        # the audio is trained.
+        order = np.random.permutation(len(audio_chunks))
+
         def heard(i):
             scores = _teacher.lookup(sample_id, window_offset_s + chunk_starts[i] / sr, cd)
             return -1.0 if scores is None else float(scores[labelled])
 
-        keep = sorted(range(len(audio_chunks)), key=heard, reverse=True)[:max_chunks]
+        keep = sorted((int(i) for i in order), key=heard, reverse=True)[:max_chunks]
         audio_chunks = [audio_chunks[i] for i in keep]
         chunk_starts = [chunk_starts[i] for i in keep]
 

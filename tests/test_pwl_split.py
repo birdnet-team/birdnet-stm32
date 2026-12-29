@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import tensorflow as tf
 
-from birdnet_stm32.conversion.pwl_split import can_split, split_points, split_pwl
+from birdnet_stm32.conversion.pwl_split import SPLIT_XT_MIN, can_split, split_points, split_pwl
 from birdnet_stm32.models.dscnn import build_dscnn_model
 
 
@@ -107,3 +107,9 @@ def test_converted_split_model_is_int8_with_float_io(tmp_path):
     assert interp.get_input_details()[0]["dtype"] == np.float32
     names = [d["name"] for d in interp.get_tensor_details()]
     assert any("audio_frontend_split_low" in n for n in names) and any("audio_frontend_split_high" in n for n in names)
+
+
+def test_split_points_have_a_floor():
+    """A band that starts above ``yt`` gets the floor, not a point at zero with an unbounded gain."""
+    k0, shifts, ks = np.ones(1), [(np.ones(1), np.ones(1))], [np.full(1, 5.0)]
+    np.testing.assert_allclose(split_points(k0, shifts, ks, yt=2.0), [SPLIT_XT_MIN])

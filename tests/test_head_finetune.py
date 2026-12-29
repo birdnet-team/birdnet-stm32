@@ -188,7 +188,9 @@ def test_cli_end_to_end(tmp_path, monkeypatch):
     names = [w.path for w in model.weights]  # Keras 3: name is "kernel", path is "pred/kernel"
     changed = [n for n, a, b in zip(names, before, after, strict=True) if not np.array_equal(a, b)]
     assert changed and all(n.startswith("pred/") for n in changed)
-    assert json.loads((out.parent / "model_ft_model_config.json").read_text()) == cfg  # copied verbatim
+    ft_cfg = json.loads((out.parent / "model_ft_model_config.json").read_text())
+    assert len(ft_cfg.pop("class_logit_max")) == 2
+    assert ft_cfg == cfg  # nothing else changes
     report = json.loads((out.parent / "model_ft_head_finetune.json").read_text())
     assert report["training_files"] == 12 and report["selected_epoch"] >= 1
     # a second run reuses the complete cache
@@ -198,3 +200,11 @@ def test_cli_end_to_end(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "argv", argv2 + ["--cache_dir", str(out.parent / "head_cache")])
     finetune_head.main()
     assert out2.exists()
+
+
+def test_class_logit_max_reads_usable_rows_only():
+    emb = np.array([[1.0, 0.0], [0.0, 2.0], [9.0, 9.0], [3.0, 0.0]], np.float16)
+    top = hf.class_logit_max(
+        emb, np.array([1, 1, 2, 1]), np.array([0, 1, 0, -1]), np.eye(2, dtype=np.float32), np.ones(2)
+    )
+    np.testing.assert_allclose(top, [4.0, 3.0])

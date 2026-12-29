@@ -191,7 +191,11 @@ def mbconv_block(
 
 
 def efficientnet_b0_backbone(
-    x: tf.Tensor, embeddings_size: int, blocks: tuple = B0_BLOCKS, attention_stages: tuple | list = ()
+    x: tf.Tensor,
+    embeddings_size: int,
+    blocks: tuple = B0_BLOCKS,
+    attention_stages: tuple | list = (),
+    drop_connect: float = DROP_CONNECT_RATE,
 ) -> tf.Tensor:
     """N6-B0 stem, the MBConv stages and the top conv on a frontend's [B, F, T, C] output.
 
@@ -200,6 +204,7 @@ def efficientnet_b0_backbone(
         embeddings_size: Channels of the top 1x1 conv (the pooled embedding).
         blocks: The stage table, (expand, kernel, repeats, output channels, first stride) per stage; B0's by default.
         attention_stages: 1-based stages whose last block is followed by a ``channel_attention_block``.
+        drop_connect: Stochastic-depth rate of the last block; it rises linearly from 0 over the blocks.
 
     Returns:
         Feature map [B, F/32, T/32, embeddings_size] (for B0's four stride-2 stages after the stem).
@@ -223,7 +228,7 @@ def efficientnet_b0_backbone(
                 expand=expand,
                 kernel=kernel,
                 stride=stride if bi == 0 else 1,
-                drop_rate=DROP_CONNECT_RATE * done / total,
+                drop_rate=drop_connect * done / total,
                 name=f"block{si}{chr(ord('a') + bi)}",
             )
             done += 1

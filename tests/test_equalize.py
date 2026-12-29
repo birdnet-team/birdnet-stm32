@@ -5,7 +5,7 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for equalization tests")
 
-from birdnet_stm32.conversion.equalize import equalize_raw_frontend
+from birdnet_stm32.conversion.equalize import equalize_embedding, equalize_raw_frontend
 from birdnet_stm32.models.frontend import AudioFrontendLayer
 
 
@@ -86,3 +86,36 @@ def test_requires_a_raw_frontend():
 def test_without_pwl_only_the_bank_is_equalized():
     report = equalize_raw_frontend(_raw_model(mag_scale="none"), _inputs(0, 2), _inputs(1, 1))
     assert report["stages"] == ["fb"] and "fb_gain_range" in report
+
+
+def _embedding_model(gamma):
+    x = inputs = tf.keras.Input((4, 4, 8))
+    x = tf.keras.layers.BatchNormalization(name="top_bn")(x)
+    x = tf.keras.layers.GlobalAveragePooling2D(name="gap")(tf.keras.layers.ReLU(6)(x))
+    model = tf.keras.Model(inputs, tf.keras.layers.Dense(3, activation="sigmoid", name="pred")(x))
+    model.get_layer("top_bn").gamma.assign(np.asarray(gamma, np.float32))
+    return model
+
+
+def test_an_outgrown_embedding_channel_is_scaled_down():
+    model = _embedding_model([0.2] * 7 + [2.0])
+    rng = np.random.default_rng(0)
+    x = [rng.normal(size=(1, 4, 4, 8)).clip(-2.5, 2.5).astype(np.float32) for _ in range(12)]
+    before = np.concatenate([model(v) for v in x])
+    report = equalize_embedding(model, x[:8], x[8:], max_spread=3)
+    assert report["embedding_channels_scaled"] == 1
+    assert report["embedding_spread_after"] == pytest.approx(3, abs=0.01)
+    np.testing.assert_allclose(np.concatenate([model(v) for v in x]), before, atol=1e-5)
+
+
+def test_an_even_embedding_is_left_alone():
+    model = _embedding_model([1.0] * 8)
+    weights = [w.copy() for w in model.get_weights()]
+    x = [np.random.default_rng(0).normal(size=(1, 4, 4, 8)).astype(np.float32)]
+    assert equalize_embedding(model, x, x)["embedding_channels_scaled"] == 0
+    for a, b in zip(weights, model.get_weights(), strict=True):
+        np.testing.assert_array_equal(a, b)
+
+
+def test_a_model_without_the_batch_norm_is_skipped():
+    assert "embedding_skipped" in equalize_embedding(_raw_model(), _inputs(0, 1), _inputs(1, 1))

@@ -236,6 +236,7 @@ def _convert_split_head(
     args: argparse.Namespace,
     rep_data_gen,
     rep_data_gen_val,
+    class_logit_max: list[float] | None = None,
 ) -> dict:
     """Convert and gate the backbone/classifier pair beside the whole model.
 
@@ -250,6 +251,7 @@ def _convert_split_head(
         args: Parsed CLI arguments.
         rep_data_gen: Calibration data generator.
         rep_data_gen_val: Disjoint validation data generator.
+        class_logit_max: Highest training logit per class, for an output step per class.
 
     Returns:
         Report dict with parity metrics, sizes, and artifact paths.
@@ -301,6 +303,7 @@ def _convert_split_head(
             head_rep_gen,
             tmp_classifier,
             per_tensor=args.per_tensor,
+            class_logit_max=class_logit_max,
         )
 
         chained = ChainedTFLiteRunner(tmp_backbone, tmp_classifier)
@@ -381,6 +384,7 @@ def _convert_head_only(
     args: argparse.Namespace,
     rep_data_gen,
     rep_data_gen_val,
+    class_logit_max: list[float] | None = None,
 ) -> dict:
     """Convert only a new classifier head against an already-quantized backbone.
 
@@ -397,6 +401,7 @@ def _convert_head_only(
         args: Parsed CLI arguments.
         rep_data_gen: Calibration data generator over the new classes' audio.
         rep_data_gen_val: Disjoint validation data generator.
+        class_logit_max: Highest training logit per class, for an output step per class.
 
     Returns:
         Report dict with parity metrics, sizes, and artifact paths.
@@ -481,6 +486,7 @@ def _convert_head_only(
             head_rep_gen,
             staged,
             per_tensor=args.per_tensor,
+            class_logit_max=class_logit_max,
         )
 
         chained = ChainedTFLiteRunner(args.backbone_path, staged)
@@ -581,6 +587,11 @@ def main():
         model.save(logit_keras)
         print(f"Logit checkpoint saved to {logit_keras}")
 
+    # Only the deployed model's output step depends on it; the converted model's config does not carry it.
+    class_logit_max = cfg.pop("class_logit_max") or None
+    if args.output_activation != "logit" or args.per_tensor:
+        class_logit_max = None
+
     # Build representative dataset generator
     data_manifests: dict[str, dict] = {}
     if os.path.isdir(args.data_path_train):
@@ -666,6 +677,7 @@ def main():
         "frontend_range_percentile": FRONTEND_RANGE_PERCENTILE,
         "pwl_split": {"yt": SPLIT_YT} if can_split(model) else None,
         "per_tensor": args.per_tensor,
+        "output_step_per_class": class_logit_max is not None,
         "quality_gate_passed": False,
         "data_manifests": data_manifests,
     }
@@ -676,7 +688,11 @@ def main():
         if can_split(model):
             print(f"Two-exposure PWL: the frontend's band magnitude and compressor split at y = {SPLIT_YT:g}")
         convert_to_tflite(
-            split_pwl(model) if can_split(model) else model, rep_data_gen, tmp_path, per_tensor=args.per_tensor
+            split_pwl(model) if can_split(model) else model,
+            rep_data_gen,
+            tmp_path,
+            per_tensor=args.per_tensor,
+            class_logit_max=class_logit_max,
         )
 
         n_runs = max(1, args.batch_validate) if args.batch_validate > 0 else 1
@@ -748,9 +764,9 @@ def main():
         # monolithic model above is converted either way, which is what the
         # board flashes; the split artifacts are what travels over the air.
         if args.split_head:
-            report["split"] = _convert_split_head(model, cfg, args, rep_data_gen, rep_data_gen_val)
+            report["split"] = _convert_split_head(model, cfg, args, rep_data_gen, rep_data_gen_val, class_logit_max)
         elif args.backbone_path:
-            report["split"] = _convert_head_only(model, cfg, args, rep_data_gen, rep_data_gen_val)
+            report["split"] = _convert_head_only(model, cfg, args, rep_data_gen, rep_data_gen_val, class_logit_max)
 
         # ONNX export
         if args.export_onnx:

@@ -316,11 +316,92 @@ def center_matmul_operands(calibrated: bytes) -> bytes:
     return bytes(flatbuffer_utils.convert_object_to_bytearray(flat))
 
 
+# The output grid of a logit model with one scale per class (``scale_output_per_class``). Each class gets the range
+# [-OUTPUT_LOW * top, top], ``top`` its highest training logit with some headroom, at least OUTPUT_TOP_MIN: a class that
+# rarely scores high keeps fine steps there, and logits far below any threshold are the ones cut.
+OUTPUT_HEADROOM = 1.1
+OUTPUT_TOP_MIN = 6.0
+OUTPUT_LOW = 1.5
+
+
+def scale_output_per_class(tflite_model: bytes, class_logit_max: np.ndarray) -> bytes:
+    """Give each class of an INT8 logit model its own output step.
+
+    One INT8 output tensor has one step for all classes, set by the class with the widest range (0.13 logits with
+    2,819 classes). The final dense layer's weight and bias scales are divided by a factor per class, and a float
+    multiplication by the same factors follows the DEQUANTIZE. The integer weights and the function stay as they were.
+    On 61 WABAD sites the median step falls from 0.138 to 0.082 logits and the window AUPRC rises by 0.005.
+
+    Args:
+        tflite_model: INT8 model that ends in FULLY_CONNECTED, DEQUANTIZE with a float32 logit output.
+        class_logit_max: Highest logit per class on the training data.
+
+    Raises:
+        ValueError: The model does not end that way, or the number of classes differs.
+    """
+    from tensorflow.lite.python import schema_py_generated as schema
+    from tensorflow.lite.tools import flatbuffer_utils
+
+    model = flatbuffer_utils.read_model_from_bytearray(bytearray(tflite_model))
+    graph = model.subgraphs[0]
+    builtin = schema.BuiltinOperator
+
+    def code(op):
+        entry = model.operatorCodes[op.opcodeIndex]
+        return max(entry.builtinCode, entry.deprecatedBuiltinCode)
+
+    dense, dequantize = graph.operators[-2:]
+    if (code(dense), code(dequantize)) != (builtin.FULLY_CONNECTED, builtin.DEQUANTIZE):
+        raise ValueError("A scale per class needs a model that ends in FULLY_CONNECTED, DEQUANTIZE (a logit output)")
+    top = np.maximum(OUTPUT_HEADROOM * np.asarray(class_logit_max, np.float64), OUTPUT_TOP_MIN)
+    old_output = int(graph.outputs[0])
+    if top.size != graph.tensors[old_output].shape[-1]:
+        raise ValueError(f"{top.size} class ranges for {graph.tensors[old_output].shape[-1]} outputs")
+    reference = float(np.median(top))
+    factor = (top / reference).astype(np.float32)
+
+    for index in (i for i in dense.inputs[1:3] if i >= 0):  # -1: a bias of zeros is left out
+        q = graph.tensors[index].quantization
+        q.scale = (np.asarray(q.scale, np.float32) / factor).astype(np.float32)
+    step = reference * (1.0 + OUTPUT_LOW) / 255.0
+    q = graph.tensors[dense.outputs[0]].quantization
+    q.scale = np.array([step], np.float32)
+    q.zeroPoint = np.array([round(-128 + OUTPUT_LOW * reference / step)], np.int64)
+
+    def add_tensor(name: bytes, buffer: int) -> int:
+        tensor = schema.TensorT()
+        tensor.name, tensor.type, tensor.buffer = name, schema.TensorType.FLOAT32, buffer
+        tensor.shape = np.array([1, top.size], np.int32)
+        graph.tensors.append(tensor)
+        return len(graph.tensors) - 1
+
+    data = schema.BufferT()
+    data.data = np.frombuffer(factor.tobytes(), np.uint8)
+    model.buffers.append(data)
+    constant = add_tensor(b"class_scale", len(model.buffers) - 1)
+    output = add_tensor(b"logits", 0)
+    multiply = schema.OperatorCodeT()
+    multiply.builtinCode = multiply.deprecatedBuiltinCode = builtin.MUL
+    multiply.version = 1
+    model.operatorCodes.append(multiply)
+    op = schema.OperatorT()
+    op.opcodeIndex = len(model.operatorCodes) - 1
+    op.inputs, op.outputs = np.array([old_output, constant], np.int32), np.array([output], np.int32)
+    op.builtinOptionsType, op.builtinOptions = schema.BuiltinOptions.MulOptions, schema.MulOptionsT()
+    graph.operators.append(op)
+    graph.outputs = np.array([output], np.int32)
+    for signature in model.signatureDefs or []:
+        for entry in signature.outputs or []:
+            entry.tensorIndex = output
+    return bytes(flatbuffer_utils.convert_object_to_bytearray(model))
+
+
 def convert_to_tflite(
     model: tf.keras.Model,
     rep_data_gen: Callable[[], Iterable[list[np.ndarray]]],
     output_path: str,
     per_tensor: bool = False,
+    class_logit_max: np.ndarray | None = None,
 ) -> bytes:
     """Convert a Keras model to quantized TFLite with float32 I/O and INT8 internals.
 
@@ -335,6 +416,8 @@ def convert_to_tflite(
         rep_data_gen: Callable returning an iterable of [input_tensor] for calibration.
         output_path: Path to save the .tflite model.
         per_tensor: If True, use per-tensor instead of per-channel quantization.
+        class_logit_max: Highest training logit per class; the output then has a step per class
+            (``scale_output_per_class``). None keeps one step.
 
     Returns:
         Raw TFLite model bytes.
@@ -358,6 +441,8 @@ def convert_to_tflite(
     calibrated = clip_activation_ranges(bytes(debugger.calibrated_model), samples)
     debugger.calibrated_model = center_matmul_operands(calibrated)
     tflite_model = bytes(debugger.get_nondebug_quantized_model())
+    if class_logit_max is not None:
+        tflite_model = scale_output_per_class(tflite_model, class_logit_max)
 
     # Verify the public float32 I/O contract; audio is still quantized internally.
     interpreter = allocated_interpreter(model_content=tflite_model)

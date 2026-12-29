@@ -334,6 +334,19 @@ class TestTeacherCropPolicy:
         assert not np.allclose(chosen[0], chosen[1])
         assert not np.allclose(chosen[1], chosen[2])
 
+    def test_draws_at_random_among_chunks_with_the_same_score(self, tmp_path):
+        from birdnet_stm32.data import worker
+
+        path = self._write(tmp_path, seconds=3.0)
+        cache = write_cache(tmp_path / "cache", recordings={"rec1": ([0.0, 0.5], [[1.0, 0.0, 0.0]] * 2)})
+        worker._init_worker(self._cfg(cache))
+        np.random.seed(0)
+        try:
+            crops = {worker._process_file(str(path))[0][0][:, 0].tobytes() for _ in range(30)}
+        finally:
+            worker._init_worker(TestWorkerIntegration()._cfg(None, 0.0))
+        assert len(crops) == 2
+
     def test_noise_recordings_fall_back_to_energy(self, tmp_path):
         """No labelled class, so there is nothing to ask the teacher about."""
         from birdnet_stm32.data import worker

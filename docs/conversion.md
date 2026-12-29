@@ -100,6 +100,25 @@ The model config records `"output_activation"`. `evaluate`, `board-test` and
 apply `1 / (1 + exp(-x))`, or compare logits against `log(t / (1 - t))`. See
 [Reference Implementation](inference.md#model-output).
 
+## Before conversion: equalize
+
+`equalize` rescales weights so that the INT8 grids are used evenly. Run it on
+the float checkpoint before [QAT](training.md#quantization-aware-training-qat)
+or conversion.
+
+| Stage | What it rescales |
+|---|---|
+| `fb`, `pwl_in`, `hinge` | The raw frontend's bands. Exact in float |
+| `embedding` | Channels of the pooled embedding that peak above 4 times the median channel. Their batch-norm gain goes down and their weights in the final layer go up. Exact except where a channel had reached the ReLU6 limit |
+
+A few strong embedding channels coarsen the INT8 step of all the others. The
+NPU also keeps the final layer's sum in 16 bits, so a coarse embedding makes the
+board's scores differ from the host's. On 2.6 Raw this difference was 0.43
+logits before the embedding stage and 0.11 after it (root mean square over 10
+clips, with an output step per class after it).
+
+`--stages` selects the stages; the default is all four.
+
 ## Quantization details
 
 | Aspect | Setting |
@@ -130,12 +149,66 @@ export are unchanged, and every op stays on the NPU.
 
 The rewrite is in `birdnet_stm32/conversion/pwl_split.py`.
 
+### Output step per class
+
+An INT8 output tensor has one step for all classes. With 2,819 classes, a few
+classes with a wide logit range set a step of 0.14 logits for all of them. When
+the model config holds each class's highest training logit (`class_logit_max`,
+written by [`finetune-head`](training.md#head-fine-tuning)), `convert` gives
+every class its own step: the final layer's weight scales are divided by a
+factor per class, and a float multiplication by the same factors follows the
+dequantization. The integer weights stay the same. The median step of 2.6 Raw is
+0.08 logits, the WABAD window AUPRC rises by 0.005, and an inference takes
+0.1 ms longer.
+
+This applies to logit outputs. A config without the values gives one step.
+
 ### ONNX export
 
 `--export_onnx` exports with the Keras 3 ONNX exporter. The ONNX checker runs,
 then 16 held-out samples must pass ONNX Runtime parity (`cosine_min >= 0.9999`
 and `max_abs_error <= 1e-4`). Install the tools with
 `pip install 'birdnet-stm32[release]'`.
+
+## Smaller models for a place or a species list
+
+`select-classes` cuts a converted model down to part of its classes. The kept
+rows of the final layer are copied as they are, so every kept score is
+identical to the full model's. Nothing is retrained, and no training data is
+needed. The result runs on the board like any other model.
+
+```bash
+# The 300 most likely species of one place, from the BirdNET+ Geomodel
+python -m birdnet_stm32 select-classes \
+  --model_path <bundle>_INT8.tflite --model_config <bundle>_model_config.json \
+  --geomodel "BirdNET+_Geomodel_V4.1_Global_17K_FP32.tflite" \
+  --location 50.83 12.92 --num_species 300 \
+  --output_path models/chemnitz.tflite
+
+# Your own list: one species per line, scientific name, common name or label
+python -m birdnet_stm32 select-classes \
+  --model_path <bundle>_INT8.tflite --model_config <bundle>_model_config.json \
+  --species_list my_species.txt --output_path models/my_species.tflite
+```
+
+With both, the list comes first and the geomodel fills it up to
+`--num_species`. The geomodel is a separate download
+([birdnet-team/geomodel](https://github.com/birdnet-team/geomodel/releases)):
+the `_FP32.tflite` file and the `_Labels.txt` file next to it.
+
+| Argument | Default | Description |
+|---|---|---|
+| `--model_path` | *(required)* | INT8 `.tflite` model, or the classifier half of a split one |
+| `--model_config` | *(required)* | The model's `_model_config.json` |
+| `--output_path` | *(required)* | Output `.tflite`; config and labels are written next to it |
+| `--species_list` | None | Species to keep, one per line |
+| `--geomodel` | None | BirdNET+ Geomodel `.tflite`; needs `--location` |
+| `--geomodel_labels` | *(inferred)* | Labels file of the geomodel |
+| `--location` | None | Latitude and longitude; repeat it for several places, the scores are averaged |
+| `--weeks` | whole year | Weeks to average, 1 to 48 (four per month) |
+| `--num_species` | 300 | Number of species to reach with `--geomodel` |
+
+Dog, human and the non-bird sounds are always kept.
 
 ## Backbone and classifier split
 

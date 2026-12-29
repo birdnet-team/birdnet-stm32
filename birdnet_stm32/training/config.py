@@ -66,6 +66,8 @@ class ModelConfig:
             channel-attention block; empty for none.
         num_classes: Number of output classes.
         class_names: Ordered list of class label strings.
+        class_logit_max: Highest training logit per class, written by ``finetune-head``; ``convert`` turns it
+            into an output step per class and leaves it out of the converted model's config. Empty without it.
         frontend_trainable: Whether frontend weights are trainable.
         dropout_rate: Dropout rate before classifier head.
     """
@@ -103,6 +105,7 @@ class ModelConfig:
     # Classes
     num_classes: int = 0
     class_names: list[str] = field(default_factory=list)
+    class_logit_max: list[float] = field(default_factory=list)
 
     # -- Validation ----------------------------------------------------------
 
@@ -184,6 +187,10 @@ class ModelConfig:
             raise ValueError(f"num_classes must be >= 0, got {self.num_classes}")
         if self.class_names and len(self.class_names) != self.num_classes:
             raise ValueError(f"class_names length ({len(self.class_names)}) != num_classes ({self.num_classes})")
+        if self.class_logit_max and len(self.class_logit_max) != self.num_classes:
+            raise ValueError(
+                f"class_logit_max length ({len(self.class_logit_max)}) != num_classes ({self.num_classes})"
+            )
 
     # -- Serialization -------------------------------------------------------
 

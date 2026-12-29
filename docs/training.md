@@ -51,7 +51,7 @@ python -m birdnet_stm32 finetune-head --checkpoint_path checkpoints/model.keras 
   --data_path_train data/train --data_path_val data/validation \
   --teacher_cache data/teacher_cache --output_path checkpoints/model_ft.keras
 
-# 3. Equalize the frontend's per-band ranges (raw only; exact in float)
+# 3. Equalize the ranges of the frontend's bands and of the embedding's channels (raw only)
 python -m birdnet_stm32 equalize --checkpoint_path checkpoints/model_ft.keras \
   --data_path_train data/train --output_path checkpoints/model_eq.keras
 
@@ -69,10 +69,12 @@ python -m birdnet_stm32 convert \
   --data_path_train data/train
 ```
 
-2.5 Raw adds these options to step 1: `--epochs 30 --no_spec_augment
---class_cap_per_epoch 6000 --class_floor_per_epoch 1500 --opus_share 0.1`, and
-`--distill_from` a larger model of the first 1,013 classes at
-`--distill_weight 0.5`.
+2.6 Raw adds these options to step 1: `--epochs 30 --learning_rate 1.2e-3
+--dropout 0 --drop_connect 0 --teacher_embedding_weight 0.02 --no_spec_augment
+--class_cap_per_epoch 6000 --class_floor_per_epoch 1500 --opus_share 0.1
+--field_table data/field_table.csv --field_set_cap 60000
+--field_empty_cap 30000`. Its embedding channels were equalized after step 4
+(`equalize --stages embedding`) instead of in step 3.
 
 For `hybrid` and `librosa` models, skip step 3. The released hybrid models also skip step 4.
 
@@ -155,8 +157,8 @@ Channel counts are rounded to multiples of 8, which the NPU needs.
   training only; the exported model has no masking.
 - **Opus round trip.** Bitrate (12 to 48 kbit/s), rate control, application,
   frame length, bandwidth and complexity are drawn per window. It prepares the
-  model for audio sent over a narrowband link. It needs `ffmpeg` with libopus
-  on the path and teacher embeddings in the cache.
+  model for audio sent over a narrowband link. It needs the libopus system
+  library (Debian/Ubuntu: `libopus0`) and teacher embeddings in the cache.
 - **Smart crop.** `energy` keeps the loudest part of a recording. `teacher`
   (the default with `--teacher_cache`) keeps the chunk where the teacher scores
   the labeled species highest. It falls back to energy for noise recordings,
@@ -226,6 +228,13 @@ Select with `--optimizer` (default `adam`):
 
 `--weight_decay` (default 0) is used by `adamw` only. Gradients are clipped by
 global norm (`--grad_clip 1.0`; 0 disables).
+
+At a high learning rate a few embedding channels can grow far beyond the rest.
+They set the INT8 step of the whole embedding, so the other channels lose
+resolution. Training prints the median and the largest gain of the last batch
+norm after every epoch and warns above twice the median.
+`--embedding_gain_cap 3` bounds the gain during training; `equalize` scales
+such channels down afterwards.
 
 ### Learning rate
 
@@ -304,6 +313,9 @@ over every training file.
    class-capped (`--class_cap_per_epoch`).
 3. The epoch with the best validation class-mean AP plus micro AP is kept
    (`--epochs` 30, `--patience` 5, `--learning_rate` 3e-4).
+4. The highest logit of every class on the cached files goes into the model
+   config. `convert` derives an
+   [output step per class](conversion.md#output-step-per-class) from it.
 
 The cache takes 2 kB per file for the embedding plus 2 bytes per output: about
 12 GB for 3 million files and 1,013 outputs.
@@ -398,12 +410,16 @@ device. See
 | `--distill_weight` | 1.0 with `--distill_from` | Weight of the Bernoulli KL to the `--distill_from` model's class probabilities |
 | `--crop_policy` | teacher with `--teacher_cache`, else energy | How training chunks are chosen: `energy` or `teacher` (needs `--teacher_cache`) |
 | `--dropout` | 0.5 | Dropout rate before classifier head |
+| `--drop_connect` | 0.2 | Stochastic-depth rate of the EfficientNet backbones' last block, rising linearly from 0 at the first |
 | `--optimizer` | adam | `adam`, `sgd`, or `adamw` |
 | `--weight_decay` | 0.0 | Weight decay (adamw only) |
 | `--grad_clip` | 1.0 | Max gradient norm for clipping (0 = disabled) |
+| `--embedding_gain_cap` | 0 | Largest gain of the batch norm in front of the embedding, with its offset at most 0 (0 = no cap) |
 | `--field_table` | None | CSV `sample_id,site,recording` of field clips; with `--class_cap_per_epoch` they are drawn for diversity: round-robin over sites and recordings, at most `--field_share` of a class's cap |
 | `--field_share` | 0.5 | Max share of a class's per-epoch cap filled by field clips (more only when focal files cannot fill the rest) |
 | `--field_per_recording` | 2 | Max segments of one field recording per class and epoch |
+| `--field_set_cap` | 0 | Max labeled field clips of one dataset offered per epoch, rotating over epochs so that every clip is used; needs a `set` column in the field table (0 = off) |
+| `--field_empty_cap` | 0 | Max field clips without a positive label (noise folder) offered per epoch, over all datasets with a `set` entry, rotating (0 = off) |
 | `--resume` | False | Resume training from checkpoint |
 | `--init_checkpoint` | — | Start from this model's weights at epoch 0; its frontend must match the architecture flags. Checkpoint selection and early stopping start after the learning-rate warm-up |
 | `--seed` | 42 | Random seed |
@@ -416,7 +432,7 @@ device. See
 | `--warmup_epochs` | 0.5 | Linear learning-rate warm-up before the cosine decay, in epochs; may be fractional |
 | `--class_cap_per_epoch` | 3000 | At most this many files per class in each epoch (0 = off): a larger class contributes a different subset each epoch, rotating through all its files, so the draw is more balanced without repeating or discarding files. Noise folders are not capped |
 | `--class_floor_per_epoch` | 0 | With `--class_cap_per_epoch`: a class with fewer files repeats them, newly cropped and augmented, up to this many draws per epoch and at most 3 times its own count (0 = off) |
-| `--opus_share` | 0 | Share of the training windows passed through an Opus round trip with random encoder settings (needs `ffmpeg` with libopus) |
+| `--opus_share` | 0 | Share of the training windows passed through an Opus round trip with random encoder settings (needs the libopus system library) |
 | `--learning_rate` | 2e-4 (1e-5 with `--qat`, 1e-3 with `--linear_probe`) | Initial learning rate |
 | `--val_split` | 0.2 | Validation split fraction when `--data_path_val` is not supplied |
 | `--checkpoint_path` | checkpoints/best_model.keras | Output path (.keras) |
