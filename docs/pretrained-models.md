@@ -32,7 +32,7 @@ Notes for 2.6 Raw:
   outputs.
 - Its first 1,013 outputs are the outputs of 2.0 to 2.4 in the same order.
 
-The [changelog](https://github.com/birdnet-team/birdnet-stm32/blob/master/CHANGELOG.md)
+The [changelog](changelog.md)
 describes every release.
 
 ## Regional models

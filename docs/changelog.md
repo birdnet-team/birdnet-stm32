@@ -24,17 +24,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `detect` runs a model on recordings, folders or a microphone and prints the
   detections, optionally as CSV. It needs no TensorFlow, and the scores of raw
-  models equal those of `reference/`. See [Run on Audio](docs/detect.md).
-- Documentation for other platforms: [Platforms](docs/platforms/index.md) with
+  models equal those of `reference/`. See [Run on Audio](detect.md).
+- Documentation for other platforms: [Platforms](platforms/index.md) with
   what is measured, compiled only and untested, memory use, and times on a PC for
   every model from 1.4 on in
-  [Benchmarks](docs/benchmarks.md#cost-on-the-device).
+  [Benchmarks](benchmarks.md#cost-on-the-device).
 
 ### Changed
 
 - The documentation has sections for using a model, for training one and for each
   platform. The pages on deployment and firmware are under
-  [`docs/platforms/stm32n6/`](docs/platforms/stm32n6/index.md); their old
+  [`docs/platforms/stm32n6/`](platforms/stm32n6/index.md); their old
   addresses redirect.
 - `reference/birdnet_edge_reference.py` (formerly `birdnet_tiny_reference.py`) runs
   on `ai-edge-litert`, which it tries before `tflite-runtime` and TensorFlow.
@@ -68,7 +68,7 @@ continents, on the INT8 model that gets flashed:
 The window AUPRC rises in every region but Africa, where it is level with 2.5 and
 below 2.4 (0.423 against 0.430). The mean AP of the six non-bird outputs is 0.657
 (2.5 Raw: 0.614): gun, power tools, human and engine improve, siren and dog fall.
-Per region, per output and for the regional models: [Benchmarks](docs/benchmarks.md).
+Per region, per output and for the regional models: [Benchmarks](benchmarks.md).
 
 **The model:** the 2.5 Raw model, trained 30 epochs at a learning rate of 1.2e-3
 instead of 2e-4, without dropout and stochastic depth, with the teacher-embedding
@@ -103,7 +103,7 @@ test covers (gate: at most 0.05 below), STM32N6 compilation (83 epochs, 3 in sof
 - `train --field_set_cap` and `--field_empty_cap`: rotating per-epoch caps for the
   clips of one field dataset and for field clips without a positive label.
 - `train --drop_connect`: the stochastic-depth rate of the EfficientNet backbones.
-- [Benchmarks](docs/benchmarks.md): the scores, curves and device costs of all
+- [Benchmarks](benchmarks.md): the scores, curves and device costs of all
   releases on one page, with BirdNET+ V3.0, Perch 2.0 and BirdNET V2.4 for
   comparison.
 
@@ -159,7 +159,7 @@ added WABAD species score lower than the first 437 (window AUPRC 0.307, cMAP
 clips from sites held out of training their mean AP is 0.614 against 0.498 for
 2.4 Raw, and of the clips without any of the six sounds 2.1% raise a non-bird
 output to 0.5 (2.4 Raw: 7.2%). Per region and per output:
-[Pre-trained Models](docs/pretrained-models.md#the-global-benchmark-20).
+[Pre-trained Models](pretrained-models.md#the-global-benchmark-20).
 
 **The model:** the 2.4 Raw model (two-exposure learned filterbank at 128
 bands into N6-B0) with a 2,819-output classifier, trained 30 epochs on dataset
@@ -243,7 +243,7 @@ On the 434 species both cover, the window AUPRC is 0.493 against 0.510 for 2.3
 Raw. Against 2.3, 2.4 finds more calls in Oceania and the Pacific and in Asia
 and fewer elsewhere (-2% in Central America and the Caribbean to -11% in
 Africa). Per region and per site:
-[Pre-trained Models](docs/pretrained-models.md#the-global-benchmark-20).
+[Pre-trained Models](pretrained-models.md#the-global-benchmark-20).
 
 **The model:** the 2.0 Raw frontend (two-exposure learned filterbank, 448
 frames per 2.5 s) at 128 bands, into N6-B0 (`--backbone efficientnet_b0_n6`),
@@ -305,7 +305,7 @@ INT8 model that gets flashed:
 2.3 also scores higher overall: at 2.2's window precision (0.773, threshold
 0.70) it finds 24% more of the annotated windows; at threshold 0.5 its window
 precision is 0.722 against 2.2's 0.773. Per region and per site:
-[Pre-trained Models](docs/pretrained-models.md#the-global-benchmark-20).
+[Pre-trained Models](pretrained-models.md#the-global-benchmark-20).
 
 **The model:** the 2.0 Raw frontend (two-exposure learned filterbank, 448
 frames per 2.5 s) at 128 bands, into a wider N6-B0 (`efficientnet_b0_n6w`):
@@ -365,7 +365,7 @@ INT8 model that gets flashed:
 | BirdNET+ V3.0 preview 3.1 (the teacher, 28x the parameters) | 0.545 | 0.450 | 0.459 | 0.597 |
 
 Per region and per site:
-[Pre-trained Models](docs/pretrained-models.md#the-global-benchmark-20).
+[Pre-trained Models](pretrained-models.md#the-global-benchmark-20).
 
 **The model:** the 2.0 Raw frontend (two-exposure learned filterbank, 448
 frames per 2.5 s) at 128 bands, into N6-B0: EfficientNet-B0 with ReLU6 instead
@@ -451,7 +451,7 @@ than the teacher. On the five northeastern sites and the same 44 species as the
 1.x table it ranks calls about as well as v1.9 Raw (window cMAP 0.361 vs 0.351)
 and logs nearly twice as many as 2.0 Raw at 0.5 (0.268 against 0.142), still
 fewer than v1.9's 0.370. Per region and per site:
-[Pre-trained Models](docs/pretrained-models.md#the-global-benchmark-20).
+[Pre-trained Models](pretrained-models.md#the-global-benchmark-20).
 
 **The model:** the 2.0 Raw frontend (two-exposure learned filterbank, 448
 frames per 2.5 s) in a backbone widened where 2.0 used its width (stage widths
@@ -517,7 +517,7 @@ nearly so (0.313), but both are far less confident: event recall at 0.5 is 0.164
 and 0.142 against 0.370. With 1,013 classes the hybrid frontend's lead over raw
 has grown (+0.049 AUPRC on those 44 species, against +0.031 between v1.8 Hybrid
 and v1.9 Raw). Per region and
-per site: [Pre-trained Models](docs/pretrained-models.md#the-global-benchmark-20).
+per site: [Pre-trained Models](pretrained-models.md#the-global-benchmark-20).
 
 **The models:** one wider backbone (width 1.5, 5 × 5 depthwise kernels, 1024-d
 embedding) behind each frontend.
@@ -543,7 +543,7 @@ on-target validation and a 25-file board test (25/25 agree with the host).
   their min/max (input and output keep min/max). On 2.0 Raw over the 61 WABAD
   sites: window AUPRC 0.258 -> 0.282 (float 0.302) and 17% more annotated calls
   found at 0.5, at the same size and on-device speed; catalog cMAP 0.525 ->
-  0.534. See [Conversion](docs/conversion.md#activation-ranges).
+  0.534. See [Conversion](conversion.md#activation-ranges).
 - **ST Edge AI Core 4.1.** The deployment toolchain is now ST Edge AI Core 4.1
   (`stedgeai`, installed with ST's modular installer), replacing X-CUBE-AI 10.2.
   `generate` and `validate` enable the NPU's epoch controller from 4.0: 2.0 Raw
@@ -553,7 +553,7 @@ on-target validation and a 25-file board test (25/25 agree with the host).
   layout (shared `Applications/Drivers`, the moved `N6_scripts`, the `network`
   C name instead of `Default`) and still work with 10.2 and 4.0.1. ST Edge AI
   Core 3.0 dropped the STM32N6 and is not supported. See
-  [Deployment](docs/platforms/stm32n6/deployment.md).
+  [Deployment](platforms/stm32n6/deployment.md).
 - `convert` emits logits by default (`--output_activation logit`, as every
   release since 1.5); `--output_activation sigmoid` keeps the sigmoid.
 - `train` defaults are the 2.0 recipe: width 1.5, 5 × 5 depthwise kernels,
@@ -815,7 +815,7 @@ software), on-target validation (cos 0.99979), the operational gate and a
   `tests/test_reference_implementation.py` keeps the reference and the training
   package building identical model inputs. It replaces
   `examples/reference_inference.py`; the docs page is now
-  [Reference Implementation](docs/inference.md).
+  [Reference Implementation](inference.md).
 - `--calibration_dir` for `equalize`, `train --qat` and `convert`: draw the
   INT8 calibration audio from any directory (stratified by subfolder) instead
   of the training files, so a model trained on focal recordings can be
@@ -899,7 +899,7 @@ one axis for the other.
   the sigmoid themselves**: `1 / (1 + exp(-x))`, or compare a logit against
   `log(t / (1 - t))` since thresholding is monotonic. The firmware and this
   package do it automatically from `output_activation` in the bundle's
-  `_model_config.json`; see [Running Inference](docs/inference.md). The bundle's
+  `_model_config.json`; see [Running Inference](inference.md). The bundle's
   `_FP32.keras` and `_FP32.onnx` keep their sigmoid head and still return
   probabilities — the config describes the `.tflite`, which is what the device
   runs.
@@ -963,7 +963,7 @@ one axis for the other.
   automatically when it says `logit`. Callers outside this package apply
   `1 / (1 + exp(-x))`, or compare logits against `log(t / (1 - t))` since
   thresholding is monotonic.
-- **`examples/reference_inference.py` and [Running Inference](docs/inference.md)**
+- **`examples/reference_inference.py` and [Running Inference](inference.md)**
   document the whole path from an audio file to a detection, and which steps run
   on the host and on the device. The script uses NumPy and TensorFlow Lite only,
   so it reads as a specification for a firmware re-implementation.
@@ -1080,7 +1080,7 @@ remaining float-to-INT8 loss was measured, attributed and cut: for `raw` from
 to −0.013 with a compressed input (INT8 0.6498, the best measured). `raw` stays
 the release frontend. Options that measurement disproved are removed, and the
 CLI defaults are now the best measured recipe. Full results and the negative
-findings: [INT8 quality](docs/dev/int8-parity-plan.md).
+findings: [INT8 quality](dev/int8-parity-plan.md).
 
 ### Models
 
@@ -1103,7 +1103,7 @@ Both beat v1.2 at every operating threshold, with more detections *and* fewer
 false alarms. `_Raw` is the v1.2 float model, per-band equalized and QAT-tuned;
 the whole pipeline runs on the NPU. `_Hybrid` is post-training quantized (QAT
 made it worse) and needs its input computed exactly as in
-[Spectrogram Input](docs/dev/spectrogram-input.md); the firmware does this.
+[Spectrogram Input](dev/spectrogram-input.md); the firmware does this.
 Both carry the backbone/classifier split pair. Release gates were anchored to
 v1.2 before either candidate was measured: INT8 cMAP ≥ 0.6045, detection
 ≥ 0.552 and false alarm ≤ 0.234 at 0.5, on-target cos ≥ 0.99 and
@@ -1130,7 +1130,7 @@ mae ≤ 1/256, and board parity against the host.
   `hybrid` and `librosa` inputs in float32 numpy (centered zero-padded frames,
   periodic Hann, `|rfft|` without Nyquist, Slaney mel, compression, min-max),
   specified step by step for re-implementers in
-  [Spectrogram Input](docs/dev/spectrogram-input.md). Tests hold it to librosa
+  [Spectrogram Input](dev/spectrogram-input.md). Tests hold it to librosa
   (≤ 2.4e-7) and the compiled firmware to it (< 1e-3), including the
   precomputed log-mel path.
 - **`--qat_range_refresh`** recalibrates QAT activation ranges on the current

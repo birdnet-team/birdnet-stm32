@@ -71,3 +71,26 @@ flowchart LR
   [INT8 quality](int8-parity-plan.md).
 - **Channel alignment to 8**: the STM32N6 NPU vectorizes in groups of 8. Misaligned
   channels waste compute cycles or fail compilation.
+
+## Project layout
+
+```
+birdnet_edge/      # Python package
+  cli/              # CLI subcommands
+  detection.py      # Runs a converted model on audio, without TensorFlow
+  models/           # Backbones, frontend, magnitude scaling, profiler
+  audio/            # Audio I/O, spectrogram, augmentation
+  training/         # Trainer, QAT, distillation losses, linear probing
+  conversion/       # Quantization, validation, ONNX export
+  evaluation/       # Metrics, pooling, reporting
+  deploy/           # stedgeai wrappers, STM32N6 loader
+firmware/           # C firmware for the STM32N6570-DK
+reference/          # Reference implementation of the audio processing
+docs/               # This documentation
+```
+
+All commands use one entry point:
+
+```bash
+python -m birdnet_edge {detect,select-classes,train,finetune-head,equalize,convert,evaluate,measure-operational,deploy,board-test}
+```

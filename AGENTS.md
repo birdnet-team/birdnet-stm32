@@ -52,21 +52,23 @@ machine-local paths, and include a concise model card for each public bundle.
 
 ## Documentation
 
-`CONTRIBUTING.md` has the writing rules for the README and the user docs.
+`docs/dev/contributing.md` has the writing rules for the README and the user docs.
 In addition:
 
 - The README and the pages outside `docs/dev/` carry no release procedure,
-  naming rules, gates or experiment logs. Those are in this file,
-  `CONTRIBUTING.md` and `docs/dev/`.
-- A release adds its history to `CHANGELOG.md` only. In the user docs it adds
-  or replaces table rows: the model tables in `docs/pretrained-models.md`,
-  `README.md` and `docs/index.md`, and the benchmark and cost tables in
+  naming rules, gates or experiment logs. Those are in this file and
+  `docs/dev/`.
+- The README is an entry page: what the project is, how to try it, links into
+  `docs/`. It has no model table, no timings and no facts about one platform.
+  Text belongs in `docs/`, not in further Markdown files in the root.
+- A release adds its history to `docs/changelog.md` only. In the user docs it adds
+  or replaces table rows: the model tables in `docs/pretrained-models.md`, and the benchmark and cost tables in
   `docs/benchmarks.md`.
 - `docs/pretrained-models.md` keeps the anchor `the-global-benchmark-20`;
   changelog entries up to 2.5 link to it.
 - Published plots are in the xkcd style on white, 16:9. They show the newest
   release and the reference models, on the species all of them cover. The README
-  has the precision-recall plot and the compute plot; the rest is in
+  has the compute plot; the rest is in
   `docs/benchmarks.md`.
 - `docs/assets/header.png`, the header of the README and the docs home page, shows
   numbers of the newest model (size, classes, shapes). `scripts/make_header.py`

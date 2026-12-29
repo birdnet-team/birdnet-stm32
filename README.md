@@ -7,39 +7,22 @@
   <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.12%2B-blue.svg?logo=python&logoColor=white" alt="Python 3.12+"></a>
   <a href="https://github.com/birdnet-team/birdnet-stm32/actions/workflows/test.yml"><img src="https://github.com/birdnet-team/birdnet-stm32/actions/workflows/test.yml/badge.svg?branch=master" alt="Tests"></a>
   <a href="https://github.com/birdnet-team/birdnet-stm32/releases/latest"><img src="https://img.shields.io/github/v/release/birdnet-team/birdnet-stm32?display_name=tag&sort=semver" alt="Latest release"></a>
-  <a href="https://github.com/birdnet-team/birdnet-stm32/releases/latest"><img src="https://img.shields.io/badge/bird%20species-2%2C518-orange.svg" alt="Latest release: 2,518 bird species"></a>
+  <a href="docs/pretrained-models.md"><img src="https://img.shields.io/badge/bird%20species-2%2C518-orange.svg" alt="Latest release: 2,518 bird species"></a>
 </p>
 
-BirdNET Edge is a family of compact bird sound classifiers for devices in the field: recorders and sensors with a microcontroller and a neural processing unit (NPU), or single-board computers like the Raspberry Pi. The current model covers 2,518 bird species, 295 other animal species and six non-bird sounds in one 8 MB INT8 file. On an STM32N6 microcontroller it takes 69 ms for 2.5 s of audio, without a server or a network connection.
+BirdNET Edge is a family of compact bird sound classifiers for devices in the field: single-board computers, and recorders and sensors with a microcontroller and a neural processing unit (NPU). The current model covers 2,518 bird species, 295 other animal species and six non-bird sounds in one 8 MB INT8 file, and runs without a server or a network connection.
 
-This repository holds the pre-trained models, complete firmware for the STM32N6, the reference platform on which every release is tested, reference code for porting to other devices, and the training and conversion pipeline. The same files also run on a PC, which is the quickest way to try them.
+This repository holds the pre-trained models, the code to run, train and convert them, and guides for each platform.
 
 ## How it works
 
 ![BirdNET Edge architecture: raw audio, Gabor filterbank frontend, EfficientNet-B0 backbone and dense head in INT8, float32 input and logits](docs/assets/header.png)
 
-- **Input:** raw 24 kHz audio, one chunk of 2.5 s at a time. The spectrogram is computed inside the network, so the device only has to divide the chunk by its peak.
-- **Frontend:** a fixed Gabor filterbank with 128 bands, applied at two gains so that quiet calls keep their resolution in INT8. Learned are the smoothing, the band mix and the compression.
-- **Backbone:** EfficientNet-B0 with ReLU6, without squeeze-and-excite and with bounded residuals, which keeps the INT8 loss small. Its output is a 1,280-dimensional embedding.
-- **Head:** one dense layer. Its outputs are independent logits, so it can be cut to any species list without retraining, or exchanged on its own.
-
-<sub>The figure shows real tensors of one chunk from [WABAD](https://zenodo.org/records/14191524), site BIAL. [Model](https://birdnet-team.github.io/birdnet-stm32/dev/model/) and [Audio Frontends](https://birdnet-team.github.io/birdnet-stm32/dev/audio-frontends/) have the details.</sub>
-
-## Where it runs
-
-| Platform | Status | Guide |
-|---|---|---|
-| STM32N6570-DK | Measured, firmware included | [Board Quick Start](https://birdnet-team.github.io/birdnet-stm32/platforms/stm32n6/) |
-| Raspberry Pi 4, 5 and Zero 2 W (64-bit) | Untested; the runtime supports them | [Raspberry Pi and PC](https://birdnet-team.github.io/birdnet-stm32/platforms/pc-raspberry-pi/) |
-| Arm Ethos-U55, U65, U85 | Compiles, not run | [Coral and Ethos-U](https://birdnet-team.github.io/birdnet-stm32/platforms/coral-ethos-u/) |
-| Coral Edge TPU | Compiles in two parts, not run | [Coral and Ethos-U](https://birdnet-team.github.io/birdnet-stm32/platforms/coral-ethos-u/) |
-| PC (Linux) | Measured | [Raspberry Pi and PC](https://birdnet-team.github.io/birdnet-stm32/platforms/pc-raspberry-pi/) |
-| Mac, Windows | Untested; the runtime supports them | [Raspberry Pi and PC](https://birdnet-team.github.io/birdnet-stm32/platforms/pc-raspberry-pi/) |
-| Other devices | Reference code and test vectors | [Port to Another Device](https://birdnet-team.github.io/birdnet-stm32/porting/) |
+The input is raw 24 kHz audio. The spectrogram is computed inside the network, by a fixed Gabor filterbank with learned smoothing, band mix and compression. An EfficientNet-B0 adapted to INT8 turns it into an embedding, and one dense layer gives an independent score per species. Details: [Model](docs/dev/model.md), [Audio Frontends](docs/dev/audio-frontends.md).
 
 ## Try it
 
-The same INT8 file runs on a 64-bit Raspberry Pi, a PC or a Mac, with Python 3.12 or later:
+On a 64-bit Raspberry Pi, a Mac or a PC, with Python 3.12 or later:
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
@@ -51,58 +34,29 @@ unzip BirdNET_Tiny_N6_GLOBAL_3K_V2.6_Raw.zip -d model
 python -m birdnet_edge detect recording.wav --bundle model/
 ```
 
-```text
-Model: model/BirdNET_Tiny_N6_GLOBAL_3K_V2.6_Raw_INT8.tflite
+## Documentation
 
-recording.wav (60.0 s)
-    start       end  score  species
-     0.00      2.50  0.951  Common Chiffchaff (Phylloscopus collybita)
-     0.00      2.50  0.636  Common Blackbird (Turdus merula)
-     0.00      2.50  0.558  Song Thrush (Turdus philomelos)
-```
+| Task | Page |
+|---|---|
+| Choose a platform: Raspberry Pi, STM32N6, Coral, Ethos-U, PC | [Platforms](docs/platforms/index.md) |
+| Choose a model | [Models](docs/pretrained-models.md), [Benchmarks](docs/benchmarks.md) |
+| Find species in recordings or from a microphone | [Run on Audio](docs/detect.md) |
+| Cut a model to a place or a species list, without training | [Species Lists and Places](docs/species-lists.md) |
+| Train a model on your own data | [Train a Model](docs/train.md) |
+| Port a model to another device | [Port to Another Device](docs/porting.md) |
+| Contribute | [Contributing](docs/dev/contributing.md) |
 
-Folders, CSV files and a microphone work too: [Run on Audio](https://birdnet-team.github.io/birdnet-stm32/detect/).
+The same pages are at [birdnet-team.github.io/birdnet-stm32](https://birdnet-team.github.io/birdnet-stm32/). The history of the releases is in the [changelog](docs/changelog.md).
 
 ## Benchmark
 
-![WABAD precision-recall curves of BirdNET+ V3.0, BirdNET Tiny 2.6, Perch 2.0 and BirdNET V2.4](docs/assets/wabad_pr.png)
-
 ![WABAD AP against GMAC per second of audio](docs/assets/wabad_ap_vs_compute.png)
 
-Scores on [WABAD](https://zenodo.org/records/14191524), a public benchmark with 61 sites on six continents, for the 665 species all four models cover. BirdNET Tiny 2.6 is this project's model in INT8, the others are float. [Benchmarks](https://birdnet-team.github.io/birdnet-stm32/benchmarks/) has the details.
-
-## Models
-
-| Model | Classes | INT8 size | STM32N6 | PC, one core |
-|---|---|---:|---:|---:|
-| **[2.6 Raw](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.6)** (latest) | 2,518 bird species, 295 other animal species, 6 non-bird sounds | 8.0 MB | 69 ms | 16 ms |
-| [2.6 Raw, regional](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.6) | 300 bird species of one of eight regions, up to 36 others | 4.7 MB | 59 ms | 16 ms |
-| [2.4 Raw](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.4) | 1,007 bird species, 6 non-bird sounds | 5.6 MB | 62 ms | 16 ms |
-| [2.3 Raw](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.3) | 1,007 bird species, 6 non-bird sounds | 13.2 MB | 91 ms | 27 ms |
-| [2.0 Hybrid](https://github.com/birdnet-team/birdnet-stm32/releases/tag/v2.0) | 1,007 bird species, 6 non-bird sounds | 2.1 MB | 53 ms | 4 ms |
-
-Times are for one 2.5 s chunk, on the STM32N6570-DK at 400 MHz and on an AMD Ryzen 7 3800X. [Models](https://birdnet-team.github.io/birdnet-stm32/pretrained-models/) has all releases, the bundle contents and the precisions; [CHANGELOG.md](CHANGELOG.md) has the history.
-
-## Your own species or your own model
-
-[`select-classes`](https://birdnet-team.github.io/birdnet-stm32/species-lists/) cuts a model down to the species of a place or to your own list, without training.
-
-To train a model, put the audio into one folder per class, clone the repository, install it with `pip install -e ".[train]"` and run:
-
-```bash
-python -m birdnet_edge train --data_path_train data/train
-python -m birdnet_edge convert --checkpoint_path checkpoints/best_model.keras \
-  --model_config checkpoints/best_model_model_config.json --data_path_train data/train
-```
-
-See [Train a Model](https://birdnet-team.github.io/birdnet-stm32/train/).
+Average precision on [WABAD](https://zenodo.org/records/14191524), 61 sites on six continents, for the 665 species all four models cover. All scores: [Benchmarks](docs/benchmarks.md).
 
 ## License
 
-- **Source code**: [MIT License](LICENSE.md)
-- **Model artifacts** (checkpoints, `.tflite`/`.onnx` exports, labels, model config): [Apache License 2.0](LICENSE-MODELS.md)
-- **Third-party firmware sources**: STMicroelectronics (BSD-3-Clause) and ChaN's FatFs retain their original licenses; see [firmware/THIRD_PARTY_LICENSES.md](firmware/THIRD_PARTY_LICENSES.md).
-- **STM tools and scripts**: see respective documentation for license details.
+The code is under the [MIT License](LICENSE.md), the models are under the [Apache License 2.0](LICENSE-MODELS.md). [License and Acceptable Use](docs/license.md) covers third-party parts and how the code and models are meant to be used.
 
 ## Citation
 
@@ -113,16 +67,6 @@ See [Train a Model](https://birdnet-team.github.io/birdnet-stm32/train/).
   year={2025}
 }
 ```
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Acceptable Use
-
-BirdNET is built to support biodiversity research and conservation. See
-[ACCEPTABLE_USE.md](ACCEPTABLE_USE.md) for how we expect the code and models to be used,
-including uses we consider unacceptable and guidance on branding derivative work.
 
 ## Funding
 

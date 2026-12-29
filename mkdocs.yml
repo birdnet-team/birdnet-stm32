@@ -94,7 +94,9 @@ nav:
       - Quick Start: getting-started.md
       - Models: pretrained-models.md
       - Benchmarks: benchmarks.md
-      - License & Acceptable Use: license.md
+      - License: license.md
+      - Acceptable Use: acceptable-use.md
+      - Changelog: changelog.md
   - Use a Model:
       - Run on Audio: detect.md
       - Species Lists and Places: species-lists.md
