@@ -48,7 +48,7 @@ pip install https://github.com/birdnet-team/birdnet-stm32/archive/refs/heads/mas
 curl -LO https://github.com/birdnet-team/birdnet-stm32/releases/download/v2.6/BirdNET_Tiny_N6_GLOBAL_3K_V2.6_Raw.zip
 unzip BirdNET_Tiny_N6_GLOBAL_3K_V2.6_Raw.zip -d model
 
-python -m birdnet_stm32 detect recording.wav --bundle model/
+python -m birdnet_edge detect recording.wav --bundle model/
 ```
 
 ```text
@@ -88,8 +88,8 @@ Times are for one 2.5 s chunk, on the STM32N6570-DK at 400 MHz and on an AMD Ryz
 To train a model, put the audio into one folder per class, clone the repository, install it with `pip install -e ".[train]"` and run:
 
 ```bash
-python -m birdnet_stm32 train --data_path_train data/train
-python -m birdnet_stm32 convert --checkpoint_path checkpoints/best_model.keras \
+python -m birdnet_edge train --data_path_train data/train
+python -m birdnet_edge convert --checkpoint_path checkpoints/best_model.keras \
   --model_config checkpoints/best_model_model_config.json --data_path_train data/train
 ```
 

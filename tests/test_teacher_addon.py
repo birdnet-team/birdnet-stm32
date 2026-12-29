@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from birdnet_stm32.data import worker
-from birdnet_stm32.data.generator import _worker_config
-from birdnet_stm32.data.teacher import MASKED, TeacherTargets, labeled_starts, merge_rows
+from birdnet_edge.data import worker
+from birdnet_edge.data.generator import _worker_config
+from birdnet_edge.data.teacher import MASKED, TeacherTargets, labeled_starts, merge_rows
 
 SR = 24000
 GRID = [i * 1.25 for i in range(7)]  # a 10 s clip

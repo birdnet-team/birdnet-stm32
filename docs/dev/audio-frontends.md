@@ -1,6 +1,6 @@
 # Audio Frontends
 
-`AudioFrontendLayer` in `birdnet_stm32.models.frontend` implements three
+`AudioFrontendLayer` in `birdnet_edge.models.frontend` implements three
 frontend modes: `librosa`, `hybrid` and `raw`.
 
 ```mermaid
@@ -31,14 +31,14 @@ flowchart LR
 ### `librosa` (precomputed)
 
 The mel spectrogram is computed outside the model, on the host or on the
-Cortex-M55 in the firmware. The computation is `birdnet_stm32.audio.stft`,
+Cortex-M55 in the firmware. The computation is `birdnet_edge.audio.stft`,
 specified in [Spectrogram Input](spectrogram-input.md); the librosa package is
 not involved.
 
 ### `hybrid`
 
 The model receives a linear magnitude STFT. A 1×1 Conv2D applies a learned mel
-filterbank, seeded from the Slaney mel basis in `birdnet_stm32.audio.stft`.
+filterbank, seeded from the Slaney mel basis in `birdnet_edge.audio.stft`.
 Any device has to reproduce the STFT exactly as specified in
 [Spectrogram Input](spectrogram-input.md).
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# BirdNET-STM32 — one-liner setup script
+# BirdNET Edge — one-liner setup script
 #
 # Usage:
 #   bash setup.sh                      # interactive — prompts for paths
@@ -38,7 +38,7 @@ source .venv/bin/activate
 ok "Virtual environment activated: $(python --version)"
 
 # ---- 2. Install package ---------------------------------------------------
-info "Installing birdnet-stm32 (editable, all extras)..."
+info "Installing birdnet-edge (editable, all extras)..."
 pip install --upgrade pip setuptools wheel -q
 pip install -e ".[dev,deploy]" -q
 ok "Package installed"
@@ -141,10 +141,10 @@ ok "Setup complete!"
 echo ""
 info "Quick start:"
 echo "  source .venv/bin/activate"
-echo "  python train.py --data_path_train data/train --audio_frontend hybrid --mag_scale pwl"
-echo "  python convert.py --checkpoint_path checkpoints/best_model.keras \\"
+echo "  python -m birdnet_edge train --data_path_train data/train --audio_frontend hybrid --mag_scale pwl"
+echo "  python -m birdnet_edge convert --checkpoint_path checkpoints/best_model.keras \\"
 echo "    --model_config checkpoints/best_model_model_config.json --data_path_train data/train"
-echo "  python test.py --model_path checkpoints/best_model_quantized.tflite \\"
+echo "  python -m birdnet_edge evaluate --model_path checkpoints/best_model_quantized.tflite \\"
 echo "    --model_config checkpoints/best_model_model_config.json --data_path_test data/test"
-echo "  python -m birdnet_stm32 board-test"
+echo "  python -m birdnet_edge board-test"
 echo ""

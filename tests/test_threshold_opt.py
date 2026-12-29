@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from birdnet_stm32.evaluation.metrics import optimize_thresholds
+from birdnet_edge.evaluation.metrics import optimize_thresholds
 
 
 class TestOptimizeThresholds:

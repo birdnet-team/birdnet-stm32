@@ -4,9 +4,9 @@ import numpy as np
 import pytest
 import tensorflow as tf
 
-from birdnet_stm32.conversion.equalize import equalize_raw_frontend, normalize_exposure_bank
-from birdnet_stm32.models.dscnn import build_dscnn_model
-from birdnet_stm32.models.frontend import AudioFrontendLayer
+from birdnet_edge.conversion.equalize import equalize_raw_frontend, normalize_exposure_bank
+from birdnet_edge.models.dscnn import build_dscnn_model
+from birdnet_edge.models.frontend import AudioFrontendLayer
 
 G = 16.0
 

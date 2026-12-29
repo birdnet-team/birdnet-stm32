@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from birdnet_stm32.audio.augmentation import apply_spec_augment
+from birdnet_edge.audio.augmentation import apply_spec_augment
 
 
 class TestApplySpecAugment:

@@ -41,7 +41,7 @@ The filename carries the main hyperparameters.
 Use `--benchmark` during evaluation to produce a structured JSON report:
 
 ```bash
-python -m birdnet_stm32 evaluate \
+python -m birdnet_edge evaluate \
   --model_path checkpoints/best_model_quantized.tflite \
   --model_config checkpoints/best_model_model_config.json \
   --data_path_test data/test --benchmark

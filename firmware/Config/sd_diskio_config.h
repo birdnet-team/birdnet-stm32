@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0
- * SD diskio configuration for BirdNET-STM32 board-test firmware.
+ * SD diskio configuration for BirdNET Edge board-test firmware.
  *
  * Adapts the ST FatFs SD driver to use SDMMC2 on the STM32N6570-DK
  * via the BSP SD driver (hsd_sdmmc[0]).

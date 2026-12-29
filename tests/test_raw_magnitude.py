@@ -9,11 +9,11 @@ elementwise ops for ``alpha_max``, 7 for ``l1``, 1 for ``halfwave``.
 import numpy as np
 import pytest
 
-from birdnet_stm32.training.config import ModelConfig
+from birdnet_edge.training.config import ModelConfig
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required")
 
-from birdnet_stm32.models.frontend import VALID_RAW_MAGNITUDES, AudioFrontendLayer  # noqa: E402
+from birdnet_edge.models.frontend import VALID_RAW_MAGNITUDES, AudioFrontendLayer  # noqa: E402
 
 
 def _frontend(raw_magnitude):
@@ -130,7 +130,7 @@ class TestOverlap:
 
     def test_the_default_geometry_is_unchanged(self):
         """Every shipped model must keep the graph it was validated on."""
-        from birdnet_stm32.models.frontend import raw_filterbank_geometry, raw_filterbank_split
+        from birdnet_edge.models.frontend import raw_filterbank_geometry, raw_filterbank_split
 
         for samples, width in [(60000, 256), (72000, 256), (60000, 384), (48000, 256)]:
             geom = raw_filterbank_geometry(samples, width)
@@ -138,7 +138,7 @@ class TestOverlap:
 
     def test_each_partial_convolution_accumulates_one_fold_of_taps(self):
         """112 taps at the release geometry: the count measured on the NPU."""
-        from birdnet_stm32.models.frontend import raw_filterbank_geometry, raw_filterbank_split
+        from birdnet_edge.models.frontend import raw_filterbank_geometry, raw_filterbank_split
 
         for overlap in (1, 2):
             geom = raw_filterbank_geometry(60000, 256, overlap=overlap)
@@ -271,8 +271,8 @@ class TestReleaseDefaults:
     """
 
     def test_new_models_are_built_with_the_release_frontend(self):
-        from birdnet_stm32.models.dscnn import build_dscnn_model
-        from birdnet_stm32.models.frontend import RELEASE_RAW_BANK, RELEASE_RAW_MAGNITUDE
+        from birdnet_edge.models.dscnn import build_dscnn_model
+        from birdnet_edge.models.frontend import RELEASE_RAW_BANK, RELEASE_RAW_MAGNITUDE
 
         model = build_dscnn_model(
             num_mels=16,

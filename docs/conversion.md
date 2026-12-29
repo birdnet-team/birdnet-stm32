@@ -8,7 +8,7 @@ their input (see [Platforms](platforms/index.md)).
 ## Basic usage
 
 ```bash
-python -m birdnet_stm32 convert \
+python -m birdnet_edge convert \
   --checkpoint_path checkpoints/my_model.keras \
   --model_config checkpoints/my_model_model_config.json \
   --data_path_train data/train
@@ -145,7 +145,7 @@ values and one for loud values, each on its own INT8 grid. Their sum equals the
 original PWL exactly in float. The float model, its checkpoint and the ONNX
 export are unchanged.
 
-The rewrite is in `birdnet_stm32/conversion/pwl_split.py`.
+The rewrite is in `birdnet_edge/conversion/pwl_split.py`.
 
 ### Output step per class
 
@@ -167,7 +167,7 @@ This applies to logit outputs. A config without the values gives one step.
 `--export_onnx` exports with the Keras 3 ONNX exporter. The ONNX checker runs,
 then 16 held-out samples must pass ONNX Runtime parity (`cosine_min >= 0.9999`
 and `max_abs_error <= 1e-4`). Install the tools with
-`pip install 'birdnet-stm32[release]'`.
+`pip install 'birdnet-edge[release]'`.
 
 ## Smaller models for a place or a species list
 
@@ -229,7 +229,7 @@ INT8 weights plus about 2 kB of TFLite overhead.
 that exact backbone `.tflite`:
 
 ```bash
-python -m birdnet_stm32 convert \
+python -m birdnet_edge convert \
   --checkpoint_path checkpoints/my_model_probe.keras \
   --model_config checkpoints/my_model_model_config.json \
   --data_path_train data/new_classes/train \
@@ -264,7 +264,7 @@ conversion report.
 `evaluate` takes the head as a second argument and chains the two:
 
 ```bash
-python -m birdnet_stm32 evaluate \
+python -m birdnet_edge evaluate \
   --model_path checkpoints/my_model_quantized_backbone.tflite \
   --classifier_path checkpoints/my_model_quantized_classifier.tflite \
   --model_config checkpoints/my_model_model_config.json \

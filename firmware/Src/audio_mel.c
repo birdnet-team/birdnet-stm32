@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0
- * BirdNET-STM32 — Mel filterbank for precomputed frontend.
+ * BirdNET Edge — Mel filterbank for precomputed frontend.
  *
  * Builds a Slaney-normalized triangular mel weight matrix and applies it to
  * a linear STFT magnitude spectrogram.  Matches librosa's mel filterbank

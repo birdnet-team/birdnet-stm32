@@ -8,8 +8,8 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for split tests")
 
-from birdnet_stm32.conversion.quantize import convert_to_tflite
-from birdnet_stm32.conversion.split import (
+from birdnet_edge.conversion.quantize import convert_to_tflite
+from birdnet_edge.conversion.split import (
     backbone_fingerprint,
     count_parameters,
     embedding_dimension,
@@ -22,7 +22,7 @@ from birdnet_stm32.conversion.split import (
     weight_sparsity,
     write_fingerprint,
 )
-from birdnet_stm32.models.runners import ChainedTFLiteRunner, TFLiteRunner, load_model_runner
+from birdnet_edge.models.runners import ChainedTFLiteRunner, TFLiteRunner, load_model_runner
 
 
 def _tiny_model(seed: int = 0, pooling: str = "gap", width: int = 16) -> tf.keras.Model:
@@ -321,7 +321,7 @@ class TestSplitConversion:
         return gen
 
     def test_emits_a_gated_and_measured_pair(self, tmp_path):
-        from birdnet_stm32.cli.convert import _convert_split_head
+        from birdnet_edge.cli.convert import _convert_split_head
 
         model = _tiny_model(seed=8, width=64)
         samples = np.random.default_rng(9).standard_normal((24, 8, 8, 4)).astype(np.float32)
@@ -345,7 +345,7 @@ class TestSplitConversion:
 
     def test_failed_gate_leaves_no_artifacts_behind(self, tmp_path):
         """A half-valid pair must never be promoted."""
-        from birdnet_stm32.cli.convert import _convert_split_head
+        from birdnet_edge.cli.convert import _convert_split_head
 
         model = _tiny_model(seed=10, width=64)
         samples = np.random.default_rng(11).standard_normal((16, 8, 8, 4)).astype(np.float32)
@@ -442,7 +442,7 @@ class TestHeadOnlyConversion:
         return tf.keras.Model(base_model.input, outputs, name="probe")
 
     def test_emits_only_a_head_and_verifies_identity(self, tmp_path):
-        from birdnet_stm32.cli.convert import _convert_head_only
+        from birdnet_edge.cli.convert import _convert_head_only
 
         base = _tiny_model(seed=12, width=64)
         samples = np.random.default_rng(13).standard_normal((24, 8, 8, 4)).astype(np.float32)
@@ -465,7 +465,7 @@ class TestHeadOnlyConversion:
 
     def test_rejects_a_head_trained_on_a_moved_backbone(self, tmp_path):
         """An unfrozen backbone during fine-tuning must not ship silently."""
-        from birdnet_stm32.cli.convert import _convert_head_only
+        from birdnet_edge.cli.convert import _convert_head_only
 
         base = _tiny_model(seed=15, width=64)
         samples = np.random.default_rng(16).standard_normal((16, 8, 8, 4)).astype(np.float32)
@@ -483,7 +483,7 @@ class TestHeadOnlyConversion:
         assert not list(tmp_path.glob(".head-only-*"))
 
     def test_rejects_a_replaced_backbone_artifact(self, tmp_path):
-        from birdnet_stm32.cli.convert import _convert_head_only
+        from birdnet_edge.cli.convert import _convert_head_only
 
         base = _tiny_model(seed=24, width=64)
         samples = np.random.default_rng(25).standard_normal((16, 8, 8, 4)).astype(np.float32)
@@ -497,7 +497,7 @@ class TestHeadOnlyConversion:
             _convert_head_only(probe, {}, self._args(tmp_path, backbone_path), gen, gen)
 
     def test_mismatch_can_be_forced_for_diagnostics(self, tmp_path):
-        from birdnet_stm32.cli.convert import _convert_head_only
+        from birdnet_edge.cli.convert import _convert_head_only
 
         base = _tiny_model(seed=18, width=64)
         samples = np.random.default_rng(19).standard_normal((16, 8, 8, 4)).astype(np.float32)
@@ -514,7 +514,7 @@ class TestHeadOnlyConversion:
         assert report["backbone_identity_verified"] is False
 
     def test_failed_gate_leaves_no_artifacts_behind(self, tmp_path):
-        from birdnet_stm32.cli.convert import _convert_head_only
+        from birdnet_edge.cli.convert import _convert_head_only
 
         base = _tiny_model(seed=21, width=64)
         samples = np.random.default_rng(22).standard_normal((16, 8, 8, 4)).astype(np.float32)

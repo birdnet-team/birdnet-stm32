@@ -50,22 +50,22 @@ data/
 
 ```bash
 # Train (defaults: raw frontend, 2.5 s chunks at 24 kHz)
-python -m birdnet_stm32 train --data_path_train data/train
+python -m birdnet_edge train --data_path_train data/train
 
 # Convert to INT8 TFLite
-python -m birdnet_stm32 convert \
+python -m birdnet_edge convert \
   --checkpoint_path checkpoints/best_model.keras \
   --model_config checkpoints/best_model_model_config.json \
   --data_path_train data/train
 
 # Evaluate
-python -m birdnet_stm32 evaluate \
+python -m birdnet_edge evaluate \
   --model_path checkpoints/best_model_quantized.tflite \
   --model_config checkpoints/best_model_model_config.json \
   --data_path_test data/test --pooling lme
 
 # Run it
-python -m birdnet_stm32 detect recording.wav \
+python -m birdnet_edge detect recording.wav \
   --model_path checkpoints/best_model_quantized.tflite
 ```
 

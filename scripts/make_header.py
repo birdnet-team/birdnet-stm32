@@ -23,8 +23,8 @@ import numpy as np
 import tensorflow as tf
 from matplotlib.patches import FancyBboxPatch
 
-from birdnet_stm32.audio.io import load_audio_window, peak_normalize
-from birdnet_stm32.models.runners import TFLiteRunner, load_keras_model
+from birdnet_edge.audio.io import load_audio_window, peak_normalize
+from birdnet_edge.models.runners import TFLiteRunner, load_keras_model
 
 BLUE, INK, MUTED, FLOAT, INT = "#2a78d6", "#0b0b0b", "#52514e", "#fbe6c4", "#d9e8fb"
 MIDDLE = 4.55  # height of the arrows and of the pictures' centers

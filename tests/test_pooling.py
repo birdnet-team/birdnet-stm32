@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from birdnet_stm32.evaluation.pooling import lme_pooling, pool_scores
+from birdnet_edge.evaluation.pooling import lme_pooling, pool_scores
 
 
 class TestPoolScores:

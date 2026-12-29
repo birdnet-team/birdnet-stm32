@@ -1,11 +1,11 @@
 ---
 description: "Use when modifying audio ingestion, spectrograms, data generator pipelines, and augmentations."
-applyTo: "birdnet_stm32/audio/**/*.py"
+applyTo: "birdnet_edge/audio/**/*.py"
 ---
 
 # Audio Processing Conventions
 
-When working in `birdnet_stm32/audio/`, strictly observe these rules:
+When working in `birdnet_edge/audio/`, strictly observe these rules:
 
 ## Resampling
 - Always `fast_resample(waveform, orig_sr, target_sr)` or specify sampling rates strictly.

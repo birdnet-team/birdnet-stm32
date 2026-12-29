@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from birdnet_stm32.evaluation.metrics import make_chunks_for_file
+from birdnet_edge.evaluation.metrics import make_chunks_for_file
 
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = importlib.util.spec_from_file_location("reference", ROOT / "reference" / "birdnet_tiny_reference.py")

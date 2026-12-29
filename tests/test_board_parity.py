@@ -7,7 +7,7 @@ the comparison itself -- including the firmware's tie order -- is pinned here.
 import numpy as np
 import pytest
 
-from birdnet_stm32.deploy.board_test import (
+from birdnet_edge.deploy.board_test import (
     compare_board_host,
     firmware_top_k,
     load_truth,

@@ -4,14 +4,14 @@ on:
   push:
     branches: [master, dev]
     paths:
-      - "birdnet_stm32/**"
+      - "birdnet_edge/**"
       - "tests/**"
       - "pyproject.toml"
       - ".github/workflows/test.yml"
   pull_request:
     branches: [master]
     paths:
-      - "birdnet_stm32/**"
+      - "birdnet_edge/**"
       - "tests/**"
       - "pyproject.toml"
   workflow_dispatch:

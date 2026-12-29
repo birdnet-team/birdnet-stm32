@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from birdnet_stm32.models.dscnn import build_dscnn_model
+from birdnet_edge.models.dscnn import build_dscnn_model
 
 
 def _model(axis, bank):

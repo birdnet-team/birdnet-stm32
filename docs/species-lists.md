@@ -14,14 +14,14 @@ Eight models for one region each are ready to
 
 ```bash
 # The 300 most likely species of one place, from the BirdNET+ Geomodel
-python -m birdnet_stm32 select-classes \
+python -m birdnet_edge select-classes \
   --model_path <bundle>_INT8.tflite --model_config <bundle>_model_config.json \
   --geomodel "BirdNET+_Geomodel_V4.1_Global_17K_FP32.tflite" \
   --location 50.83 12.92 --num_species 300 \
   --output_path models/chemnitz.tflite
 
 # Your own list: one species per line, scientific name, common name or label
-python -m birdnet_stm32 select-classes \
+python -m birdnet_edge select-classes \
   --model_path <bundle>_INT8.tflite --model_config <bundle>_model_config.json \
   --species_list my_species.txt --output_path models/my_species.tflite
 ```
@@ -52,5 +52,5 @@ Dog, human and the non-bird sounds are always kept.
 The config and the labels are written next to the model, so its path is enough:
 
 ```bash
-python -m birdnet_stm32 detect recording.wav --model_path models/my_species.tflite
+python -m birdnet_edge detect recording.wav --model_path models/my_species.tflite
 ```

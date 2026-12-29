@@ -1,4 +1,4 @@
-# Firmware: BirdNET-STM32 On-Device Inference
+# Firmware: BirdNET Edge On-Device Inference
 
 Standalone bare-metal application for the **STM32N6570-DK** development board.
 It reads WAV files from an SD card, applies the preprocessing required by the
@@ -176,7 +176,7 @@ float32 audio → centred frames → periodic Hann → 512-pt FFT → magnitude
 ```
 
 This must reproduce the host's hybrid input, `get_spectrogram_from_audio()` in
-`birdnet_stm32/audio/spectrogram.py`, which is `librosa.stft(center=True,
+`birdnet_edge/audio/spectrogram.py`, which is `librosa.stft(center=True,
 pad_mode="constant", window="hann")` followed by a per-sample min-max
 normalization. `tests/test_firmware_stft.py` compiles `audio_stft.c` natively
 and checks it against the host (max error < 1e-3). Until 2026-09-14 the

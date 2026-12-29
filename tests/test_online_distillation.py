@@ -5,9 +5,9 @@ import pytest
 import tensorflow as tf
 from test_teacher_embeddings import DIM, tiny_student, write_embedded_cache
 
-from birdnet_stm32.models.dscnn import build_dscnn_model
-from birdnet_stm32.training.distillation import OnlineDistilledModel, bernoulli_kl
-from birdnet_stm32.training.embedding_distillation import EmbeddingDistilledModel
+from birdnet_edge.models.dscnn import build_dscnn_model
+from birdnet_edge.training.distillation import OnlineDistilledModel, bernoulli_kl
+from birdnet_edge.training.embedding_distillation import EmbeddingDistilledModel
 
 
 def tiny_teacher(num_classes=3):
@@ -96,8 +96,8 @@ class TestOnlineDistilledModel:
             OnlineDistilledModel(tiny_student(), tiny_teacher(), 0.0)
 
     def test_train_model_checkpoints_the_student_without_the_teacher(self, tmp_path):
-        from birdnet_stm32.models.runners import load_keras_model
-        from birdnet_stm32.training.trainer import train_model
+        from birdnet_edge.models.runners import load_keras_model
+        from birdnet_edge.training.trainer import train_model
 
         x, y = batch()
         data = tf.data.Dataset.from_tensors((x, y)).repeat()
@@ -147,7 +147,7 @@ class TestDistillFlags:
     def _args(self, monkeypatch, tmp_path, *extra):
         import sys
 
-        from birdnet_stm32.cli import train
+        from birdnet_edge.cli import train
 
         monkeypatch.setattr(sys, "argv", ["train", "--data_path_train", str(tmp_path), *extra])
         return train.get_args()

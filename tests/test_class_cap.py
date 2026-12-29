@@ -3,7 +3,7 @@
 import random
 from collections import Counter
 
-from birdnet_stm32.data.generator import ClassCappedPasses
+from birdnet_edge.data.generator import ClassCappedPasses
 
 
 def paths(counts):
@@ -167,7 +167,7 @@ def test_a_table_without_sets_ignores_the_set_caps():
 
 
 def test_the_field_table_reads_an_optional_set_column(tmp_path):
-    from birdnet_stm32.data.sidecar import load_field_table
+    from birdnet_edge.data.sidecar import load_field_table
 
     path = tmp_path / "field.csv"
     path.write_text("sample_id,site,recording,set\na,s1,r1,big\nb,s2,r2,\n")

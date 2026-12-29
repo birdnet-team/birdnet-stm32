@@ -1,11 +1,11 @@
 ---
 description: "Use when working with model architecture, adding new layers, scaling, or compiling specific structures for the N6 NPU."
-applyTo: "birdnet_stm32/models/**/*.py"
+applyTo: "birdnet_edge/models/**/*.py"
 ---
 
 # Model Architecture Conventions
 
-When editing or creating models in `birdnet_stm32/models/`, strictly adhere to these conventions:
+When editing or creating models in `birdnet_edge/models/`, strictly adhere to these conventions:
 
 ## N6 NPU Constraints
 - **Compatibility First**: STM32N6 NPU is the deployment target. Every new layer or change must be verifiable via `stedgeai analyze` / `stedgeai generate`.
@@ -17,7 +17,7 @@ When editing or creating models in `birdnet_stm32/models/`, strictly adhere to t
 - Use Depthwise Separable convolutions extensively.
 - Rely on scaling parameters `alpha` (width multiplier) and `depth_multiplier` (block repeats).
 - The head is global average pooling → dropout → dense; attention pooling was removed in 1.2.0.
-- Building blocks are in `birdnet_stm32/models/blocks.py`: channel alignment.
-- Use `birdnet_stm32/models/profiler.py` to check N6 compatibility and estimate MACs/params.
+- Building blocks are in `birdnet_edge/models/blocks.py`: channel alignment.
+- Use `birdnet_edge/models/profiler.py` to check N6 compatibility and estimate MACs/params.
 - Enforce the `_make_divisible` check (in `blocks.py`) to ensure the channel counts are suitable for integer operations.
 - Quantization is done post-training (PTQ). Ensure model architecture supports PTQ. Avoid intermediate states that explode INT8 dynamic ranges.

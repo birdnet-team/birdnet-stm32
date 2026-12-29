@@ -3,7 +3,7 @@
 ## Basic usage
 
 ```bash
-python -m birdnet_stm32 train \
+python -m birdnet_edge train \
   --data_path_train data/train \
   --checkpoint_path checkpoints/my_model.keras
 ```
@@ -16,7 +16,7 @@ For a fixed validation split and a stable output order, pass a validation root
 and a classes file with one label per line:
 
 ```bash
-python -m birdnet_stm32 train \
+python -m birdnet_edge train \
   --data_path_train data/train \
   --data_path_val data/validation \
   --classes_file data/labels.txt
@@ -42,28 +42,28 @@ The released raw models are built in five steps:
 
 ```bash
 # 1. Train with a teacher cache
-python -m birdnet_stm32 train --data_path_train data/train \
+python -m birdnet_edge train --data_path_train data/train \
   --data_path_val data/validation --classes_file data/labels.txt \
   --teacher_cache data/teacher_cache --checkpoint_path checkpoints/model.keras
 
 # 2. Refit the classifier head on every training file
-python -m birdnet_stm32 finetune-head --checkpoint_path checkpoints/model.keras \
+python -m birdnet_edge finetune-head --checkpoint_path checkpoints/model.keras \
   --data_path_train data/train --data_path_val data/validation \
   --teacher_cache data/teacher_cache --output_path checkpoints/model_ft.keras
 
 # 3. Equalize the ranges of the frontend's bands and of the embedding's channels (raw only)
-python -m birdnet_stm32 equalize --checkpoint_path checkpoints/model_ft.keras \
+python -m birdnet_edge equalize --checkpoint_path checkpoints/model_ft.keras \
   --data_path_train data/train --output_path checkpoints/model_eq.keras
 
 # 4. Four epochs of quantization-aware training on the equalized checkpoint
 #    (checkpoints/qat/model.keras is a copy of model_eq.keras; QAT writes model_qat.keras)
-python -m birdnet_stm32 train --qat --checkpoint_path checkpoints/qat/model.keras \
+python -m birdnet_edge train --qat --checkpoint_path checkpoints/qat/model.keras \
   --data_path_train data/train --data_path_val data/validation --classes_file data/labels.txt \
   --teacher_cache data/teacher_cache --field_table data/field_table.csv \
   --steps_per_epoch 2850
 
 # 5. Convert
-python -m birdnet_stm32 convert \
+python -m birdnet_edge convert \
   --checkpoint_path checkpoints/qat/model_qat.keras \
   --model_config checkpoints/qat/model_qat_model_config.json \
   --data_path_train data/train
@@ -173,7 +173,7 @@ and the cost of attention follow from the
 
 `--teacher_cache` points at per-window scores from a larger model, computed
 once over every training recording. The cache format is documented in
-`birdnet_stm32/data/teacher.py`.
+`birdnet_edge/data/teacher.py`.
 
 - **Soft labels** (`--teacher_weight`, default 0.5 with a cache): each chunk's
   target is `(1 - w) * label + w * teacher` on the classes the teacher covers.
@@ -198,7 +198,7 @@ recording was made from the embedding (`--aux_weight`, default 0.05). It needs
 teacher embeddings. Build the table from a dataset manifest:
 
 ```bash
-python -m birdnet_stm32.data.aux_targets <manifest.csv> <out_dir> [--site_coords sites.json]
+python -m birdnet_edge.data.aux_targets <manifest.csv> <out_dir> [--site_coords sites.json]
 ```
 
 `sites.json` gives one `[lat, lon]` per `source` for single-site collections
@@ -268,10 +268,10 @@ conversion and evaluation.
 
 ```bash
 # Initial training (interrupted or completed at epoch 30)
-python -m birdnet_stm32 train --epochs 30 --checkpoint_path ckpt/model.keras ...
+python -m birdnet_edge train --epochs 30 --checkpoint_path ckpt/model.keras ...
 
 # Resume and extend to 50 epochs
-python -m birdnet_stm32 train --epochs 50 --resume --checkpoint_path ckpt/model.keras ...
+python -m birdnet_edge train --epochs 50 --resume --checkpoint_path ckpt/model.keras ...
 ```
 
 `--init_checkpoint` starts a run at epoch 0 from another model's weights.
@@ -343,7 +343,7 @@ off.
 head on your own species:
 
 ```bash
-python -m birdnet_stm32 train --data_path_train data/my_species \
+python -m birdnet_edge train --data_path_train data/my_species \
   --linear_probe --checkpoint_path checkpoints/pretrained.keras \
   --data_path_val data/my_species_val \
   --classes_file data/my_species/labels.txt \
@@ -361,7 +361,7 @@ A QAT checkpoint has no config of its own. Pass the base model's with
 `--model_config`:
 
 ```bash
-python -m birdnet_stm32 train --data_path_train data/my_species \
+python -m birdnet_edge train --data_path_train data/my_species \
   --linear_probe --checkpoint_path checkpoints/pretrained_qat.keras \
   --model_config checkpoints/pretrained_model_config.json \
   --classes_file data/my_species/labels.txt --epochs 20

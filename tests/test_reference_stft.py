@@ -1,6 +1,6 @@
 """The reference spectrogram input against librosa, which defined it until 1.2.
 
-librosa is kept only as a test oracle: the host computes birdnet_stm32.audio.stft,
+librosa is kept only as a test oracle: the host computes birdnet_edge.audio.stft,
 the firmware reproduces that (tests/test_firmware_stft.py), and
 docs/dev/spectrogram-input.md specifies it for re-implementation.
 """
@@ -8,8 +8,8 @@ docs/dev/spectrogram-input.md specifies it for re-implementation.
 import numpy as np
 import pytest
 
-from birdnet_stm32.audio import stft as ref
-from birdnet_stm32.audio.activity import _short_time_energy
+from birdnet_edge.audio import stft as ref
+from birdnet_edge.audio.activity import _short_time_energy
 
 librosa = pytest.importorskip("librosa")
 

@@ -5,7 +5,7 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for trainer tests")
 
-from birdnet_stm32.training.embedding_gain import EmbeddingGainMonitor, cap_embedding_gain, embedding_norm
+from birdnet_edge.training.embedding_gain import EmbeddingGainMonitor, cap_embedding_gain, embedding_norm
 
 
 def _model(norm_name="top_bn"):

@@ -9,8 +9,8 @@ import json
 import numpy as np
 import pytest
 
-from birdnet_stm32.evaluation.metrics import bootstrap_ap_ci, compute_det_curve
-from birdnet_stm32.evaluation.reporting import (
+from birdnet_edge.evaluation.metrics import bootstrap_ap_ci, compute_det_curve
+from birdnet_edge.evaluation.reporting import (
     print_ascii_det_curve,
     save_benchmark_json,
     save_det_curve_plot,
@@ -88,7 +88,7 @@ class TestBootstrapApCi:
         """Draws counted per AP group score exactly what sklearn scores on the resampled data, ties included."""
         from sklearn.metrics import average_precision_score
 
-        from birdnet_stm32.evaluation.metrics import _ap_categories, _grouped_ap
+        from birdnet_edge.evaluation.metrics import _ap_categories, _grouped_ap
 
         rng = np.random.default_rng(3)
         n = 400
@@ -408,7 +408,7 @@ class TestLatencyMeasurement:
 
     def test_latency_keys_present(self, eval_setup):
         """When measure_latency=True, latency keys should appear in metrics."""
-        from birdnet_stm32.evaluation.metrics import evaluate
+        from birdnet_edge.evaluation.metrics import evaluate
 
         files, classes, cfg = eval_setup
         scores = np.array([[0.9, 0.1], [0.1, 0.9]], dtype=np.float32)
@@ -431,7 +431,7 @@ class TestLatencyMeasurement:
 
     def test_latency_keys_absent_when_disabled(self, eval_setup):
         """When measure_latency=False (default), no latency keys."""
-        from birdnet_stm32.evaluation.metrics import evaluate
+        from birdnet_edge.evaluation.metrics import evaluate
 
         files, classes, cfg = eval_setup
         scores = np.array([[0.5, 0.5]], dtype=np.float32)

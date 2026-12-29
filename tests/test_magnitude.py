@@ -5,7 +5,7 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for magnitude tests")
 
-from birdnet_stm32.models.magnitude import VALID_MAG_SCALES, MagnitudeScalingLayer
+from birdnet_edge.models.magnitude import VALID_MAG_SCALES, MagnitudeScalingLayer
 
 
 class TestMagnitudeScalingLayer:

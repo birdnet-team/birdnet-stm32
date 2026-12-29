@@ -139,8 +139,8 @@ Run `stedgeai` from `Utilities/linux` of the install:
   --target stm32n6 \
   --st-neural-art \
   --enable-epoch-controller \
-  --output /path/to/birdnet-stm32/validation/st_ai_output \
-  --workspace /path/to/birdnet-stm32/validation/st_ai_ws \
+  --output /path/to/birdnet-edge/validation/st_ai_output \
+  --workspace /path/to/birdnet-edge/validation/st_ai_ws \
   --verbose
 ```
 
@@ -192,7 +192,7 @@ Create `config_n6l.json` in the project root (required by ST's n6_loader):
 
 ```json
 {
-  "network.c": "/path/to/birdnet-stm32/validation/st_ai_output/network.c",
+  "network.c": "/path/to/birdnet-edge/validation/st_ai_output/network.c",
   "project_path": "/path/to/STEdgeAI/4.1/Projects/STM32N6570-DK/Applications/NPU_Validation",
   "project_build_conf": "N6-DK",
   "skip_external_flash_programming": false,
@@ -210,20 +210,20 @@ Create `config_n6l.json` in the project root (required by ST's n6_loader):
 The CLI reads all paths from `config.json` and runs generate → flash → validate:
 
 ```bash
-python -m birdnet_stm32 deploy
+python -m birdnet_edge deploy
 ```
 
 You can override any path via CLI arguments:
 
 ```bash
-python -m birdnet_stm32 deploy --x_cube_ai_path /path/to/STEdgeAI/4.1
+python -m birdnet_edge deploy --x_cube_ai_path /path/to/STEdgeAI/4.1
 ```
 
 Or via environment variables:
 
 ```bash
 export X_CUBE_AI_PATH=/path/to/STEdgeAI/4.1
-python -m birdnet_stm32 deploy
+python -m birdnet_edge deploy
 ```
 
 Priority order: CLI arguments > environment variables > `config.json` values.
@@ -252,8 +252,8 @@ with additional options (e.g., `--valinput` for specific test data):
   --mode target \
   --enable-epoch-controller \
   --desc serial:921600 \
-  --output /path/to/birdnet-stm32/validation/st_ai_output \
-  --workspace /path/to/birdnet-stm32/validation/st_ai_ws \
+  --output /path/to/birdnet-edge/validation/st_ai_output \
+  --workspace /path/to/birdnet-edge/validation/st_ai_ws \
   --valinput /path/to/checkpoints/my_model_quantized_validation_data.npz \
   --classifier \
   --verbose
@@ -314,7 +314,7 @@ on the NPU and sends the results over UART. All processing happens on the
 board.
 
 ```bash
-python -m birdnet_stm32 board-test --config config.json
+python -m birdnet_edge board-test --config config.json
 ```
 
 ### SD card preparation

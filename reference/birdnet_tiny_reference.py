@@ -4,7 +4,7 @@
 This is the specification of everything between an audio file and a detection:
 what a host program or a firmware has to compute, in the order it computes it.
 It uses NumPy and SoundFile for I/O and a TensorFlow Lite runtime to run the model, and
-nothing from the ``birdnet_stm32`` package, so it can be read top to bottom and
+nothing from the ``birdnet_edge`` package, so it can be read top to bottom and
 ported to another language. Every constant comes from the bundle's
 ``*_model_config.json``; nothing is hard-coded.
 

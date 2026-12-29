@@ -20,7 +20,7 @@ flashes the board, captures the UART output and cleans up:
 
 ```bash
 # Make sure config.json points to your ST Edge AI Core and CubeIDE installs
-python -m birdnet_stm32 board-test --config config.json --timeout 300
+python -m birdnet_edge board-test --config config.json --timeout 300
 ```
 
 Use this workflow unless you need to change the build. The sections below
@@ -39,7 +39,7 @@ scripts, startup code and Makefile. The overlay:
 
 ### Build Pipeline (Step by Step)
 
-The Python orchestrator (`birdnet_stm32/deploy/board_test.py`) automates these
+The Python orchestrator (`birdnet_edge/deploy/board_test.py`) automates these
 steps:
 
 #### 1. Generate NPU artifacts
@@ -203,7 +203,7 @@ python "$XCUBEAI/Utilities/scripts/N6_scripts/n6_loader.py" \
 ```
 
 `board-test` also patches the Makefile, sets the HAL config flags and restores
-the patched files. See `birdnet_stm32/deploy/board_test.py` for the details.
+the patched files. See `birdnet_edge/deploy/board_test.py` for the details.
 
 ## Config Files
 

@@ -3,8 +3,8 @@
 import numpy as np
 import soundfile as sf
 
-from birdnet_stm32.data.feeder import CellPool, sample_stream
-from birdnet_stm32.data.generator import (
+from birdnet_edge.data.feeder import CellPool, sample_stream
+from birdnet_edge.data.generator import (
     _compute_reservoir_limits,
     _init_worker,
     _process_file,
@@ -12,7 +12,7 @@ from birdnet_stm32.data.generator import (
     estimate_samples_per_epoch,
     load_dataset,
 )
-from birdnet_stm32.models.frontend import hybrid_fft_bins
+from birdnet_edge.models.frontend import hybrid_fft_bins
 
 
 def _make_long_dataset(tmp_path, sample_rate=22050, chunk_duration=3, n_classes=3, files_per_class=2, file_duration=12):
@@ -166,7 +166,7 @@ class TestProcessFile:
             audio = np.ones(int(sample_rate * chunk_duration * 4), dtype=np.float32)
             return (audio, 0.0) if return_offset else audio
 
-        monkeypatch.setattr("birdnet_stm32.data.worker.load_audio_window", fake_load_audio_window)
+        monkeypatch.setattr("birdnet_edge.data.worker.load_audio_window", fake_load_audio_window)
 
         cfg = {
             "audio_frontend": "raw",
@@ -202,7 +202,7 @@ class TestProcessFile:
         paths, classes = _make_long_dataset(tmp_path, file_duration=12)
 
         monkeypatch.setattr(
-            "birdnet_stm32.data.worker.load_audio_window",
+            "birdnet_edge.data.worker.load_audio_window",
             lambda *args, **kwargs: np.empty((0,), dtype=np.float32),
         )
 
@@ -363,9 +363,9 @@ class TestLoadDataset:
             def join(self):
                 return None
 
-        monkeypatch.setattr("birdnet_stm32.data.feeder._pool_context", lambda: type("Ctx", (), {"Pool": FakePool}))
-        monkeypatch.setattr("birdnet_stm32.data.feeder.random.shuffle", lambda seq: None)
-        monkeypatch.setattr("birdnet_stm32.data.feeder._POOL_POLL_INTERVAL_S", 0.0)
+        monkeypatch.setattr("birdnet_edge.data.feeder._pool_context", lambda: type("Ctx", (), {"Pool": FakePool}))
+        monkeypatch.setattr("birdnet_edge.data.feeder.random.shuffle", lambda seq: None)
+        monkeypatch.setattr("birdnet_edge.data.feeder._POOL_POLL_INTERVAL_S", 0.0)
 
         worker_cfg, _ = _worker_config(classes, "raw", 256, 64, 1, sample_rate=4, chunk_duration=2)
         cells = CellPool(200)
@@ -400,8 +400,8 @@ class TestLoadDataset:
             label = np.array([1.0], dtype=np.float32)
             return [(sample, label)]
 
-        monkeypatch.setattr("birdnet_stm32.data.worker._process_file", fake_process_file)
-        monkeypatch.setattr("birdnet_stm32.data.feeder.random.shuffle", lambda seq: None)
+        monkeypatch.setattr("birdnet_edge.data.worker._process_file", fake_process_file)
+        monkeypatch.setattr("birdnet_edge.data.feeder.random.shuffle", lambda seq: None)
 
         ds = load_dataset(
             paths,

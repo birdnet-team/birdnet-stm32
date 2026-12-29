@@ -122,7 +122,7 @@ changes addressed it:
    epoch), simulated and converted cMAP agree within 0.001–0.004.
 3. Together: catalog INT8 0.6161 (+0.027 over v1.2).
 
-All three are in the package: `python -m birdnet_stm32 equalize`, and the
+All three are in the package: `python -m birdnet_edge equalize`, and the
 simulation fixes plus `--qat_range_refresh` (on by default) in every QAT run.
 
 ### Raw: a second exposure, and compression inside the NPU

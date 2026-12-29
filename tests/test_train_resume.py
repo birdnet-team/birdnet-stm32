@@ -1,8 +1,8 @@
 """Resume after a stopped run: last checkpoint every epoch, best value carried over, rewind without a last checkpoint.
 
 2026-11-09: the host-memory guard stopped a 50-epoch run five epochs after its best-only checkpoint; resuming needed a
-hand rewind of the train state and the history. Stefan: "always save the best and last checkpoint so we can resume
-model training should it fail".
+hand rewind of the train state and the history. The trainer therefore always saves the best and the last checkpoint, so
+a failed run can resume.
 """
 
 import csv
@@ -12,7 +12,7 @@ import os
 import tensorflow as tf
 from test_online_distillation import batch, tiny_student
 
-from birdnet_stm32.training.trainer import train_model
+from birdnet_edge.training.trainer import train_model
 
 
 def _rows(path):

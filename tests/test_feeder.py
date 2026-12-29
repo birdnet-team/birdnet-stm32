@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from birdnet_stm32.data.feeder import BatchFeeder, chunk_layout
-from birdnet_stm32.data.generator import _worker_config, load_dataset
+from birdnet_edge.data.feeder import BatchFeeder, chunk_layout
+from birdnet_edge.data.generator import _worker_config, load_dataset
 
 SR = 8000
 CD = 1.0
@@ -149,8 +149,8 @@ def test_load_dataset_matches_in_process_batches(tmp_path):
 _HANGUP_CHILD = """
 import os, sys, time
 import numpy as np, soundfile as sf
-from birdnet_stm32.data.feeder import BatchFeeder, chunk_layout
-from birdnet_stm32.data.generator import _worker_config
+from birdnet_edge.data.feeder import BatchFeeder, chunk_layout
+from birdnet_edge.data.generator import _worker_config
 
 if __name__ == "__main__":
     root = sys.argv[1] + "/audio/a"

@@ -18,16 +18,16 @@ install-docs: ## Install docs extras only
 # ── Quality ────────────────────────────────────────────────────────────────────
 
 lint: ## Run ruff linter
-	ruff check birdnet_stm32/ tests/
+	ruff check birdnet_edge/ tests/
 
 format: ## Run ruff formatter
-	ruff format birdnet_stm32/ tests/
+	ruff format birdnet_edge/ tests/
 
 format-check: ## Check formatting without changing files
-	ruff format --check birdnet_stm32/ tests/
+	ruff format --check birdnet_edge/ tests/
 
 typecheck: ## Run mypy type checking
-	mypy birdnet_stm32/
+	mypy birdnet_edge/
 
 # ── Tests ──────────────────────────────────────────────────────────────────────
 
@@ -41,21 +41,21 @@ test-integration: ## Run integration tests only
 	python -m pytest tests/ -v -m "integration"
 
 test-cov: ## Run tests with coverage report
-	python -m pytest tests/ -v --cov=birdnet_stm32 --cov-report=term-missing
+	python -m pytest tests/ -v --cov=birdnet_edge --cov-report=term-missing
 
 # ── Pipeline ───────────────────────────────────────────────────────────────────
 
 train: ## Train a model (pass ARGS="..." for extra arguments)
-	python train.py $(ARGS)
+	python -m birdnet_edge train $(ARGS)
 
 convert: ## Convert model to TFLite (pass ARGS="..." for extra arguments)
-	python convert.py $(ARGS)
+	python -m birdnet_edge convert $(ARGS)
 
 evaluate: ## Evaluate a model (pass ARGS="..." for extra arguments)
-	python test.py $(ARGS)
+	python -m birdnet_edge evaluate $(ARGS)
 
 deploy: ## Deploy to STM32N6570-DK (reads paths from config.json)
-	python -m birdnet_stm32 deploy $(ARGS)
+	python -m birdnet_edge deploy $(ARGS)
 
 # ── Documentation ──────────────────────────────────────────────────────────────
 

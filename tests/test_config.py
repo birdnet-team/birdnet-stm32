@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from birdnet_stm32.deploy.config import DeployConfig, resolve_deploy_config
-from birdnet_stm32.training.config import ModelConfig
+from birdnet_edge.deploy.config import DeployConfig, resolve_deploy_config
+from birdnet_edge.training.config import ModelConfig
 
 
 class TestDeployConfig:
@@ -167,7 +167,7 @@ def test_config_ignores_removed_architecture_keys(tmp_path):
     """
     import json
 
-    from birdnet_stm32.training.config import ModelConfig
+    from birdnet_edge.training.config import ModelConfig
 
     path = tmp_path / "legacy.json"
     path.write_text(
@@ -199,14 +199,14 @@ class TestRetiredConfigKeys:
     """
 
     def test_frontend_layer_ignores_retired_arguments(self):
-        from birdnet_stm32.models.frontend import AudioFrontendLayer
+        from birdnet_edge.models.frontend import AudioFrontendLayer
 
         layer = AudioFrontendLayer(mode="raw", mel_bins=8, spec_width=8, sample_rate=8000, chunk_duration=0.25)
         stale = {**layer.get_config(), "pcen_K": 8}
         assert AudioFrontendLayer.from_config(stale).mel_bins == 8
 
     def test_magnitude_layer_ignores_retired_arguments(self):
-        from birdnet_stm32.models.magnitude import MagnitudeScalingLayer
+        from birdnet_edge.models.magnitude import MagnitudeScalingLayer
 
         layer = MagnitudeScalingLayer(method="pwl", channels=8)
         stale = {**layer.get_config(), "pcen_K": 8, "pcen_pool_width": 3}
@@ -232,7 +232,7 @@ class TestRetiredConfigKeys:
 
 
 def test_input_compression_defaults_and_validates():
-    from birdnet_stm32.training.config import ModelConfig
+    from birdnet_edge.training.config import ModelConfig
 
     assert ModelConfig().input_compression == "none"
     assert ModelConfig(audio_frontend="librosa", input_compression="log").input_compression == "log"

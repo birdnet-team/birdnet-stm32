@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from birdnet_stm32.deploy.board_test import _load_gen_app_config
-from birdnet_stm32.deploy.config import DeployConfig, resolve_deploy_config
-from birdnet_stm32.deploy.stedgeai import detect_board
+from birdnet_edge.deploy.board_test import _load_gen_app_config
+from birdnet_edge.deploy.config import DeployConfig, resolve_deploy_config
+from birdnet_edge.deploy.stedgeai import detect_board
 
 
 class TestDeployConfig:

@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from birdnet_stm32.audio.spectrogram import get_spectrogram_from_audio, normalize
-from birdnet_stm32.models.frontend import hybrid_fft_bins
+from birdnet_edge.audio.spectrogram import get_spectrogram_from_audio, normalize
+from birdnet_edge.models.frontend import hybrid_fft_bins
 
 
 class TestGetSpectrogram:

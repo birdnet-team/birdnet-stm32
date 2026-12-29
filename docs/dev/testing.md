@@ -7,7 +7,7 @@
 pytest
 
 # Verbose with coverage
-pytest -v --cov=birdnet_stm32
+pytest -v --cov=birdnet_edge
 
 # Skip slow/integration tests
 pytest -m "not slow and not integration"

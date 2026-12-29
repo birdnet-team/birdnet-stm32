@@ -13,9 +13,9 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from birdnet_stm32 import __main__ as entry
-from birdnet_stm32 import detection
-from birdnet_stm32.cli import detect
+from birdnet_edge import __main__ as entry
+from birdnet_edge import detection
+from birdnet_edge.cli import detect
 
 ROOT = Path(__file__).resolve().parent.parent
 SIGNAL = ROOT / "reference" / "vectors" / "test_signal.wav"
@@ -62,7 +62,7 @@ def bundle(request, tmp_path_factory):
 
 
 def _run(monkeypatch, *argv):
-    monkeypatch.setattr(sys, "argv", ["birdnet-stm32", "detect", *map(str, argv)])
+    monkeypatch.setattr(sys, "argv", ["birdnet-edge", "detect", *map(str, argv)])
     entry.main()
 
 
@@ -236,7 +236,7 @@ def _python(code):
 
 def test_detect_imports_no_training_package():
     done = _python(
-        "import sys, birdnet_stm32.cli.detect\n"
+        "import sys, birdnet_edge.cli.detect\n"
         "print([m for m in ('tensorflow', 'keras', 'sklearn', 'matplotlib', 'pandas', 'tqdm') if m in sys.modules])"
     )
     assert done.stdout.strip() == "[]", done.stderr
@@ -253,17 +253,17 @@ def test_detect_imports_no_training_package():
 )
 def test_a_missing_extra_is_named_in_one_sentence(command, module, extra):
     done = _python(
-        f"import sys; sys.modules[{module!r}] = None; sys.argv = ['birdnet-stm32', {command!r}, '--help']\n"
-        "from birdnet_stm32.__main__ import main; main()"
+        f"import sys; sys.modules[{module!r}] = None; sys.argv = ['birdnet-edge', {command!r}, '--help']\n"
+        "from birdnet_edge.__main__ import main; main()"
     )
     assert done.returncode == 1
     lines = [line for line in done.stderr.splitlines() if line.startswith("Error")]
     assert lines == [
-        f"Error: '{command}' needs the package '{module}'; install it with: pip install \"birdnet-stm32[{extra}]\""
+        f"Error: '{command}' needs the package '{module}'; install it with: pip install \"birdnet-edge[{extra}]\""
     ]
     assert "Traceback" not in done.stderr
 
 
 def test_every_command_has_a_module():
     for command in entry.COMMANDS:
-        assert (ROOT / "birdnet_stm32" / "cli" / f"{command.replace('-', '_')}.py").is_file()
+        assert (ROOT / "birdnet_edge" / "cli" / f"{command.replace('-', '_')}.py").is_file()

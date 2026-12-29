@@ -30,7 +30,7 @@ region.
 ## 3. Detect
 
 ```bash
-python -m birdnet_stm32 detect recording.wav --bundle model/
+python -m birdnet_edge detect recording.wav --bundle model/
 ```
 
 ```text

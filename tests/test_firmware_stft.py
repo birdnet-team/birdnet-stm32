@@ -17,8 +17,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from birdnet_stm32.audio.spectrogram import get_spectrogram_from_audio
-from birdnet_stm32.deploy.board_test import CMSIS_DSP_SOURCES
+from birdnet_edge.audio.spectrogram import get_spectrogram_from_audio
+from birdnet_edge.deploy.board_test import CMSIS_DSP_SOURCES
 
 FIRMWARE = Path(__file__).resolve().parent.parent / "firmware"
 CMSIS_DSP = FIRMWARE / "Drivers" / "CMSIS-DSP"

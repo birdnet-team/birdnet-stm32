@@ -15,16 +15,16 @@ flowchart TD
 
 | Component | Module | Responsibility |
 |---|---|---|
-| Audio I/O | `birdnet_stm32.audio.io` | Load, resample, chunk WAV files |
-| Spectrogram | `birdnet_stm32.audio.spectrogram` | Compute mel spectrograms (librosa path) |
-| Frontend layer | `birdnet_stm32.models.frontend` | In-graph frontend (hybrid/raw modes + mag scaling) |
-| Model builder | `birdnet_stm32.models.dscnn` | Backbone construction (N6-B0, DS-CNN) |
-| Data pipeline | `birdnet_stm32.data.dataset` | File discovery, upsampling, tf.data generation |
-| Training | `birdnet_stm32.training.trainer` | Training loop, LR schedule, callbacks |
-| Conversion | `birdnet_stm32.conversion.quantize` | PTQ, representative dataset, TFLite export |
-| Validation | `birdnet_stm32.conversion.validate` | Keras vs. TFLite output comparison |
-| Evaluation | `birdnet_stm32.evaluation` | Pooling, metrics (ROC-AUC, cmAP, F1), reporting |
-| Deployment | `birdnet_stm32.deploy` | Config resolution, stedgeai/n6_loader wrappers |
+| Audio I/O | `birdnet_edge.audio.io` | Load, resample, chunk WAV files |
+| Spectrogram | `birdnet_edge.audio.spectrogram` | Compute mel spectrograms (librosa path) |
+| Frontend layer | `birdnet_edge.models.frontend` | In-graph frontend (hybrid/raw modes + mag scaling) |
+| Model builder | `birdnet_edge.models.dscnn` | Backbone construction (N6-B0, DS-CNN) |
+| Data pipeline | `birdnet_edge.data.dataset` | File discovery, upsampling, tf.data generation |
+| Training | `birdnet_edge.training.trainer` | Training loop, LR schedule, callbacks |
+| Conversion | `birdnet_edge.conversion.quantize` | PTQ, representative dataset, TFLite export |
+| Validation | `birdnet_edge.conversion.validate` | Keras vs. TFLite output comparison |
+| Evaluation | `birdnet_edge.evaluation` | Pooling, metrics (ROC-AUC, cmAP, F1), reporting |
+| Deployment | `birdnet_edge.deploy` | Config resolution, stedgeai/n6_loader wrappers |
 
 ## Data flow
 

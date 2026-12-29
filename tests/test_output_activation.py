@@ -8,11 +8,11 @@ sigmoid afterwards measured +0.021 (raw) and +0.044 (hybrid) catalog cMAP.
 import numpy as np
 import pytest
 
-from birdnet_stm32.training.config import ModelConfig
+from birdnet_edge.training.config import ModelConfig
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required")
 
-from birdnet_stm32.models.runners import SigmoidRunner, runner_for_config  # noqa: E402
+from birdnet_edge.models.runners import SigmoidRunner, runner_for_config  # noqa: E402
 
 
 class FakeRunner:

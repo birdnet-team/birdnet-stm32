@@ -1,22 +1,22 @@
 # Adding a Model
 
 A model is a builder function that returns an uncompiled Keras model.
-`birdnet_stm32/models/dscnn.py` is the reference implementation; the training
+`birdnet_edge/models/dscnn.py` is the reference implementation; the training
 CLI calls its builder directly.
 
 ## Steps
 
 ### 1. Create the model module
 
-Create `birdnet_stm32/models/your_model.py` with a builder function:
+Create `birdnet_edge/models/your_model.py` with a builder function:
 
 ```python
-"""Your model architecture for BirdNET-STM32."""
+"""Your model architecture for BirdNET Edge."""
 
 import tensorflow as tf
 from tensorflow.keras import layers, Model
 
-from birdnet_stm32.models.blocks import _make_divisible
+from birdnet_edge.models.blocks import _make_divisible
 
 
 def build_your_model(
@@ -43,14 +43,14 @@ def build_your_model(
 
 ### 2. Wire the builder into an entry point
 
-There is no model registry. `birdnet_stm32/cli/train.py` calls
+There is no model registry. `birdnet_edge/cli/train.py` calls
 `build_dscnn_model()`, which dispatches on `--backbone`. For an experiment,
 call your builder from a separate script. To add a supported architecture, add
 a `--backbone` choice, dispatch on it, and store the choice in the saved
 `ModelConfig`.
 
 ```python
-from birdnet_stm32.models.your_model import build_your_model
+from birdnet_edge.models.your_model import build_your_model
 
 model = build_your_model(input_shape=(64, 256, 1), num_classes=len(classes))
 ```
@@ -65,7 +65,7 @@ Your model **must** satisfy these constraints:
 | Output activation | Use `sigmoid` (not `softmax`) for multi-label classification |
 | No FakeQuant ops | Model must be standard Keras — no QAT artifacts |
 
-Use `_make_divisible(channels, 8)` from `birdnet_stm32/models/blocks.py` for
+Use `_make_divisible(channels, 8)` from `birdnet_edge/models/blocks.py` for
 all channel counts.
 
 ### 4. Support scaling knobs
@@ -76,10 +76,10 @@ the rest of the pipeline.
 
 ### 5. Add the model profiler check
 
-Run `birdnet_stm32/models/profiler.py` on your model to verify:
+Run `birdnet_edge/models/profiler.py` on your model to verify:
 
 ```python
-from birdnet_stm32.models.profiler import profile_model, check_n6_compatibility
+from birdnet_edge.models.profiler import profile_model, check_n6_compatibility
 
 model = build_your_model(input_shape=(64, 256, 1), num_classes=100)
 profile_model(model)       # Per-layer MACs, params, activation memory
@@ -102,7 +102,7 @@ Create `tests/test_your_model.py` with:
 
 ## Reference: DS-CNN builder
 
-See `birdnet_stm32/models/dscnn.py` for the reference implementation. Patterns
+See `birdnet_edge/models/dscnn.py` for the reference implementation. Patterns
 to follow:
 
 - Use `_make_divisible()` for all channel computations

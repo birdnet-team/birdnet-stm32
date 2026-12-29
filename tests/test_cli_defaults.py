@@ -13,9 +13,9 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for CLI imports")
 
-from birdnet_stm32.cli.convert import get_args as convert_args
-from birdnet_stm32.cli.evaluate import get_args as evaluate_args
-from birdnet_stm32.cli.train import get_args as train_args
+from birdnet_edge.cli.convert import get_args as convert_args
+from birdnet_edge.cli.evaluate import get_args as evaluate_args
+from birdnet_edge.cli.train import get_args as train_args
 
 
 def _train(*argv):
@@ -197,7 +197,7 @@ class TestDocumentedArguments:
     def parser_options() -> set[str]:
         import argparse
 
-        from birdnet_stm32.cli.train import get_args
+        from birdnet_edge.cli.train import get_args
 
         recorded: set[str] = set()
         original = argparse.ArgumentParser.add_argument
@@ -231,7 +231,7 @@ def test_steps_per_epoch_defaults_to_one_pass(monkeypatch, tmp_path):
     """0 (the default) keeps one pass over the training files per epoch; a value fixes it."""
     import sys
 
-    from birdnet_stm32.cli import train
+    from birdnet_edge.cli import train
 
     monkeypatch.setattr(sys, "argv", ["train", "--data_path_train", str(tmp_path)])
     assert train.get_args().steps_per_epoch == 0
@@ -243,7 +243,7 @@ def test_warmup_epochs_defaults_to_half_an_epoch_and_may_be_set(monkeypatch, tmp
     """The 2.0 recipe warms up over half an epoch (one pass over a large dataset); any length can be set."""
     import sys
 
-    from birdnet_stm32.cli import train
+    from birdnet_edge.cli import train
 
     monkeypatch.setattr(sys, "argv", ["train", "--data_path_train", str(tmp_path)])
     assert train.get_args().warmup_epochs == 0.5
@@ -256,14 +256,14 @@ class TestFilterbankDesign:
 
     @pytest.mark.parametrize("frontend", ["raw", "hybrid", "librosa"])
     def test_each_frontend_gets_a_valid_config(self, frontend):
-        from birdnet_stm32.cli.train import filterbank_design
-        from birdnet_stm32.training.config import ModelConfig
+        from birdnet_edge.cli.train import filterbank_design
+        from birdnet_edge.training.config import ModelConfig
 
         raw_magnitude, raw_bank = filterbank_design(frontend)
         ModelConfig(audio_frontend=frontend, raw_magnitude=raw_magnitude, raw_bank=raw_bank, num_classes=3)
 
     def test_raw_gets_the_release_design(self):
-        from birdnet_stm32.cli.train import filterbank_design
-        from birdnet_stm32.models.frontend import RELEASE_RAW_BANK, RELEASE_RAW_MAGNITUDE
+        from birdnet_edge.cli.train import filterbank_design
+        from birdnet_edge.models.frontend import RELEASE_RAW_BANK, RELEASE_RAW_MAGNITUDE
 
         assert filterbank_design("raw") == (RELEASE_RAW_MAGNITUDE, RELEASE_RAW_BANK)

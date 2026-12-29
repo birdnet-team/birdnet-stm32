@@ -83,6 +83,6 @@ The saved `.keras` model contains only standard float32 weights — no FakeQuant
 nodes. Standard PTQ then calibrates and quantizes the hardened deployment
 graph; held-out parity and task-level accuracy remain mandatory gates.
 
-See `birdnet_stm32/training/qat.py` for the implementation, and
-`birdnet_stm32/training/distillation.py` for the teacher-consistency losses it
+See `birdnet_edge/training/qat.py` for the implementation, and
+`birdnet_edge/training/distillation.py` for the teacher-consistency losses it
 optimizes alongside the label loss.

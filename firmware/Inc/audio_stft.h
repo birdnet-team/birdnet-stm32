@@ -35,7 +35,7 @@ void stft_magnitude(const float *audio, uint32_t chunk_samples,
  * Min-max normalize a spectrogram in place to [0, 1]: (S - min) / (max - min + 1e-10).
  *
  * The host normalizes every spectrogram this way before the model sees it
- * (normalize() in birdnet_stm32/audio/spectrogram.py), so the firmware must too.
+ * (normalize() in birdnet_edge/audio/spectrogram.py), so the firmware must too.
  *
  * @param spec   Spectrogram buffer.
  * @param count  Number of values (rows x columns).
@@ -52,7 +52,7 @@ void spec_minmax_normalize(float *spec, uint32_t count);
 /**
  * Compress a magnitude spectrogram in place before spec_minmax_normalize().
  *
- * Must match compress() in birdnet_stm32/audio/stft.py: sqrt, or the natural
+ * Must match compress() in birdnet_edge/audio/stft.py: sqrt, or the natural
  * log with a floor SPEC_LOG_FLOOR_DB below the peak. It runs in float on the M55,
  * so the model's first INT8 tensor already holds compressed values.
  *

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Download the BirdNET-STM32 training/test dataset.
+# Download the BirdNET Edge training/test dataset.
 #
 # Usage:
 #   ./scripts/download_data.sh [DEST_DIR]

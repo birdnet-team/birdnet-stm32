@@ -8,9 +8,9 @@ import pytest
 
 tf = pytest.importorskip("tensorflow")
 
-from birdnet_stm32.evaluation.metrics import macro_cmap
-from birdnet_stm32.training.trainer import monitor_mode, train_model
-from birdnet_stm32.training.validation import Int8Selection
+from birdnet_edge.evaluation.metrics import macro_cmap
+from birdnet_edge.training.trainer import monitor_mode, train_model
+from birdnet_edge.training.validation import Int8Selection
 
 
 def test_exact_ap_keeps_low_probability_ranking_and_full_class_contract():
@@ -25,7 +25,7 @@ def test_exact_ap_keeps_low_probability_ranking_and_full_class_contract():
 @pytest.mark.parametrize("scores", [[0.8, 0.7, 0.6], [0.5, 0.8, 0.7]])
 def test_selection_keeps_matching_best_artifact_including_epoch_zero(tmp_path, monkeypatch, scores):
     """Lower simulated loss or a later epoch must never overwrite better INT8."""
-    from birdnet_stm32.training import validation
+    from birdnet_edge.training import validation
 
     model = tf.keras.Sequential([tf.keras.Input((2,)), tf.keras.layers.Dense(2, activation="sigmoid")])
     teacher = tf.keras.models.clone_model(model)
@@ -72,7 +72,7 @@ def test_selection_keeps_matching_best_artifact_including_epoch_zero(tmp_path, m
 
 def test_exact_metric_runs_before_checkpoint_selection(tmp_path, monkeypatch):
     """Exercise real callback ordering and shared checkpoint persistence."""
-    from birdnet_stm32.training import trainer
+    from birdnet_edge.training import trainer
 
     monkeypatch.setattr(trainer, "_save_training_curves", lambda *args: None)
     model = tf.keras.Sequential([tf.keras.Input((2,)), tf.keras.layers.Dense(2, activation="sigmoid")])
@@ -90,11 +90,11 @@ def test_qat_cli_saves_a_real_selected_int8_pair(tmp_path, monkeypatch):
     """Small synthetic audio run through calibration, clipping, QAT and export."""
     import soundfile as sf
 
-    from birdnet_stm32.cli.train import get_args
-    from birdnet_stm32.models.frontend import AudioFrontendLayer
-    from birdnet_stm32.models.magnitude import MagnitudeScalingLayer
-    from birdnet_stm32.training.config import ModelConfig
-    from birdnet_stm32.training.qat import run_qat
+    from birdnet_edge.cli.train import get_args
+    from birdnet_edge.models.frontend import AudioFrontendLayer
+    from birdnet_edge.models.magnitude import MagnitudeScalingLayer
+    from birdnet_edge.training.config import ModelConfig
+    from birdnet_edge.training.qat import run_qat
 
     for split in ["train", "validation"]:
         for index, name in enumerate(["a", "b"]):
@@ -181,7 +181,7 @@ def test_validation_subset_draw_is_fixed_and_covers_every_class():
     dropped classes would silently stop gating the long tail that macro AP
     exists to protect.
     """
-    from birdnet_stm32.conversion.quantize import stratified_sample_paths
+    from birdnet_edge.conversion.quantize import stratified_sample_paths
 
     paths = [f"/data/{name}/{index:04d}.wav" for name in (f"class{i:03d}" for i in range(40)) for index in range(25)]
     first = stratified_sample_paths(paths, 200, seed=1234)
@@ -198,11 +198,11 @@ def test_validation_subset_defaults_to_the_whole_manifest():
     """Opting in is explicit; an unset flag must not quietly change selection."""
     import sys
 
-    from birdnet_stm32.cli.train import get_args
+    from birdnet_edge.cli.train import get_args
 
     argv = sys.argv
     try:
-        sys.argv = ["birdnet_stm32", "--data_path_train", "/tmp/train"]
+        sys.argv = ["birdnet_edge", "--data_path_train", "/tmp/train"]
         assert get_args().validation_subset == 0
     finally:
         sys.argv = argv
@@ -218,7 +218,7 @@ class TestStratifiedValidationSubset:
     def test_draws_equally_and_gives_a_short_class_all_of_its_files(self):
         from collections import Counter
 
-        from birdnet_stm32.training.validation import stratified_validation_subset
+        from birdnet_edge.training.validation import stratified_validation_subset
 
         sizes = {"a": 40, "b": 40, "c": 40, "short": 13}
         # 13 rounds over 4 classes, then 12 over the 3 that still have files.
@@ -227,13 +227,13 @@ class TestStratifiedValidationSubset:
         assert counts == {"a": 25, "b": 25, "c": 25, "short": 13}
 
     def test_is_deterministic(self):
-        from birdnet_stm32.training.validation import stratified_validation_subset
+        from birdnet_edge.training.validation import stratified_validation_subset
 
         paths = self._paths({"a": 30, "b": 30})
         assert stratified_validation_subset(paths, 20) == stratified_validation_subset(list(reversed(paths)), 20)
 
     def test_zero_or_oversize_keeps_everything(self):
-        from birdnet_stm32.training.validation import stratified_validation_subset
+        from birdnet_edge.training.validation import stratified_validation_subset
 
         paths = self._paths({"a": 3, "b": 3})
         assert stratified_validation_subset(paths, 0) == paths
@@ -242,7 +242,7 @@ class TestStratifiedValidationSubset:
     def test_rejects_a_subset_that_cannot_cover_every_class(self):
         import pytest
 
-        from birdnet_stm32.training.validation import stratified_validation_subset
+        from birdnet_edge.training.validation import stratified_validation_subset
 
         with pytest.raises(ValueError):
             stratified_validation_subset(self._paths({"a": 5, "b": 5, "c": 5}), 2)
@@ -250,8 +250,8 @@ class TestStratifiedValidationSubset:
 
 def test_file_cmap_traces_one_runner_per_model(tmp_path, monkeypatch):
     """A fresh KerasRunner per epoch leaks traced graphs: a 100-epoch run OOMed at epoch 65."""
-    from birdnet_stm32.models.runners import KerasRunner
-    from birdnet_stm32.training import validation
+    from birdnet_edge.models.runners import KerasRunner
+    from birdnet_edge.training import validation
 
     built = []
 
@@ -294,8 +294,8 @@ def test_qat_takes_teacher_targets_only_with_a_cache(tmp_path, monkeypatch, flag
     """QAT's loader takes the float run's teacher options; without a cache the CLI refuses them."""
     import sys
 
-    from birdnet_stm32.cli.train import get_args
-    from birdnet_stm32.training.qat import run_qat
+    from birdnet_edge.cli.train import get_args
+    from birdnet_edge.training.qat import run_qat
 
     argv = [
         "train",

@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 import tensorflow as tf
 
-from birdnet_stm32.conversion.pwl_split import SPLIT_XT_MIN, can_split, split_points, split_pwl
-from birdnet_stm32.models.dscnn import build_dscnn_model
+from birdnet_edge.conversion.pwl_split import SPLIT_XT_MIN, can_split, split_points, split_pwl
+from birdnet_edge.models.dscnn import build_dscnn_model
 
 
 def _model(**kwargs):
@@ -65,7 +65,7 @@ def test_split_is_float_exact():
 
 def test_split_leaves_the_source_graph_alone():
     """convert splits the model for INT8 and then cuts the same model into backbone and head."""
-    from birdnet_stm32.conversion.split import split_model
+    from birdnet_edge.conversion.split import split_model
 
     model = _model()
     split_pwl(model)
@@ -96,7 +96,7 @@ def test_only_the_release_frontend_is_split():
 
 
 def test_converted_split_model_is_int8_with_float_io(tmp_path):
-    from birdnet_stm32.conversion.quantize import convert_to_tflite
+    from birdnet_edge.conversion.quantize import convert_to_tflite
 
     model = _model()
     _perturb(model)

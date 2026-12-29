@@ -1,7 +1,7 @@
 # Model
 
 `--backbone` selects one of three backbones, all built in
-`birdnet_stm32/models/dscnn.py`:
+`birdnet_edge/models/dscnn.py`:
 
 | Backbone | Description |
 |---|---|
@@ -47,7 +47,7 @@ is added.
 | 4 | 256 × alpha | (2, 2) | 2 × depth_multiplier |
 
 All channel counts are rounded to the nearest multiple of 8 via
-`_make_divisible(channels, 8)` (defined in `birdnet_stm32/models/blocks.py`).
+`_make_divisible(channels, 8)` (defined in `birdnet_edge/models/blocks.py`).
 
 The base widths (32, 64, 128, 256) can be replaced with `stage_widths`. When
 the last stage's width equals `embeddings_size`, there is no separate 1 × 1
@@ -66,7 +66,7 @@ After the final stage:
 
 ## Building blocks
 
-All reusable building blocks live in `birdnet_stm32/models/blocks.py`:
+All reusable building blocks live in `birdnet_edge/models/blocks.py`:
 
 - `_make_divisible(v, divisor)` — round channel counts to multiples of `divisor`
 
@@ -90,7 +90,7 @@ stage uses stride 2; subsequent blocks use stride 1 with residual connections.
 
 ## Model profiler
 
-Use `birdnet_stm32/models/profiler.py` to analyze a model before deployment:
+Use `birdnet_edge/models/profiler.py` to analyze a model before deployment:
 
 - `profile_model(model)` — per-layer MACs, params, and activation memory
 - `check_n6_compatibility(model)` — flags layers using ops outside the N6 NPU

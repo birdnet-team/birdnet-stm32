@@ -6,7 +6,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from birdnet_stm32.audio import opus
+from birdnet_edge.audio import opus
 
 pytestmark = pytest.mark.skipif(ctypes.util.find_library("opus") is None, reason="libopus not installed")
 SR = 24000

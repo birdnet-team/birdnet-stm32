@@ -48,7 +48,7 @@ the Cortex-M55 and adds inference time.
 
 The NPU computes channels in groups of 8. The model builder rounds every
 channel count with `_make_divisible(channels, 8)` in
-`birdnet_stm32/models/blocks.py`. With `alpha=0.1`, a stage of 64 channels gets
+`birdnet_edge/models/blocks.py`. With `alpha=0.1`, a stage of 64 channels gets
 8 instead of 6.4.
 
 ## Memory
@@ -82,7 +82,7 @@ kernel, 448 taps) is computed wrong. The failing filters are the low mel bands,
 whose energy is spread over many taps. Random weights with the same geometry
 validate at cos 0.9999, so a check with random weights does not catch it.
 
-`RAW_SPLIT` in `birdnet_stm32/models/frontend.py` emits each filterbank as
+`RAW_SPLIT` in `birdnet_edge/models/frontend.py` emits each filterbank as
 parallel convolutions that are summed. The decomposition is exact; each partial
 convolution accumulates fewer taps. Filterbank output on the target, trained
 weights:

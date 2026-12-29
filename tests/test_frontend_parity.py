@@ -5,9 +5,9 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for frontend parity tests")
 
-from birdnet_stm32.audio.spectrogram import get_spectrogram_from_audio
-from birdnet_stm32.conversion.validate import cosine_similarity
-from birdnet_stm32.models.frontend import AudioFrontendLayer
+from birdnet_edge.audio.spectrogram import get_spectrogram_from_audio
+from birdnet_edge.conversion.validate import cosine_similarity
+from birdnet_edge.models.frontend import AudioFrontendLayer
 
 
 @pytest.mark.integration

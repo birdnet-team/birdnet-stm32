@@ -1,6 +1,6 @@
 # Firmware Overview
 
-The BirdNET-STM32 firmware is a bare-metal application for the
+The BirdNET Edge firmware is a bare-metal application for the
 [STM32N6570-DK](https://www.st.com/en/evaluation-tools/stm32n6570-dk.html)
 development board. It reads WAV files from an SD card, applies the model's
 frontend, runs the model on the NPU and reports detections over UART.

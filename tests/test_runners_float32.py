@@ -5,7 +5,7 @@ import pytest
 
 tf = pytest.importorskip("tensorflow")
 
-from birdnet_stm32.models.runners import load_keras_model  # noqa: E402
+from birdnet_edge.models.runners import load_keras_model  # noqa: E402
 
 
 def test_mixed_precision_checkpoint_loads_in_float32(tmp_path):

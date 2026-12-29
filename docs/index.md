@@ -58,7 +58,7 @@ has the conditions.
 ## Project layout
 
 ```
-birdnet_stm32/      # Python package
+birdnet_edge/      # Python package
   cli/              # CLI subcommands
   detection.py      # Runs a converted model on audio, without TensorFlow
   models/           # Backbones, frontend, magnitude scaling, profiler
@@ -75,5 +75,5 @@ docs/               # This documentation
 All commands use one entry point:
 
 ```bash
-python -m birdnet_stm32 {detect,select-classes,train,finetune-head,equalize,convert,evaluate,measure-operational,deploy,board-test}
+python -m birdnet_edge {detect,select-classes,train,finetune-head,equalize,convert,evaluate,measure-operational,deploy,board-test}
 ```

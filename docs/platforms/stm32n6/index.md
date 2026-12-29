@@ -38,7 +38,7 @@ detections over UART. Every release is tested on this board.
     # The globs pick the files out of the extracted bundle.
     BUNDLE=~/Downloads/<bundle>
 
-    python -m birdnet_stm32 board-test \
+    python -m birdnet_edge board-test \
       --model_path    "$BUNDLE"/*_INT8.tflite \
       --model_config  "$BUNDLE"/*_model_config.json \
       --labels        "$BUNDLE"/*_labels.txt

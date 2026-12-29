@@ -3,7 +3,7 @@
 import numpy as np
 from test_teacher_targets import CLASSES, TestWorkerIntegration, write_cache
 
-from birdnet_stm32.data.sidecar import load_label_sidecar
+from birdnet_edge.data.sidecar import load_label_sidecar
 
 
 def write_sidecar(path, rows):
@@ -32,7 +32,7 @@ class TestLoadLabelSidecar:
 
 class TestWorkerSidecar:
     def _run(self, tmp_path, cache, weight, sidecar):
-        from birdnet_stm32.data import worker
+        from birdnet_edge.data import worker
 
         path = tmp_path / "audio" / "a" / "rec1.wav"
         if not path.exists():

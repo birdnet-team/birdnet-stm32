@@ -5,7 +5,7 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for frontend tests")
 
-from birdnet_stm32.models.frontend import (
+from birdnet_edge.models.frontend import (
     AudioFrontendLayer,
     hybrid_fft_bins,
     normalize_frontend_name,

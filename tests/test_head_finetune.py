@@ -1,4 +1,4 @@
-"""Tests for the post-training head fine-tune (birdnet_stm32.training.head_finetune, cli.finetune_head)."""
+"""Tests for the post-training head fine-tune (birdnet_edge.training.head_finetune, cli.finetune_head)."""
 
 import json
 import sys
@@ -8,7 +8,7 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required")
 
-from birdnet_stm32.training import head_finetune as hf  # noqa: E402
+from birdnet_edge.training import head_finetune as hf  # noqa: E402
 
 
 def test_cooccurrence_groups_and_unlisted_labels(tmp_path):
@@ -119,9 +119,9 @@ def test_cli_end_to_end(tmp_path, monkeypatch):
     """A tiny trained model + synthetic audio: only pred changes, the config is copied, the cache is reused."""
     import soundfile as sf
 
-    from birdnet_stm32.cli import finetune_head
-    from birdnet_stm32.models.dscnn import build_dscnn_model
-    from birdnet_stm32.models.runners import load_keras_model
+    from birdnet_edge.cli import finetune_head
+    from birdnet_edge.models.dscnn import build_dscnn_model
+    from birdnet_edge.models.runners import load_keras_model
 
     sr, cd, classes = 22050, 3, ["class_a", "class_b"]
     for split in ("train", "val"):

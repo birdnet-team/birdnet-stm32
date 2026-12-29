@@ -5,9 +5,9 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for conversion tests")
 
-from birdnet_stm32.cli.convert import _export_and_validate_onnx, _manifest_record
-from birdnet_stm32.conversion.quantize import stratified_sample_paths
-from birdnet_stm32.conversion.validate import cosine_similarity, pearson_correlation
+from birdnet_edge.cli.convert import _export_and_validate_onnx, _manifest_record
+from birdnet_edge.conversion.quantize import stratified_sample_paths
+from birdnet_edge.conversion.validate import cosine_similarity, pearson_correlation
 
 
 class TestCosineSimilarity:

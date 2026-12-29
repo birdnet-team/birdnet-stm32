@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from birdnet_stm32.audio.activity import (
+from birdnet_edge.audio.activity import (
     get_activity_ratio,
     pick_random_samples,
     sort_by_activity,

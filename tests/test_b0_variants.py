@@ -5,9 +5,9 @@ import pytest
 import tensorflow as tf
 from test_dscnn import _raw_model
 
-from birdnet_stm32.models.dscnn import build_dscnn_model
-from birdnet_stm32.models.efficientnet import ChannelAttention, parse_blocks
-from birdnet_stm32.training.config import ModelConfig
+from birdnet_edge.models.dscnn import build_dscnn_model
+from birdnet_edge.models.efficientnet import ChannelAttention, parse_blocks
+from birdnet_edge.training.config import ModelConfig
 
 HALF = "1,3,1,16,1/6,3,1,24,2/6,5,1,40,2/6,3,2,80,2/6,5,2,112,1/6,5,2,192,2/6,3,1,320,1"  # B0 at half depth
 
@@ -79,7 +79,7 @@ class TestChannelAttention:
         assert not np.allclose(out[..., 4:], out2[..., 4:])
 
     def test_round_trips_through_save_and_qat_cloning(self, tmp_path):
-        from birdnet_stm32.models.runners import load_keras_model
+        from birdnet_edge.models.runners import load_keras_model
 
         model = small_model(attention=[4, 5])
         x = np.random.default_rng(0).random((2, 64, 256, 1)).astype(np.float32)
@@ -93,7 +93,7 @@ class TestChannelAttention:
         np.testing.assert_allclose(clone(x), model(x), atol=1e-5)
 
     def test_qat_graph_builds_and_tracks_the_float_model(self):
-        from birdnet_stm32.training.qat import build_qat_model, calibrate_activation_ranges
+        from birdnet_edge.training.qat import build_qat_model, calibrate_activation_ranges
 
         model = small_model(attention=[4, 5])
         rng = np.random.default_rng(1)
@@ -105,7 +105,7 @@ class TestChannelAttention:
         assert np.max(np.abs(out - ref)) < 0.1  # INT8-simulated, close to float
 
     def test_converts_to_int8(self):
-        from birdnet_stm32.conversion.quantize import convert_to_tflite
+        from birdnet_edge.conversion.quantize import convert_to_tflite
 
         model = small_model(attention=[5])
         v = model.get_layer("attn5_v")  # non-negative weights on a ReLU6 input: v is >= 0, a zero point of -128
@@ -152,7 +152,7 @@ class TestConfigAndFlags:
     def _args(self, monkeypatch, tmp_path, *extra):
         import sys
 
-        from birdnet_stm32.cli import train
+        from birdnet_edge.cli import train
 
         monkeypatch.setattr(sys, "argv", ["train", "--data_path_train", str(tmp_path), *extra])
         return train.get_args()

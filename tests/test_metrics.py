@@ -5,7 +5,7 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for metrics tests")
 
-from birdnet_stm32.evaluation.metrics import evaluate
+from birdnet_edge.evaluation.metrics import evaluate
 
 
 class FakeRunner:

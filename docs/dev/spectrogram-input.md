@@ -11,7 +11,7 @@ each other:
 
 | Implementation | File | Checked by |
 |---|---|---|
-| Python reference (host) | `birdnet_stm32/audio/stft.py` | `tests/test_reference_stft.py` (against librosa) |
+| Python reference (host) | `birdnet_edge/audio/stft.py` | `tests/test_reference_stft.py` (against librosa) |
 | C firmware (Cortex-M55) | `firmware/Src/audio_stft.c` (CMSIS-DSP FFT), `audio_mel.c` | `tests/test_firmware_stft.py` (compiled natively, against the reference) |
 | This page | | the reference implementation below is copied from it |
 
@@ -156,7 +156,7 @@ this input to INT8 internally; pass float32.
 
 ## Reference implementation
 
-The complete computation in NumPy, float32 as on the device. `birdnet_stm32.audio.stft.spectrogram_input` is the same code, split into
+The complete computation in NumPy, float32 as on the device. `birdnet_edge.audio.stft.spectrogram_input` is the same code, split into
 one function per step.
 
 ```python
@@ -255,7 +255,7 @@ Generate a deterministic chunk, run both implementations, and compare:
 
 ```python
 import numpy as np
-from birdnet_stm32.audio.stft import spectrogram_input
+from birdnet_edge.audio.stft import spectrogram_input
 
 sr, n = 24000, 60000
 t = np.arange(n) / sr

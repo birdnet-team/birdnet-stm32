@@ -7,7 +7,7 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for trainer tests")
 
-from birdnet_stm32.training.trainer import VALID_OPTIMIZERS, WarmupCosineDecay, _build_optimizer, train_model
+from birdnet_edge.training.trainer import VALID_OPTIMIZERS, WarmupCosineDecay, _build_optimizer, train_model
 
 
 class TestBuildOptimizer:

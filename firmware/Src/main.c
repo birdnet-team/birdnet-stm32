@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0
- * BirdNET-STM32 — SD card batch inference application
+ * BirdNET Edge — SD card batch inference application
  *
  * Main loop: init board → mount SD → scan audio/ → for each WAV:
  *   Depending on APP_AUDIO_FRONTEND:
@@ -338,7 +338,7 @@ int main(void)
     /* n6_loader uses this line to set a GDB breakpoint during flash. */
     aiValidationInit();
 
-    printf("\n=== BirdNET-STM32 SD Card Inference ===\n");
+    printf("\n=== BirdNET Edge SD Card Inference ===\n");
     unsigned long chunk_seconds = APP_CHUNK_SAMPLES / APP_SAMPLE_RATE;
     unsigned long chunk_milliseconds =
         ((APP_CHUNK_SAMPLES % APP_SAMPLE_RATE) * 1000UL) / APP_SAMPLE_RATE;

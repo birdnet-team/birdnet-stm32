@@ -6,7 +6,7 @@ detections in a recording instead, use [`detect`](detect.md).
 ## Basic usage
 
 ```bash
-python -m birdnet_stm32 evaluate \
+python -m birdnet_edge evaluate \
   --model_path checkpoints/my_model_quantized.tflite \
   --model_config checkpoints/my_model_model_config.json \
   --data_path_test data/test \
@@ -74,7 +74,7 @@ Pass the limits to check as a JSON profile with `--gate_profile`:
 above are examples. Set them against a reference model on the same test set.
 
 ```bash
-python -m birdnet_stm32 measure-operational \
+python -m birdnet_edge measure-operational \
   --model_path release/model_INT8.tflite \
   --model_config release/model_model_config.json \
   --data_path_test data/test \
@@ -128,7 +128,7 @@ Control the number of bootstrap resamples with `--n_bootstrap` (default 1000).
 Higher values give more stable intervals and take longer.
 
 ```bash
-python -m birdnet_stm32 evaluate \
+python -m birdnet_edge evaluate \
   --model_path checkpoints/my_model_quantized.tflite \
   --model_config checkpoints/my_model_model_config.json \
   --data_path_test data/test \
@@ -145,7 +145,7 @@ against false acceptance rate (FAR) across thresholds.
 - `--save_det_plot path/to/det.png`: save a matplotlib DET curve image
 
 ```bash
-python -m birdnet_stm32 evaluate \
+python -m birdnet_edge evaluate \
   --model_path checkpoints/my_model_quantized.tflite \
   --model_config checkpoints/my_model_model_config.json \
   --data_path_test data/test \
@@ -206,7 +206,7 @@ of training data or taxonomic group) as well as the macro average.
 To include latency stats in the benchmark, combine with `--benchmark_latency`:
 
 ```bash
-python -m birdnet_stm32 evaluate \
+python -m birdnet_edge evaluate \
   --model_path checkpoints/my_model_quantized.tflite \
   --model_config checkpoints/my_model_model_config.json \
   --data_path_test data/test --pooling lme \
@@ -224,7 +224,7 @@ python -m birdnet_stm32 evaluate \
 - the confusion matrix heatmap.
 
 ```bash
-python -m birdnet_stm32 evaluate \
+python -m birdnet_edge evaluate \
   --model_path checkpoints/my_model_quantized.tflite \
   --model_config checkpoints/my_model_model_config.json \
   --data_path_test data/test --pooling lme \
@@ -268,7 +268,7 @@ in `report/eval_runs/` with the naming convention:
 All reporting options in one command:
 
 ```bash
-python -m birdnet_stm32 evaluate \
+python -m birdnet_edge evaluate \
   --model_path checkpoints/my_model_quantized.tflite \
   --model_config checkpoints/my_model_model_config.json \
   --data_path_test data/test \

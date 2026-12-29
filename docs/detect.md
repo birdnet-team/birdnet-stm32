@@ -6,11 +6,11 @@ finds. It needs the base install only, not TensorFlow. See
 
 ```bash
 # One file, several files, or folders with their subfolders
-python -m birdnet_stm32 detect recording.wav --bundle model/
-python -m birdnet_stm32 detect recordings/ --bundle model/ --save_csv detections.csv
+python -m birdnet_edge detect recording.wav --bundle model/
+python -m birdnet_edge detect recordings/ --bundle model/ --save_csv detections.csv
 
 # A model outside a bundle; its config and labels are found by their name
-python -m birdnet_stm32 detect recording.wav --model_path models/my_species.tflite
+python -m birdnet_edge detect recording.wav --model_path models/my_species.tflite
 ```
 
 A bundle is the folder of an unpacked release zip. `detect` needs three of its
@@ -62,8 +62,8 @@ A lower threshold finds more calls and gives more false detections.
 ## Microphone
 
 ```bash
-pip install "birdnet-stm32[microphone]"
-python -m birdnet_stm32 detect --microphone --bundle model/
+pip install "birdnet-edge[microphone]"
+python -m birdnet_edge detect --microphone --bundle model/
 python -m sounddevice      # lists the devices for --microphone DEVICE
 ```
 
@@ -81,7 +81,7 @@ Microphone input is tested with a simulated device only.
 ## From Python
 
 ```python
-from birdnet_stm32.detection import Detector, find_model, read_audio
+from birdnet_edge.detection import Detector, find_model, read_audio
 
 detector = Detector(find_model("model/"), threads=4)
 audio = read_audio("recording.wav", detector.sample_rate)

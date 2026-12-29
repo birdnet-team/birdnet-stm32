@@ -163,13 +163,13 @@ SD card (FAT32) root/
 To deploy a different model on the same firmware:
 
 1. **Train and quantize** your model with the standard pipeline
-   (`python -m birdnet_stm32 train` → `python -m birdnet_stm32 convert`).
+   (`python -m birdnet_edge train` → `python -m birdnet_edge convert`).
    The model config JSON and labels file are produced automatically.
 
 2. **Run `board-test`** — it reads the new model config and regenerates
    `app_config.h` and `app_labels.h` to match:
    ```bash
-   python -m birdnet_stm32 board-test \
+   python -m birdnet_edge board-test \
      --model_path checkpoints/my_new_model_quantized.tflite \
      --model_config checkpoints/my_new_model_model_config.json \
      --labels checkpoints/my_new_model_labels.txt \

@@ -4,7 +4,7 @@
 
 BirdNET is an open scientific project developed to support biodiversity research, wildlife conservation, environmental education, and citizen science.
 
-BirdNET-STM32 extends that work to embedded devices, providing training and deployment tooling for tiny audio classification models on microcontrollers.
+BirdNET Edge extends that work to embedded devices, providing training and deployment tooling for tiny audio classification models on microcontrollers.
 
 We encourage broad adoption of BirdNET for lawful and responsible purposes that contribute to the understanding and protection of nature.
 
@@ -44,7 +44,7 @@ Users are encouraged to:
 
 ## Branding
 
-Forks, derivative applications, or redistributed versions should not use the name "BirdNET", "BirdNET-STM32", "BirdNET Tiny", associated package names, or official project branding in a manner that could reasonably imply endorsement by the original project or its maintainers.
+Forks, derivative applications, or redistributed versions should not use the name "BirdNET", "BirdNET Edge", "BirdNET Tiny", associated package names, or official project branding in a manner that could reasonably imply endorsement by the original project or its maintainers.
 
 Please choose a distinct name and branding for derivative applications unless explicit written permission has been granted.
 

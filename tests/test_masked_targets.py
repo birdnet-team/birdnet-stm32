@@ -5,11 +5,11 @@ import pytest
 import tensorflow as tf
 from test_teacher_targets import CD, CLASSES, write_cache
 
-from birdnet_stm32.data.generator import mixup_batch
-from birdnet_stm32.data.teacher import MASKED, TeacherTargets
-from birdnet_stm32.training.distillation import bernoulli_kl
-from birdnet_stm32.training.embedding_distillation import finite_audio
-from birdnet_stm32.training.masked_loss import ClippedAUC, masked_bce
+from birdnet_edge.data.generator import mixup_batch
+from birdnet_edge.data.teacher import MASKED, TeacherTargets
+from birdnet_edge.training.distillation import bernoulli_kl
+from birdnet_edge.training.embedding_distillation import finite_audio
+from birdnet_edge.training.masked_loss import ClippedAUC, masked_bce
 
 
 class TestMaskedBce:

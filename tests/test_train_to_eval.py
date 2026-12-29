@@ -36,12 +36,12 @@ class TestTrainToEval:
 
     def test_pipeline(self, synthetic_dataset, tmp_path):
         """Full pipeline should complete without errors and produce valid metrics."""
-        from birdnet_stm32.audio.io import load_audio_file
-        from birdnet_stm32.audio.spectrogram import get_spectrogram_from_audio
-        from birdnet_stm32.data.dataset import load_file_paths_from_directory
-        from birdnet_stm32.evaluation.metrics import evaluate
-        from birdnet_stm32.models.dscnn import build_dscnn_model
-        from birdnet_stm32.models.runners import TFLiteRunner
+        from birdnet_edge.audio.io import load_audio_file
+        from birdnet_edge.audio.spectrogram import get_spectrogram_from_audio
+        from birdnet_edge.data.dataset import load_file_paths_from_directory
+        from birdnet_edge.evaluation.metrics import evaluate
+        from birdnet_edge.models.dscnn import build_dscnn_model
+        from birdnet_edge.models.runners import TFLiteRunner
 
         train_dir, test_dir, classes = synthetic_dataset
 

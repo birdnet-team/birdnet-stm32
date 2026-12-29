@@ -5,7 +5,7 @@
  * Output layout: [fft_bins, spec_width, 1] in row-major (freq, time, channel).
  *
  * This must compute what the host computes -- get_spectrogram_from_audio() in
- * birdnet_stm32/audio/spectrogram.py, i.e. librosa.stft(center=True,
+ * birdnet_edge/audio/spectrogram.py, i.e. librosa.stft(center=True,
  * pad_mode="constant", window="hann") followed by a per-sample min-max
  * normalization -- or the model sees a different input on the device than it
  * was trained and evaluated on. tests/test_firmware_stft.py compiles this file

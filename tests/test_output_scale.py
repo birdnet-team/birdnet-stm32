@@ -5,8 +5,8 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for conversion tests")
 
-from birdnet_stm32.conversion.quantize import convert_to_tflite
-from birdnet_stm32.models.runners import TFLiteRunner
+from birdnet_edge.conversion.quantize import convert_to_tflite
+from birdnet_edge.models.runners import TFLiteRunner
 
 
 def _model(activation=None, bias_value=0.5):

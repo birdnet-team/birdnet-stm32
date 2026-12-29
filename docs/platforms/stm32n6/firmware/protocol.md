@@ -18,7 +18,7 @@ A complete run produces output in this order:
 [OK] External memories mapped
 [INIT] Configuring NPU...
 
-=== BirdNET-STM32 SD Card Inference ===
+=== BirdNET Edge SD Card Inference ===
 [INFO] Frontend: raw (waveform → NPU)
 [INFO] Sample rate: 24000 Hz, chunk: 2.500s (60000 samples), classes: 25
 [INIT] Initialising NPU network...

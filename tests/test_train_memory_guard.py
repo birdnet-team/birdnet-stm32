@@ -4,7 +4,7 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for callback tests")
 
-from birdnet_stm32.cli import train
+from birdnet_edge.cli import train
 
 
 def test_memory_guard_checks_at_configured_interval(monkeypatch):

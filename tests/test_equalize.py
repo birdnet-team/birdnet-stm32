@@ -5,8 +5,8 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for equalization tests")
 
-from birdnet_stm32.conversion.equalize import equalize_embedding, equalize_raw_frontend
-from birdnet_stm32.models.frontend import AudioFrontendLayer
+from birdnet_edge.conversion.equalize import equalize_embedding, equalize_raw_frontend
+from birdnet_edge.models.frontend import AudioFrontendLayer
 
 
 def _raw_model(mag_scale="pwl"):

@@ -20,7 +20,7 @@ boundaries. The selected epoch is the one with the highest validation cMAP of
 the converted INT8 model. Teacher losses and PR-AUC are diagnostics.
 
 ```bash
-python -m birdnet_stm32 train --qat \
+python -m birdnet_edge train --qat \
   --checkpoint_path checkpoints/model.keras \
   --data_path_train data/train --data_path_val data/validation \
   --qat_calibration_samples 1024 --epochs 8 --learning_rate 2e-5
@@ -108,7 +108,7 @@ After conversion:
 
 ```mermaid
 flowchart LR
-    A[".keras model"] --> B["birdnet_stm32 convert\nPTQ → .tflite"]
+    A[".keras model"] --> B["birdnet_edge convert\nPTQ → .tflite"]
     B --> C{"Cosine sim\n> 0.95?"}
     C -->|Yes| D["stedgeai analyze\nN6 compatibility"]
     C -->|No| E["Audit calibration\nor run QAT"]

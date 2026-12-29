@@ -5,7 +5,7 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for QAT tests")
 
-from birdnet_stm32.training.qat import (
+from birdnet_edge.training.qat import (
     FakeQuantActivation,
     _channel_axis,
     _DistilledQATModel,
@@ -196,7 +196,7 @@ class TestActivationQAT:
 
     def test_raw_frontend_is_quantized_and_synced_to_clean_model(self):
         """QAT must cover opaque frontend kernels without polluting deployment."""
-        from birdnet_stm32.models.frontend import AudioFrontendLayer
+        from birdnet_edge.models.frontend import AudioFrontendLayer
 
         inputs = tf.keras.Input(shape=(2000, 1), name="raw_audio_input")
         x = AudioFrontendLayer(
@@ -361,7 +361,7 @@ class TestQuantizationGridMatchesTFLite:
 
 
 def test_range_refresh_moves_every_quantizer_without_rebuilding():
-    from birdnet_stm32.training.qat import _fake_quantizers, refresh_activation_ranges
+    from birdnet_edge.training.qat import _fake_quantizers, refresh_activation_ranges
 
     inputs = tf.keras.Input(shape=(4, 4, 1), name="input")
     x = tf.keras.layers.Conv2D(4, 3, padding="same", use_bias=False, name="conv")(inputs)
@@ -388,7 +388,7 @@ def test_range_refresh_moves_every_quantizer_without_rebuilding():
 
 def test_percentile_calibration_cuts_internal_tails_and_keeps_input_and_logits():
     """run_qat's percentile mode: internal tensors are cut like the converter's ranges; input and logits keep min/max."""
-    from birdnet_stm32.training.qat import calibrate_activation_ranges
+    from birdnet_edge.training.qat import calibrate_activation_ranges
 
     inputs = tf.keras.Input((8,))
     hidden = tf.keras.layers.Dense(16, name="hidden")(inputs)
@@ -409,7 +409,7 @@ def test_percentile_calibration_cuts_internal_tails_and_keeps_input_and_logits()
 
 def test_percentile_calibration_takes_a_function_of_the_boundary_name():
     """run_qat passes the converter's range_percentile: frontend boundaries are cut harder than the rest."""
-    from birdnet_stm32.training.qat import calibrate_activation_ranges
+    from birdnet_edge.training.qat import calibrate_activation_ranges
 
     inputs = tf.keras.Input((8,))
     fe = tf.keras.layers.Activation("relu", name="audio_frontend_act")(

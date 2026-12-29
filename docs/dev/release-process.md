@@ -13,7 +13,7 @@ BirdNET Edge follows [Semantic Versioning](https://semver.org/):
 Keep the version synchronized in:
 
 1. `pyproject.toml` (`[project] version`);
-2. `birdnet_stm32/__init__.py` (fallback `__version__`);
+2. `birdnet_edge/__init__.py` (fallback `__version__`);
 3. `CITATION.cff` (`version` and `date-released`);
 4. the README badge and `CHANGELOG.md`.
 
@@ -53,9 +53,9 @@ Work from the intended release branch with a clean, up-to-date worktree, then
 run the complete checks:
 
 ```bash
-pytest -v --cov=birdnet_stm32
+pytest -v --cov=birdnet_edge
 ruff check .
-ruff format --check birdnet_stm32/ tests/
+ruff format --check birdnet_edge/ tests/
 mkdocs build --strict
 python -m build
 ```

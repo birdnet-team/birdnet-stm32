@@ -3,7 +3,7 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "birdnet-stm32"
+name = "birdnet-edge"
 version = "2.6.0"
 description = "BirdNET Edge: small INT8 bird sound models for PCs, single-board computers and microcontroller NPUs"
 readme = "README.md"
@@ -34,13 +34,13 @@ train = [
     "matplotlib>=3.9.0",
     "scikit-learn>=1.5.0",
     "tqdm>=4.66.0",
-    "pandas>=2.2.0",  # location/date target table (python -m birdnet_stm32.data.aux_targets)
+    "pandas>=2.2.0",  # location/date target table (python -m birdnet_edge.data.aux_targets)
 ]
 microphone = [
     "sounddevice>=0.5.0",
 ]
 dev = [
-    "birdnet-stm32[train]",
+    "birdnet-edge[train]",
     "librosa>=0.11.0",  # test oracle only (tests/test_reference_stft.py); never imported at runtime
     "build>=1.2",
     "pytest>=8.0",
@@ -61,17 +61,17 @@ deploy = [
     "pyserial>=3.5",
 ]
 release = [
-    "birdnet-stm32[train]",
+    "birdnet-edge[train]",
     "tf2onnx>=1.17.0",
     "onnx>=1.22.0",
     "onnxruntime>=1.28.0",
 ]
 all = [
-    "birdnet-stm32[dev,docs,deploy,microphone,release]",
+    "birdnet-edge[dev,docs,deploy,microphone,release]",
 ]
 
 [project.scripts]
-birdnet-stm32 = "birdnet_stm32.__main__:main"
+birdnet-edge = "birdnet_edge.__main__:main"
 
 [project.urls]
 Homepage = "https://github.com/birdnet-team/birdnet-stm32"
@@ -80,7 +80,7 @@ Repository = "https://github.com/birdnet-team/birdnet-stm32"
 Issues = "https://github.com/birdnet-team/birdnet-stm32/issues"
 
 [tool.setuptools.packages.find]
-include = ["birdnet_stm32*"]
+include = ["birdnet_edge*"]
 
 [tool.ruff]
 target-version = "py312"

@@ -7,11 +7,11 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for conversion tests")
 
-from birdnet_stm32.cli import select_classes
-from birdnet_stm32.conversion.quantize import convert_to_tflite
-from birdnet_stm32.conversion.select_classes import select_outputs
-from birdnet_stm32.models.runners import TFLiteRunner
-from birdnet_stm32.training.config import ModelConfig
+from birdnet_edge.cli import select_classes
+from birdnet_edge.conversion.quantize import convert_to_tflite
+from birdnet_edge.conversion.select_classes import select_outputs
+from birdnet_edge.models.runners import TFLiteRunner
+from birdnet_edge.training.config import ModelConfig
 
 
 @pytest.fixture(params=[None, [5.0, 9.0, 20.0, 7.0, 6.0]], ids=["one step", "step per class"])

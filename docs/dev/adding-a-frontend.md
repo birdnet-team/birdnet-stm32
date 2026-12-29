@@ -1,6 +1,6 @@
 # Adding a Frontend
 
-Audio frontends are defined in `birdnet_stm32/models/frontend.py`. Each
+Audio frontends are defined in `birdnet_edge/models/frontend.py`. Each
 frontend transforms a specific input representation (waveform, STFT, mel
 spectrogram, etc.) into a fixed-size tensor for the backbone.
 
@@ -43,8 +43,8 @@ x = self.mag_layer(x)  # PWL or none
 
 ### 5. Update the data pipeline
 
-Add preprocessing in `birdnet_stm32/data/generator.py` and, when appropriate,
-the reusable feature implementation in `birdnet_stm32/audio/spectrogram.py`.
+Add preprocessing in `birdnet_edge/data/generator.py` and, when appropriate,
+the reusable feature implementation in `birdnet_edge/audio/spectrogram.py`.
 The data generator must produce inputs in the exact shape the model expects.
 
 ### 6. N6 compatibility checklist
