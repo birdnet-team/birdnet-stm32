@@ -28,6 +28,7 @@ micro window AP +3.3% for the refit alone, +3.9% with co-occurrence weighting
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import os
 import random
@@ -37,10 +38,12 @@ from pathlib import Path
 import numpy as np
 import tensorflow as tf
 
+from birdnet_edge.conversion.split import backbone_fingerprint
 from birdnet_edge.data.feeder import ClassCappedPasses, _create_worker_pool, _terminate_worker_pool
 from birdnet_edge.data.generator import _worker_config
 from birdnet_edge.data.species import NOISE_CLASSES
 from birdnet_edge.data.worker import _init_worker, _process_file
+from birdnet_edge.evaluation.metrics import class_average_precision, micro_average_precision
 
 EMBED_BATCH = 256
 FIT_BATCH = 1024
@@ -52,18 +55,18 @@ RANGE_SAMPLES = 200  # recordings per class that measure each output's highest l
 
 def micro_ap(y: np.ndarray, s: np.ndarray) -> float:
     """Average precision over all (row, output) pairs pooled; NaN without positives."""
-    y, s = np.asarray(y).ravel() > 0.5, np.asarray(s, dtype=np.float32).ravel()
-    if not y.any():
-        return float("nan")
-    hits = y[np.argsort(-s, kind="stable")]
-    precision = np.cumsum(hits) / np.arange(1, len(hits) + 1)
-    return float(precision[hits].sum() / hits.sum())
+    return micro_average_precision(np.asarray(y) > 0.5, s)
 
 
 def class_mean_ap(y: np.ndarray, s: np.ndarray) -> float:
     """Mean over outputs with positives of each output's average precision."""
-    aps = [micro_ap(y[:, k], s[:, k]) for k in range(y.shape[1]) if (np.asarray(y[:, k]) > 0.5).any()]
-    return float(np.mean(aps)) if aps else float("nan")
+    y = np.asarray(y) > 0.5
+    present = y.any(axis=0)
+    return (
+        float(class_average_precision(y[:, present], np.asarray(s)[:, present]).mean())
+        if present.any()
+        else float("nan")
+    )
 
 
 # ----------------------------------------------------------------------------------------------- embedding
@@ -82,6 +85,10 @@ def _embedder(model: tf.keras.Model) -> Callable[[np.ndarray], np.ndarray]:
         return np.concatenate([fn(tf.constant(x[i : i + EMBED_BATCH])).numpy() for i in range(0, len(x), EMBED_BATCH)])
 
     return run
+
+
+def _digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
 
 
 def class_index(file_paths: Sequence[str], classes: Sequence[str]) -> np.ndarray:
@@ -113,7 +120,8 @@ def embed_files(
 
     Writes ``files.txt``, ``cls.npy`` (folder class, -1 noise), ``emb.npy`` [files, dim] and ``y.npy``
     [files, classes] (float16), ``ok.npy`` (0 to do, 1 done, 2 failed to load) and ``meta.json``. A cache
-    made for other files, classes or chunk settings is refused rather than silently reused.
+    made with another backbone, teacher cache or label sidecar, or for other files, classes or chunk settings, is
+    refused rather than silently reused.
     """
     from numpy.lib.format import open_memmap
 
@@ -123,17 +131,24 @@ def embed_files(
     meta = {
         "files": len(files),
         "classes": list(classes),
+        "backbone": backbone_fingerprint(embedding_model(model)),
         "chunk": {
-            k: (v if isinstance(v, (str, int, float, bool, type(None))) else repr(type(v)))
+            k: (v if isinstance(v, (str, int, float, bool, type(None))) else _digest(repr(sorted(v.items())).encode()))
             for k, v in chunk_kwargs.items()
         },
     }
+    if chunk_kwargs.get("teacher_cache"):
+        meta["teacher_cache"] = {
+            name: _digest((Path(chunk_kwargs["teacher_cache"]) / name).read_bytes())
+            for name in ("meta.json", "index.npz")
+        }
     if (d / "meta.json").exists():
         old = json.loads((d / "meta.json").read_text())
         old_files = (d / "files.txt").read_text().splitlines() if (d / "files.txt").exists() else []
         if old != meta or old_files != files:
             raise ValueError(
-                f"{d} holds a cache for other files, classes or chunk settings; remove it or pass another --cache_dir"
+                f"{d} holds a cache of another model, or for other files, classes, targets or chunk settings; "
+                "remove it or pass another --cache_dir"
             )
     else:
         (d / "files.txt").write_text("\n".join(files))

@@ -188,6 +188,43 @@ def test_cli_end_to_end(tmp_path, monkeypatch):
     assert out2.exists()
 
 
+def test_the_cache_belongs_to_one_backbone_and_one_set_of_targets(tmp_path):
+    import soundfile as sf
+    from test_builder import tiny_model
+    from test_teacher_targets import write_cache
+
+    (tmp_path / "a").mkdir()
+    sf.write(tmp_path / "a" / "rec1.wav", np.random.default_rng(0).uniform(-0.5, 0.5, 32000), 16000)
+    files, scores = [str(tmp_path / "a" / "rec1.wav")], [[1.0, 0.0, 0.0]] * 2
+    model, other = tiny_model(), tiny_model()
+    teacher = write_cache(tmp_path / "teacher", recordings={"rec1": ([0.0, 0.5], scores)})
+    kwargs = dict(sample_rate=16000, chunk_duration=2, teacher_cache=str(teacher), teacher_weight=0.5)
+
+    def embed(m, sidecar=None):
+        settings = {**kwargs, "label_sidecar": sidecar or {}}
+        return hf.embed_files(m, files, ["a", "b", "c"], tmp_path / "cache", settings, num_workers=0, log=log.append)
+
+    log = []
+    embed(model)
+    hf.replace_head(model, np.ones((32, 3), np.float32), np.zeros(3, np.float32))
+    embed(model)  # a refitted head has the same embeddings
+    assert "cache complete" in log[-1]
+    with pytest.raises(ValueError, match="another model"):
+        embed(other)
+    with pytest.raises(ValueError, match="targets"):
+        embed(model, {"rec1": ((1,), ())})
+    np.savez(teacher / "index.npz", sample_id=np.array(["rec2"]), row_offset=[0], n_windows=[2])
+    with pytest.raises(ValueError, match="targets"):
+        embed(model)
+
+
+def test_average_precision_does_not_depend_on_the_order_of_tied_scores():
+    y = np.repeat([0.0, 1.0], [200, 100])
+    for labels in (y, y[::-1]):
+        assert hf.class_mean_ap(labels[:, None], np.zeros((300, 1))) == pytest.approx(1 / 3)
+        assert hf.micro_ap(labels[:, None], np.zeros((300, 1))) == pytest.approx(1 / 3)
+
+
 def test_class_logit_max_reads_usable_rows_only():
     emb = np.array([[1.0, 0.0], [0.0, 2.0], [9.0, 9.0], [3.0, 0.0]], np.float16)
     top = hf.class_logit_max(
