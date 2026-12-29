@@ -56,3 +56,18 @@ def test_batch_codes_the_requested_share():
     coded = opus.opus_batch(batch, SR, 1.0)
     assert coded.shape == batch.shape
     assert all(not np.array_equal(coded[i], batch[i]) for i in range(len(batch)))
+
+
+def test_coded_windows_are_peak_normalized_and_lost_ones_stay_clean():
+    """Calls at 11 kHz are above the band of low bitrates: such a window is coded with its call or not at all."""
+    quiet = 0.02 * tone(0.5, 800.0)
+    high = 2 * tone(0.5, 11000.0) + quiet
+    batch = np.stack([high, 0.3 * tone(0.5), np.zeros(SR // 2, np.float32)] * 30)[:, :, None]
+    coded = opus.opus_batch(batch, SR, 1.0)
+    kept = np.array([np.array_equal(a, b) for a, b in zip(batch, coded, strict=True)]).reshape(-1, 3)
+    assert 0 < kept[:, 0].mean() < 1 and not kept[:, 1].any()
+    peaks = np.abs(coded).max(axis=(1, 2)).reshape(-1, 3)
+    np.testing.assert_allclose(peaks[:, :2][~kept[:, :2]], 1.0, atol=1e-4)
+    np.testing.assert_array_equal(coded.reshape(-1, 3, SR // 2)[:, 2], 0.0)
+    spectrum = np.abs(np.fft.rfft(coded.reshape(-1, 3, SR // 2)[:, 0])) ** 2
+    assert (spectrum[:, 5000:].sum(axis=1) > 0.5 * spectrum.sum(axis=1)).all()  # above 10 kHz

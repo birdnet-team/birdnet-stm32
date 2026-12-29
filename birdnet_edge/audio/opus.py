@@ -16,7 +16,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from birdnet_edge.audio.io import fast_resample
+from birdnet_edge.audio.io import fast_resample, peak_normalize
 
 _POOL = ThreadPoolExecutor(12)
 _RNG = np.random.default_rng()
@@ -27,6 +27,8 @@ _SET_BITRATE, _SET_MAX_BANDWIDTH, _SET_VBR, _SET_COMPLEXITY, _SET_VBR_CONSTRAINT
 _GET_LOOKAHEAD = 4027
 _BANDWIDTHS = {8000: 1103, 12000: 1104, 20000: 1105}  # wideband, super-wideband, fullband
 _DECODER_RATE = 48000  # full band, as players decode; a lower output rate lets the decoder alias
+# A coded window with less than this share of its energy left is not used: a call above the codec's band is gone from it.
+_MIN_ENERGY_LEFT = 0.1
 _MAX_PACKET = 4000  # bytes, the buffer size libopus recommends
 
 
@@ -135,7 +137,11 @@ def round_trip(x: np.ndarray, sample_rate: int, settings: OpusSettings) -> np.nd
 
 
 def opus_batch(samples: np.ndarray, sample_rate: int, share: float) -> np.ndarray:
-    """Round-trip a random *share* of the windows of a [batch, samples, ...] float32 batch."""
+    """Round-trip a random *share* of the windows of a [batch, samples, ...] float32 batch.
+
+    A coded window is peak-normalized again, as inference normalizes the audio it gets. A window whose energy the codec
+    removes by more than 90% stays uncoded, because its label may describe the part that is gone.
+    """
     out = np.array(samples, dtype=np.float32, copy=True)
     picks = np.flatnonzero(_RNG.random(len(out)) < share)
     if len(picks):
@@ -143,5 +149,6 @@ def opus_batch(samples: np.ndarray, sample_rate: int, share: float) -> np.ndarra
         settings = [random_settings(_RNG) for _ in picks]
         done = _POOL.map(lambda i, s: round_trip(flat[i], int(sample_rate), s), picks, settings)
         for i, y in zip(picks, done, strict=True):
-            flat[i] = y
+            if float(y @ y) >= _MIN_ENERGY_LEFT * float(flat[i] @ flat[i]) > 0.0:
+                flat[i] = peak_normalize(y)
     return out
