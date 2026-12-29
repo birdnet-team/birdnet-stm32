@@ -118,12 +118,12 @@ def test_replace_head_checks_shape():
 def test_cli_end_to_end(tmp_path, monkeypatch):
     """A tiny trained model + synthetic audio: only pred changes, the config is copied, the cache is reused."""
     import soundfile as sf
+    from test_builder import tiny_model
 
     from birdnet_edge.cli import finetune_head
-    from birdnet_edge.models.dscnn import build_dscnn_model
     from birdnet_edge.models.runners import load_keras_model
 
-    sr, cd, classes = 22050, 3, ["class_a", "class_b"]
+    sr, cd, classes = 16000, 2, ["class_a", "class_b"]
     for split in ("train", "val"):
         for k, cls in enumerate(classes + ["noise"]):
             d = tmp_path / split / cls
@@ -135,29 +135,15 @@ def test_cli_end_to_end(tmp_path, monkeypatch):
                     0.5 * np.sin(2 * np.pi * freq * t) if freq else 0.01 * np.random.default_rng(i).normal(size=t.size)
                 )
                 sf.write(str(d / f"{split}_{cls}_{i}.wav"), audio.astype(np.float32), sr)
-    model = build_dscnn_model(
-        num_mels=32,
-        spec_width=64,
-        sample_rate=sr,
-        chunk_duration=cd,
-        embeddings_size=32,
-        num_classes=2,
-        audio_frontend="librosa",
-        alpha=0.25,
-        mag_scale="none",
-    )
+    model = tiny_model(sample_rate=sr, chunk_duration=cd, num_classes=2)
     ckpt = tmp_path / "model.keras"
     model.save(ckpt)
     cfg = {
         "sample_rate": sr,
         "num_mels": 32,
         "spec_width": 64,
-        "fft_length": 512,
         "chunk_duration": cd,
-        "audio_frontend": "librosa",
-        "mag_scale": "none",
         "embeddings_size": 32,
-        "alpha": 0.25,
         "num_classes": 2,
         "class_names": classes,
         "extra_key_kept": 1,

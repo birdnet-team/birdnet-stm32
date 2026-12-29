@@ -43,20 +43,12 @@ _X_MAX = 64.0  # band magnitudes searched for the split point (2.2's N6-B0: max 
 
 
 def can_split(model: tf.keras.Model) -> bool:
-    """Whether the model has the frontend this rewrite targets: raw, fused bank, compress mix, 3-hinge PWL, s_i > 0."""
+    """Whether the model's 3-hinge PWL has positive shifts, which the rewrite needs."""
     try:
         frontend = model.get_layer("audio_frontend")
     except ValueError:
         return False
-    if getattr(frontend, "mode", None) != "raw" or getattr(frontend, "raw_bank", None) != "fused":
-        return False
-    if getattr(frontend, "exposure_mix", None) is None or getattr(frontend, "out_channels", None) != 1:
-        return False
-    if getattr(frontend, "raw_split_axis", None) != "taps":
-        return False
-    pwl = getattr(frontend, "mag_layer", None)
-    if pwl is None or getattr(pwl, "method", None) != "pwl" or pwl._pwl_k0_dw is None or len(pwl._pwl_shift_dws) != 3:
-        return False
+    pwl = frontend.mag_layer
     return all(float(np.min(s.get_weights()[0])) > 0 for s in pwl._pwl_shift_dws)
 
 

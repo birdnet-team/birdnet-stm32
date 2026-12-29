@@ -6,8 +6,8 @@ change when the species list changes, so it is the part that travels over a
 narrowband satellite link. Keeping it a separate artifact means an update costs
 kilobytes instead of the whole model.
 
-The split point is the pooling layer that produces the embedding vector. In a
-DS-CNN everything after it is a short chain (dropout, then the classifier
+The split point is the pooling layer that produces the embedding vector.
+Everything after it is a short chain (dropout, then the classifier
 ``Dense``), which is rebuilt onto a clean ``embeddings`` input so the head is a
 standalone model with its own weights.
 """
@@ -24,15 +24,9 @@ from tensorflow.keras import layers
 
 from birdnet_edge.models.runners import allocated_interpreter
 
-# Layers that collapse the feature map into the embedding vector. Names are
-# matched too, so a checkpoint whose pooling layer is not a Keras builtin (such
-# as the attention pooling retired in 1.2.0) still splits.
-POOLING_LAYER_TYPES = (
-    layers.GlobalAveragePooling2D,
-    layers.GlobalMaxPooling2D,
-    layers.Flatten,
-)
-POOLING_LAYER_NAMES = ("attn_pool", "gap")
+# The layer that collapses the feature map into the embedding vector.
+POOLING_LAYER_TYPES = (layers.GlobalAveragePooling2D,)
+POOLING_LAYER_NAMES = ("gap",)
 
 
 def find_embedding_layer(model: tf.keras.Model) -> tf.keras.layers.Layer:
@@ -52,7 +46,7 @@ def find_embedding_layer(model: tf.keras.Model) -> tf.keras.layers.Layer:
             return layer
         if any(token in layer.name for token in POOLING_LAYER_NAMES):
             return layer
-    raise ValueError("Could not locate an embedding layer (global pooling, flatten, or attention pooling) in the model")
+    raise ValueError("Could not locate an embedding layer (global average pooling) in the model")
 
 
 def _head_layers(model: tf.keras.Model, embedding_layer: tf.keras.layers.Layer) -> list[tf.keras.layers.Layer]:

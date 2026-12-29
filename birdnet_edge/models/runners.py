@@ -10,15 +10,9 @@ import warnings
 import numpy as np
 import tensorflow as tf
 
-from birdnet_edge.models.efficientnet import ChannelAttention
 from birdnet_edge.models.frontend import AudioFrontendLayer
-from birdnet_edge.models.magnitude import MagnitudeScalingLayer
 
-_KERAS_CUSTOM_OBJECTS = {
-    "AudioFrontendLayer": AudioFrontendLayer,
-    "MagnitudeScalingLayer": MagnitudeScalingLayer,
-    "ChannelAttention": ChannelAttention,
-}
+_KERAS_CUSTOM_OBJECTS = {"AudioFrontendLayer": AudioFrontendLayer}
 
 
 def load_keras_model(model_path: str) -> tf.keras.Model:

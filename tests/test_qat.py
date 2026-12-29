@@ -200,12 +200,10 @@ class TestActivationQAT:
 
         inputs = tf.keras.Input(shape=(2000, 1), name="raw_audio_input")
         x = AudioFrontendLayer(
-            mode="raw",
             mel_bins=8,
             spec_width=8,
             sample_rate=8000,
             chunk_duration=0.25,
-            mag_scale="pwl",
             name="audio_frontend",
         )(inputs)
         x = tf.keras.layers.GlobalAveragePooling2D(name="gap")(x)

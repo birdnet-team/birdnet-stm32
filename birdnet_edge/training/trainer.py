@@ -532,18 +532,3 @@ def _save_training_curves(history: tf.keras.callbacks.History, path: str) -> Non
     fig.savefig(path, dpi=100)
     plt.close(fig)
     print(f"Training curves saved to {path}")
-
-
-def compute_hop_length(sample_rate: int, chunk_duration: float, spec_width: int) -> int:
-    """Compute hop length to produce spec_width frames from an input chunk.
-
-    Args:
-        sample_rate: Sampling rate (Hz).
-        chunk_duration: Chunk duration (seconds).
-        spec_width: Desired number of frames.
-
-    Returns:
-        Hop length in samples (floor(T / spec_width), at least 1).
-    """
-    T = int(sample_rate * chunk_duration)
-    return max(1, T // int(spec_width))

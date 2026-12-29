@@ -3,10 +3,10 @@
 import numpy as np
 import pytest
 import tensorflow as tf
+from test_builder import tiny_model
 from test_teacher_targets import CLASSES, TestWorkerIntegration, write_cache
 
 from birdnet_edge.data.teacher import TeacherTargets
-from birdnet_edge.models.dscnn import build_dscnn_model
 from birdnet_edge.training.embedding_distillation import (
     EmbeddingDistilledModel,
     fit_projector,
@@ -116,17 +116,8 @@ class TestMaskedCosine:
 
 
 def tiny_student(num_classes=3):
-    return build_dscnn_model(
-        num_mels=16,
-        spec_width=32,
-        sample_rate=16000,
-        chunk_duration=1,
-        embeddings_size=16,
-        num_classes=num_classes,
-        audio_frontend="librosa",
-        alpha=0.25,
-        depth_multiplier=1,
-        mag_scale="none",
+    return tiny_model(
+        num_mels=16, spec_width=32, sample_rate=16000, chunk_duration=1, embeddings_size=16, num_classes=num_classes
     )
 
 
@@ -134,7 +125,7 @@ class TestEmbeddingDistilledModel:
     def test_is_the_student_when_called(self):
         student = tiny_student()
         wrapped = EmbeddingDistilledModel(student, DIM, 1.0)
-        x = np.random.default_rng(0).random((2, 16, 32, 1)).astype(np.float32)
+        x = np.random.default_rng(0).random((2, 16000, 1)).astype(np.float32)
         np.testing.assert_allclose(wrapped(x, training=False), student(x, training=False), atol=1e-6)
 
     def test_trains_the_student_and_the_projector_once_each(self):
@@ -152,7 +143,7 @@ class TestEmbeddingDistilledModel:
         wrapped = EmbeddingDistilledModel(student, DIM, 1.0)
         wrapped.compile(optimizer=tf.keras.optimizers.Adam(1e-2), loss="binary_crossentropy")
         rng = np.random.default_rng(0)
-        x = rng.random((8, 16, 32, 1)).astype(np.float32)
+        x = rng.random((8, 16000, 1)).astype(np.float32)
         y = np.eye(3, dtype=np.float32)[rng.integers(0, 3, 8)]
         teacher = rng.random((8, DIM)).astype(np.float32)
         valid = np.array([1, 1, 1, 1, 1, 1, 0, 0], np.float32)
@@ -171,7 +162,7 @@ class TestEmbeddingDistilledModel:
         student = tiny_student()
         wrapped = EmbeddingDistilledModel(student, DIM, 1.0)
         rng = np.random.default_rng(0)
-        x = rng.random((256, 16, 32, 1)).astype(np.float32)
+        x = rng.random((256, 16000, 1)).astype(np.float32)
         _, feats = wrapped.embedder(x, training=False)
         w = rng.standard_normal((feats.shape[-1], DIM)).astype(np.float32)
         teacher = np.asarray(feats) @ w + 3.0
@@ -199,7 +190,6 @@ class TestLoaderAndTrainer:
         return load_dataset(
             paths,
             CLASSES,
-            audio_frontend="raw",
             batch_size=4,
             num_workers=kwargs.pop("num_workers", 0),
             sample_rate=24000,
@@ -227,7 +217,7 @@ class TestLoaderAndTrainer:
         from birdnet_edge.training.trainer import train_model
 
         rng = np.random.default_rng(0)
-        x = rng.random((8, 16, 32, 1)).astype(np.float32)
+        x = rng.random((8, 16000, 1)).astype(np.float32)
         y = np.eye(3, dtype=np.float32)[np.arange(8) % 3]
         teacher = rng.random((8, DIM)).astype(np.float32)
         train = tf.data.Dataset.from_tensors((x, (y, teacher, np.ones(8, np.float32)))).repeat()
@@ -258,7 +248,6 @@ class TestLoaderAndTrainer:
         chunks = sample_chunks(
             paths,
             CLASSES,
-            audio_frontend="raw",
             num_workers=workers,
             sample_rate=24000,
             chunk_duration=2.5,

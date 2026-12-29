@@ -103,10 +103,10 @@ class TestSpecAugmentTF:
             bands = changed[i].all(axis=(1, 2)).sum()
             assert bands <= 6
 
-    def test_raw_frontend_masks_only_when_armed_and_training(self):
+    def test_frontend_masks_only_when_armed_and_training(self):
         from birdnet_edge.models.frontend import AudioFrontendLayer
 
-        layer = AudioFrontendLayer(mode="raw", mel_bins=32, spec_width=64, sample_rate=16000, chunk_duration=1.0)
+        layer = AudioFrontendLayer(mel_bins=32, spec_width=64, sample_rate=16000, chunk_duration=1.0)
         x = tf.constant(np.random.default_rng(4).standard_normal((2, 16000, 1)).astype(np.float32) * 0.1)
         plain = layer(x, training=True).numpy()  # training mode: the band BN uses batch statistics
         layer.train_spec_augment = (8, 16)

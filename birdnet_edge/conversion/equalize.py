@@ -1,21 +1,19 @@
 """Equalize per-band INT8 ranges in the raw frontend without changing its function.
 
-Every internal frontend tensor is quantized per tensor across all bands, and on
-the v1.2 raw model a single band sets each range: the median band's typical
-filterbank value is below one INT8 step. Three per-band rescalings are exact in
-float, so they redistribute the grid without retraining:
+Every internal frontend tensor is quantized per tensor across all bands, so a
+single band can set each range while the median band's typical value is below
+one INT8 step. Two per-band rescalings are exact in float, so they redistribute
+the grid without retraining:
 
-1. **Filterbank gain** ``s`` (stage ``fb``). Multiply band c's quadrature
-   kernels by ``s_c``. ``|x|``, the magnitude approximation and the per-band
-   smoothing are all positively homogeneous per band, so every tensor up to
-   ``band_bn`` scales by ``s_c``; ``band_bn`` absorbs it exactly (mean ``*s``,
-   variance ``*s^2``, gamma corrected for epsilon).
-2. **PWL input gain** ``t`` (stage ``pwl_in``). Scale ``band_bn`` gamma and beta
+1. **PWL input gain** ``t`` (stage ``pwl_in``). Scale ``band_bn`` gamma and beta
    by ``t_c`` (so ``band_relu`` scales by ``t_c``) and divide the ``k0`` and
    hinge-shift input weights by ``t_c``.
-3. **Hinge gain** ``a`` (stage ``hinge``). Scale hinge i's shift weight and bias
+2. **Hinge gain** ``a`` (stage ``hinge``). Scale hinge i's shift weight and bias
    by ``a_i,c`` (its ReLU output scales by ``a_i,c``) and divide its slope
    ``k_i`` by it.
+
+The filterbank has no gain stage: its clamps make a gain non-linear, and
+``normalize_exposure_bank`` already puts every band's low exposure at +-1.
 
 Per-channel symmetric weight quantization is invariant to a per-output-channel
 scale, so the INT8 filterbank kernels are unchanged; what moves is how much of
@@ -23,9 +21,7 @@ each activation grid a band gets. The PWL output tensors feed the backbone as
 spatial rows, where no per-band freedom exists, and are left alone.
 
 Gains bring every band to the median band's p99.9 magnitude on calibration
-inputs. Measured on the v1.2 raw model: +0.028 validation cMAP after
-post-training quantization, +0.017 catalog cMAP after QAT, float output
-unchanged to 6e-7. See ``docs/dev/int8-parity-plan.md``.
+inputs. The float output stays unchanged. See ``docs/dev/int8-parity-plan.md``.
 """
 
 from __future__ import annotations
@@ -36,9 +32,10 @@ import numpy as np
 import tensorflow as tf
 
 from birdnet_edge.conversion.split import find_embedding_layer
+from birdnet_edge.models.frontend import EXPOSURE_GAIN
 from birdnet_edge.training.embedding_gain import EMBEDDING_NORM, embedding_norm
 
-STAGES = ("fb", "pwl_in", "hinge")
+STAGES = ("pwl_in", "hinge")
 EMBEDDING_STAGE = "embedding"  # ``equalize_embedding``: the pooled embedding's channels, on any frontend
 PERCENTILE = 99.9
 # Largest float output change accepted as "function-preserving".
@@ -92,23 +89,22 @@ def gains(p: np.ndarray) -> np.ndarray:
     return np.where(p > 1e-9, target / np.maximum(p, 1e-12), 1.0).astype(np.float64)
 
 
-def equalize_raw_frontend(
+def equalize_frontend(
     model: tf.keras.Model,
     tensors: Sequence[np.ndarray],
     check: Sequence[np.ndarray],
     stages: Iterable[str] = STAGES,
 ) -> dict:
-    """Equalize ``model``'s raw frontend in place and return a report.
+    """Equalize ``model``'s frontend in place and return a report.
 
     Args:
-        model: Float Keras model with a raw ``audio_frontend`` and a PWL magnitude.
+        model: Float Keras model with an ``audio_frontend``.
         tensors: Calibration inputs (with batch dimension) that set the gains.
         check: Held-out inputs on which the float output must not change.
         stages: Subset of ``STAGES``.
 
     Raises:
-        ValueError: The model is not a raw frontend, or a stage is unknown. Without a
-            PWL only the ``fb`` stage applies; the others are dropped and reported.
+        ValueError: A stage is unknown.
         RuntimeError: The float output moved by more than ``MAX_OUTPUT_DIFF``;
             the weights are then already modified and must be discarded.
     """
@@ -116,13 +112,6 @@ def equalize_raw_frontend(
     if not stages or not stages <= set(STAGES):
         raise ValueError(f"stages must be a non-empty subset of {STAGES}, got {sorted(stages)}")
     fe = model.get_layer("audio_frontend")
-    if fe.mode != "raw":
-        raise ValueError("Equalization is written for the raw frontend")
-    dropped = sorted(stages - {"fb"}) if fe.mag_scale != "pwl" else []
-    if dropped:
-        # Without a PWL the band stage's output is the frontend's output, which
-        # feeds the backbone as spatial rows: no per-band gain is free there.
-        stages = stages & {"fb"}
 
     mag = fe.mag_layer
     n = fe.name
@@ -131,19 +120,6 @@ def equalize_raw_frontend(
     reference = np.concatenate([model(x, training=False).numpy() for x in check])
     before = band_percentiles(model, fe, tensors, watch)
     report: dict = {"before": {k: spread(v) for k, v in before.items()}, "stages": sorted(stages)}
-    if dropped:
-        report["stages_dropped_without_pwl"] = dropped
-
-    if "fb" in stages and fe.exposures > 1:
-        # The clamps make a filterbank gain non-linear, and the bank is already
-        # equalized: normalize_exposure_bank puts every band's low copy at +-1.
-        report["fb_skipped"] = "two-exposure bank: normalized by normalize_exposure_bank"
-    elif "fb" in stages:
-        # One gain per band for both quadrature banks, so the magnitude stays meaningful.
-        s = gains(np.maximum(before[f"{n}_fb_re"], before[f"{n}_fb_im"]))
-        fe.scale_filterbank_bands(s)
-        _rescale_band_bn(fe.band_bn, s)
-        report["fb_gain_range"] = [float(s.min()), float(s.max())]
 
     if "pwl_in" in stages:
         current = band_percentiles(model, fe, tensors, {fe.band_relu.name})[fe.band_relu.name]
@@ -200,15 +176,13 @@ def normalize_exposure_bank(model: tf.keras.Model, tensors: Sequence[np.ndarray]
     stays below the clamp; the high path's saturation point moves with it.
 
     Args:
-        model: Float Keras model with a two-exposure raw ``audio_frontend``.
+        model: Float Keras model with an ``audio_frontend``.
         tensors: Calibration inputs (with batch dimension).
 
     Returns:
         Report with the range of ``R_b``.
     """
     fe = model.get_layer("audio_frontend")
-    if fe.exposures != 2:
-        raise ValueError("normalize_exposure_bank needs a two-exposure raw frontend")
     n, m = fe.name, int(fe.mel_bins)
     names = {f"{n}_fb_part_{i}" for i in range(fe.split)} | {f"{n}_fb_sum_{j}" for j in range(1, fe.split)}
     fe._exposure_clamp = False  # noqa: SLF001
@@ -228,11 +202,9 @@ def normalize_exposure_bank(model: tf.keras.Model, tensors: Sequence[np.ndarray]
     r = np.maximum(peak[:m], peak[2 * m : 3 * m])
     r = np.where(r > 1e-9, r, 1.0)
     fe.scale_filterbank_bands((1.0 / r).astype(np.float32))
-    # band_bn sees both copies as channels, or (compress) their per-band mix,
-    # which is linear in the bank and so scales by 1/R_b as well.
-    per_bn = 1.0 / r if fe.calib_channels == m else np.concatenate([1.0 / r, 1.0 / r])
-    _rescale_band_bn(fe.band_bn, per_bn)
-    return {"exposure_norm_range": [float(r.min()), float(r.max())], "exposure_gain": fe.raw_exposure_gain}
+    # band_bn sees the per-band mix of the two copies, which is linear in the bank and so scales by 1/R_b as well.
+    _rescale_band_bn(fe.band_bn, 1.0 / r)
+    return {"exposure_norm_range": [float(r.min()), float(r.max())], "exposure_gain": EXPOSURE_GAIN}
 
 
 def equalize_embedding(

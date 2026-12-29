@@ -150,8 +150,7 @@ def embed_files(
         log(f"Embedding cache complete: {n} files ({int((ok == 2).sum())} unreadable)")
         return d
     kw = dict(chunk_kwargs)
-    frontend, spec_width, mel_bins = kw.pop("audio_frontend"), kw.pop("spec_width"), kw.pop("mel_bins")
-    worker_cfg, _ = _worker_config(list(classes), frontend, spec_width, mel_bins, 1, **kw)
+    worker_cfg, _ = _worker_config(list(classes), 1, **kw)
     if num_workers > 0:
         pool = _create_worker_pool(num_workers, worker_cfg)
         process = lambda paths: pool.map(_process_file, paths, chunksize=16)  # noqa: E731

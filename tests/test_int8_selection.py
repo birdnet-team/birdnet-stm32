@@ -104,12 +104,10 @@ def test_qat_cli_saves_a_real_selected_int8_pair(tmp_path, monkeypatch):
             sf.write(folder / "sample.wav", signal, 8000)
     inputs = tf.keras.Input((2000, 1))
     x = AudioFrontendLayer(
-        mode="raw",
         mel_bins=8,
         spec_width=8,
         sample_rate=8000,
         chunk_duration=0.25,
-        mag_scale="pwl",
         name="audio_frontend",
     )(inputs)
     x = tf.keras.layers.GlobalAveragePooling2D()(x)
@@ -122,7 +120,6 @@ def test_qat_cli_saves_a_real_selected_int8_pair(tmp_path, monkeypatch):
         num_mels=8,
         spec_width=8,
         chunk_duration=0.25,
-        audio_frontend="raw",
         num_classes=2,
         class_names=["a", "b"],
     ).save(tmp_path / "model_model_config.json")

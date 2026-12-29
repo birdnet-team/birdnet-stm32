@@ -14,8 +14,6 @@ import tensorflow as tf
 from tqdm import tqdm
 
 from birdnet_edge.audio.io import load_audio_file, peak_normalize
-from birdnet_edge.audio.spectrogram import get_spectrogram_from_audio
-from birdnet_edge.models.frontend import normalize_frontend_name
 from birdnet_edge.models.runners import allocated_interpreter
 
 
@@ -83,8 +81,7 @@ def representative_data_gen(
 
     Args:
         file_paths: Audio file paths to sample from.
-        cfg: Training config dict (sample_rate, num_mels, spec_width, chunk_duration,
-             fft_length, audio_frontend, mag_scale).
+        cfg: Model config dict (sample_rate, chunk_duration; max_duration optional).
         num_samples: Maximum number of samples to draw.
         snr_threshold: Minimum RMS energy for a chunk to be included (0 to disable).
 
@@ -92,13 +89,7 @@ def representative_data_gen(
         Single-element list containing the input tensor with batch dimension.
     """
     sr = int(cfg["sample_rate"])
-    num_mels = int(cfg["num_mels"])
-    spec_width = int(cfg["spec_width"])
     cd = float(cfg["chunk_duration"])
-    n_fft = int(cfg["fft_length"])
-    frontend = normalize_frontend_name(cfg["audio_frontend"])
-    mag_scale = cfg.get("mag_scale", "none")
-    compression = cfg.get("input_compression", "none")
     T = int(sr * cd)
 
     if len(file_paths) == 0:
@@ -119,61 +110,23 @@ def representative_data_gen(
             middle = audio_chunks.shape[0] // 2
             audio_chunks = audio_chunks[middle : middle + 1]
 
-        if frontend == "librosa":
-            specs = [
-                get_spectrogram_from_audio(
-                    ch,
-                    sample_rate=sr,
-                    n_fft=n_fft,
-                    mel_bins=num_mels,
-                    spec_width=spec_width,
-                    mag_scale=mag_scale,
-                    compression=compression,
-                )
-                for ch in audio_chunks
-            ]
-            pool = [s for s in specs if s is not None and np.size(s) > 0]
-        elif frontend == "hybrid":
-            specs = [
-                get_spectrogram_from_audio(
-                    ch, sample_rate=sr, n_fft=n_fft, mel_bins=-1, spec_width=spec_width, compression=compression
-                )
-                for ch in audio_chunks
-            ]
-            pool = [s for s in specs if s is not None and np.size(s) > 0]
-        elif frontend == "raw":
-            if isinstance(audio_chunks, np.ndarray):
-                pool = [audio_chunks[i] for i in range(audio_chunks.shape[0])]
-            else:
-                pool = list(audio_chunks)
-            pool = [c for c in pool if c is not None and np.size(c) > 0]
-        else:
-            raise ValueError(f"Invalid audio frontend: {frontend}")
-
-        if len(pool) == 0:
-            continue
+        pool = (
+            [audio_chunks[i] for i in range(audio_chunks.shape[0])]
+            if isinstance(audio_chunks, np.ndarray)
+            else list(audio_chunks)
+        )
+        pool = [c for c in pool if c is not None and np.size(c) > 0]
 
         for sample in pool:
-            if frontend == "raw":
-                x = sample[:T]
-                if x.shape[0] < T:
-                    x = np.pad(x, (0, T - x.shape[0]))
-                # Skip near-silent chunks
-                rms = np.sqrt(np.mean(x**2))
-                if snr_threshold > 0 and rms < snr_threshold:
-                    continue
-                x = peak_normalize(x)
-                x = x.astype(np.float32)[None, :, None]
-            elif frontend == "hybrid":
-                x = sample.astype(np.float32)[None, :, :, None]
-                # Skip near-silent spectrograms
-                if snr_threshold > 0 and np.mean(np.abs(x)) < snr_threshold:
-                    continue
-            else:
-                x = sample.astype(np.float32)[None, :, :, None]
-                # Skip near-silent spectrograms
-                if snr_threshold > 0 and np.mean(np.abs(x)) < snr_threshold:
-                    continue
+            x = sample[:T]
+            if x.shape[0] < T:
+                x = np.pad(x, (0, T - x.shape[0]))
+            # Skip near-silent chunks
+            rms = np.sqrt(np.mean(x**2))
+            if snr_threshold > 0 and rms < snr_threshold:
+                continue
+            x = peak_normalize(x)
+            x = x.astype(np.float32)[None, :, None]
             yield [x]
 
 

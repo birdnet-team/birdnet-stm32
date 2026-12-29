@@ -25,15 +25,12 @@ from birdnet_edge.conversion.split import (
 from birdnet_edge.models.runners import ChainedTFLiteRunner, TFLiteRunner, load_model_runner
 
 
-def _tiny_model(seed: int = 0, pooling: str = "gap", width: int = 16) -> tf.keras.Model:
-    """Build a small classifier with the same head shape as the DS-CNN."""
+def _tiny_model(seed: int = 0, width: int = 16) -> tf.keras.Model:
+    """Build a small classifier with the same head shape as the model."""
     tf.keras.utils.set_random_seed(seed)
     inputs = tf.keras.Input(shape=(8, 8, 4), name="input")
     x = tf.keras.layers.Conv2D(width, 3, padding="same", activation="relu", name="stem_conv")(inputs)
-    if pooling == "flatten":
-        x = tf.keras.layers.Flatten(name="flatten")(x)
-    else:
-        x = tf.keras.layers.GlobalAveragePooling2D(name="gap")(x)
+    x = tf.keras.layers.GlobalAveragePooling2D(name="gap")(x)
     x = tf.keras.layers.Dropout(0.5, name="dropout")(x)
     outputs = tf.keras.layers.Dense(6, activation="sigmoid", name="pred")(x)
     return tf.keras.Model(inputs, outputs, name="tiny")
@@ -50,17 +47,6 @@ class TestFindEmbeddingLayer:
     def test_finds_global_average_pooling(self):
         model = _tiny_model()
         assert find_embedding_layer(model) is model.get_layer("gap")
-
-    def test_finds_flatten(self):
-        model = _tiny_model(pooling="flatten")
-        assert find_embedding_layer(model) is model.get_layer("flatten")
-
-    def test_finds_custom_attention_pooling_by_name(self):
-        inputs = tf.keras.Input(shape=(4,), name="input")
-        x = tf.keras.layers.Dense(8, name="attn_pool")(inputs)
-        outputs = tf.keras.layers.Dense(2, activation="sigmoid", name="pred")(x)
-        model = tf.keras.Model(inputs, outputs)
-        assert find_embedding_layer(model).name == "attn_pool"
 
     def test_raises_without_a_pooling_layer(self):
         inputs = tf.keras.Input(shape=(4,), name="input")

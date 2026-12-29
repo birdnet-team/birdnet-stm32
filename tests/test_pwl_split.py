@@ -3,25 +3,13 @@
 import numpy as np
 import pytest
 import tensorflow as tf
+from test_builder import tiny_model
 
 from birdnet_edge.conversion.pwl_split import SPLIT_XT_MIN, can_split, split_points, split_pwl
-from birdnet_edge.models.dscnn import build_dscnn_model
 
 
-def _model(**kwargs):
-    kwargs.setdefault("raw_exposure_gain", 16.0)
-    return build_dscnn_model(
-        num_mels=16,
-        spec_width=128,
-        sample_rate=16000,
-        chunk_duration=1,
-        embeddings_size=32,
-        num_classes=3,
-        audio_frontend="raw",
-        alpha=0.25,
-        stage_widths=(32, 64, 128, 256),
-        **kwargs,
-    )
+def _model():
+    return tiny_model(num_mels=16, spec_width=128, sample_rate=16000, chunk_duration=1, embeddings_size=32)
 
 
 def _perturb(model, seed=0):
@@ -84,15 +72,13 @@ def test_split_points_reach_the_target_output():
     np.testing.assert_allclose(xt, [10 / 7, 2.0], atol=2e-3)
 
 
-def test_only_the_release_frontend_is_split():
-    assert not can_split(_model(raw_exposure_gain=1.0))  # one exposure: no mix convolution
-    assert not can_split(_model(mag_scale="none"))
-    with pytest.raises(ValueError, match="split_pwl"):
-        split_pwl(_model(mag_scale="none"))
+def test_a_falling_hinge_is_not_split():
     model = _model()
     w, b = model.get_layer("audio_frontend").mag_layer._pwl_shift_dws[0].get_weights()
     model.get_layer("audio_frontend").mag_layer._pwl_shift_dws[0].set_weights([-w, b])
     assert not can_split(model)  # a falling hinge breaks the high path's rewrite
+    with pytest.raises(ValueError, match="split_pwl"):
+        split_pwl(model)
 
 
 def test_converted_split_model_is_int8_with_float_io(tmp_path):

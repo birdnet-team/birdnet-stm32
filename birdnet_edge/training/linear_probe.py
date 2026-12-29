@@ -7,6 +7,7 @@ and requiring very little data.
 """
 
 import argparse
+import dataclasses
 import math
 import os
 
@@ -17,10 +18,9 @@ from birdnet_edge.data.dataset import (
     load_file_paths_from_directory,
 )
 from birdnet_edge.data.generator import load_dataset
-from birdnet_edge.models.frontend import normalize_frontend_name
 from birdnet_edge.models.runners import load_keras_model
 from birdnet_edge.training.config import ModelConfig
-from birdnet_edge.training.trainer import compute_hop_length, train_model
+from birdnet_edge.training.trainer import train_model
 
 
 def run_linear_probe(args: argparse.Namespace) -> None:
@@ -63,10 +63,7 @@ def run_linear_probe(args: argparse.Namespace) -> None:
     # Find the embeddings layer just before the dropout/dense head.
     embedding_layer = None
     for layer in reversed(base_model.layers):
-        if isinstance(layer, (tf.keras.layers.GlobalAveragePooling2D, tf.keras.layers.Flatten)):
-            embedding_layer = layer
-            break
-        if "gap" in layer.name:
+        if isinstance(layer, tf.keras.layers.GlobalAveragePooling2D):
             embedding_layer = layer
             break
 
@@ -92,9 +89,6 @@ def run_linear_probe(args: argparse.Namespace) -> None:
     model.summary()
 
     # Prepare data
-    audio_frontend = normalize_frontend_name(old_cfg.audio_frontend)
-    hop_length = compute_hop_length(old_cfg.sample_rate, old_cfg.chunk_duration, old_cfg.spec_width)
-
     if args.data_path_val:
         train_paths = file_paths
         val_paths, val_classes = load_file_paths_from_directory(args.data_path_val, classes=classes)
@@ -112,36 +106,25 @@ def run_linear_probe(args: argparse.Namespace) -> None:
         sample_rate=old_cfg.sample_rate,
         max_duration=args.max_duration,
         chunk_duration=old_cfg.chunk_duration,
-        spec_width=old_cfg.spec_width,
-        mel_bins=old_cfg.num_mels,
-        fft_length=old_cfg.fft_length,
-        mag_scale=old_cfg.mag_scale,
-        input_compression=old_cfg.input_compression,
     )
     train_dataset = load_dataset(
         train_paths,
         classes,
-        audio_frontend=audio_frontend,
         batch_size=args.batch_size,
         mixup_alpha=args.mixup_alpha,
         mixup_probability=args.mixup_probability,
         random_offset=True,
         snr_threshold=0.1,
-        spec_augment=args.spec_augment,
-        freq_mask_max=args.freq_mask_max,
-        time_mask_max=args.time_mask_max,
         **common_kwargs,
     )
     val_dataset = load_dataset(
         val_paths,
         classes,
-        audio_frontend=audio_frontend,
         batch_size=args.batch_size,
         mixup_alpha=0.0,
         mixup_probability=0.0,
         random_offset=False,
         snr_threshold=0.5,
-        spec_augment=False,
         **common_kwargs,
     )
 
@@ -149,26 +132,8 @@ def run_linear_probe(args: argparse.Namespace) -> None:
     val_steps = max(1, math.ceil(len(val_paths) / float(args.batch_size)))
 
     # Save updated model config for the new classes
-    new_cfg = ModelConfig(
-        sample_rate=old_cfg.sample_rate,
-        num_mels=old_cfg.num_mels,
-        spec_width=old_cfg.spec_width,
-        fft_length=old_cfg.fft_length,
-        chunk_duration=old_cfg.chunk_duration,
-        hop_length=hop_length,
-        audio_frontend=audio_frontend,
-        mag_scale=old_cfg.mag_scale,
-        input_compression=old_cfg.input_compression,
-        embeddings_size=old_cfg.embeddings_size,
-        alpha=old_cfg.alpha,
-        depth_multiplier=old_cfg.depth_multiplier,
-        head_pooling=old_cfg.head_pooling,
-        dw_kernel_size=old_cfg.dw_kernel_size,
-        stage_widths=old_cfg.stage_widths,
-        num_classes=len(classes),
-        class_names=classes,
-        frontend_trainable=old_cfg.frontend_trainable,
-        dropout_rate=args.dropout,
+    new_cfg = dataclasses.replace(
+        old_cfg, num_classes=len(classes), class_names=classes, class_logit_max=[], dropout_rate=args.dropout
     )
     out_cfg_path = os.path.splitext(args.checkpoint_path)[0] + "_probe_model_config.json"
     new_cfg.save(out_cfg_path)
