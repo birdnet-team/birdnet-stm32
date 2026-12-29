@@ -510,7 +510,9 @@ def get_args() -> argparse.Namespace:
     parser.add_argument(
         "--checkpoint_path", type=str, default="checkpoints/best_model.keras", help="Output checkpoint path (.keras)"
     )
-    parser.add_argument("--grad_clip", type=float, default=1.0, help="Max gradient norm for clipping (0 = disabled)")
+    parser.add_argument(
+        "--grad_clip", type=float, default=1.0, help="Largest gradient norm of each variable (0 = no clipping)"
+    )
     parser.add_argument(
         "--embedding_gain_cap",
         type=float,

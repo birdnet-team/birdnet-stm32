@@ -106,7 +106,7 @@ def _build_optimizer(
         name: Optimizer name ('adam', 'sgd', or 'adamw').
         learning_rate: Learning rate schedule.
         weight_decay: Weight decay factor (only used by adamw).
-        gradient_clip_norm: Max gradient norm for clipping (0 = disabled).
+        gradient_clip_norm: Largest gradient norm of each variable (0 = no clipping).
 
     Returns:
         Configured Keras optimizer.
@@ -264,7 +264,7 @@ def train_model(
         optimizer: Optimizer name ('adam', 'sgd', or 'adamw').
         weight_decay: Weight decay factor (only used by 'adamw').
         loss_fn: Optional custom loss function. Defaults to ``binary_crossentropy``.
-        gradient_clip_norm: Max gradient norm for clipping (0 = disabled).
+        gradient_clip_norm: Largest gradient norm of each variable (0 = no clipping).
         embedding_gain_cap: Largest gain of the batch norm in front of the embedding (0 = no cap).
         prepare_model: Called on the model before training, also on one a resume reloaded (training-only
             settings that the checkpoint does not carry).

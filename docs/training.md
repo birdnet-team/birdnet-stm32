@@ -245,8 +245,9 @@ Select with `--optimizer` (default `adam`):
 | `sgd` | SGD with momentum 0.9 |
 | `adamw` | AdamW with decoupled weight decay |
 
-`--weight_decay` (default 0) is used by `adamw` only. Gradients are clipped by
-global norm (`--grad_clip 1.0`; 0 disables).
+`--weight_decay` (default 0) is used by `adamw` only. The gradient of
+every variable is clipped to a norm of its own (`--grad_clip 1.0`; 0 disables), not
+the gradient of the model as a whole.
 
 At a high learning rate a few embedding channels can grow far beyond the rest.
 They set the INT8 step of the whole embedding, so the other channels lose
@@ -439,7 +440,7 @@ device. See
 | `--drop_connect` | 0.2 | Stochastic-depth rate of the EfficientNet backbones' last block, rising linearly from 0 at the first |
 | `--optimizer` | adam | `adam`, `sgd`, or `adamw` |
 | `--weight_decay` | 0.0 | Weight decay (adamw only) |
-| `--grad_clip` | 1.0 | Max gradient norm for clipping (0 = disabled) |
+| `--grad_clip` | 1.0 | Largest gradient norm of each variable (0 = no clipping) |
 | `--embedding_gain_cap` | 0 | Largest gain of the batch norm in front of the embedding, with its offset at most 0 (0 = no cap) |
 | `--field_table` | None | CSV `sample_id,site,recording` of field clips; with `--class_cap_per_epoch` they are drawn for diversity: round-robin over sites and recordings, at most `--field_share` of a class's cap |
 | `--field_share` | 0.5 | Max share of a class's per-epoch cap filled by field clips (more only when focal files cannot fill the rest) |
