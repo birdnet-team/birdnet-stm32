@@ -33,7 +33,8 @@ python reference/birdnet_tiny_reference.py \
 
 A bundle is the unpacked release zip: `*_INT8.tflite`, `*_model_config.json`
 and `*_labels.txt` are all the script reads. It needs `numpy`, `soundfile`,
-`scipy` (only to resample) and `tensorflow` or `tflite-runtime`.
+`scipy` (only to resample) and one of `ai-edge-litert`, `tflite-runtime` or
+`tensorflow`, tried in this order.
 
 ## The pipeline
 

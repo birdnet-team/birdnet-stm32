@@ -3,7 +3,7 @@
 
 This is the specification of everything between an audio file and a detection:
 what a host program or a firmware has to compute, in the order it computes it.
-It uses NumPy and SoundFile for I/O and TensorFlow Lite to run the model, and
+It uses NumPy and SoundFile for I/O and a TensorFlow Lite runtime to run the model, and
 nothing from the ``birdnet_stm32`` package, so it can be read top to bottom and
 ported to another language. Every constant comes from the bundle's
 ``*_model_config.json``; nothing is hard-coded.
@@ -46,12 +46,15 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-try:
-    import tensorflow as tf
+try:  # the small runtime is enough; full TensorFlow works too
+    from ai_edge_litert.interpreter import Interpreter
+except ImportError:
+    try:
+        from tflite_runtime.interpreter import Interpreter  # type: ignore[no-redef]
+    except ImportError:
+        import tensorflow as tf
 
-    Interpreter = tf.lite.Interpreter
-except ImportError:  # a bundle runs fine on the small runtime too
-    from tflite_runtime.interpreter import Interpreter  # type: ignore[no-redef]
+        Interpreter = tf.lite.Interpreter
 
 HERE = Path(__file__).resolve().parent
 TEST_SIGNAL = HERE / "vectors" / "test_signal.wav"
