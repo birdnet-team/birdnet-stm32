@@ -166,9 +166,13 @@ def _resolve_project_path(cfg: DeployConfig) -> Path:
 
 
 def _backup(path: Path) -> Path:
-    """Create a .bak copy of *path* if it exists.  Returns the backup path."""
+    """Create a .bak copy of *path* if it exists.  Returns the backup path.
+
+    A .bak file that is already there is the original from a run that was killed before it restored the project, and
+    *path* is a patched file: the backup stays.
+    """
     bak = path.with_suffix(path.suffix + ".bak")
-    if path.exists():
+    if path.exists() and not bak.exists():
         shutil.copy2(path, bak)
     return bak
 
@@ -709,6 +713,7 @@ def compare_board_host(
     tolerance: float,
     detection_threshold: float = 0.5,
     truth: dict[str, str] | None = None,
+    errors: int = 0,
 ) -> dict:
     """Check that the board reports the same detections as the host.
 
@@ -724,6 +729,9 @@ def compare_board_host(
 
     Score differences above ``tolerance`` that change neither are flagged
     ``drift`` but do not fail the file. A broken model fails on top-1.
+
+    ``errors`` is the number of files the firmware skipped or failed on. It lists nothing for them, which can look like
+    a tie, so any error fails the comparison.
 
     Returns:
         Dict with per-file ``rows``, ``passed``, and summary counts.
@@ -779,7 +787,8 @@ def compare_board_host(
     with_truth = [row for row in rows if row["true_label"]]
     return {
         "rows": rows,
-        "passed": bool(rows) and all(row["ok"] for row in rows),
+        "passed": bool(rows) and not errors and all(row["ok"] for row in rows),
+        "errors": errors,
         "files": len(rows),
         "agreeing": sum(row["ok"] for row in rows),
         "top1_matches": sum(row["agreement"] == "match" for row in rows),
@@ -806,6 +815,8 @@ def print_parity(parity: dict) -> None:
         print(
             f"  {row['file']:<16} {board:<28} {host:<28} {row['max_score_diff']:7.4f}  {flag:<18} {row['true_label']}"
         )
+    if parity["errors"]:
+        print(f"\n  The firmware skipped or failed on {parity['errors']} file(s): see the UART output")
     verdict = "PASS" if parity["passed"] else "FAIL"
     print(
         f"\n  PARITY {verdict}: {parity['agreeing']}/{parity['files']} files agree "
@@ -981,6 +992,7 @@ def run_board_test(cfg: BoardTestConfig) -> dict:
             tolerance=tolerance,
             detection_threshold=cfg.detection_threshold,
             truth=load_truth(cfg.host_audio_dir),
+            errors=parsed["errors"],
         )
         if unprocessed:
             parity["passed"] = False

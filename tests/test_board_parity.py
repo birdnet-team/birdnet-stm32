@@ -8,6 +8,8 @@ import numpy as np
 import pytest
 
 from birdnet_edge.deploy.board_test import (
+    _backup,
+    _restore,
     compare_board_host,
     firmware_top_k,
     load_truth,
@@ -108,6 +110,26 @@ class TestCompareBoardHost:
     def test_unknown_board_label_is_an_error(self):
         with pytest.raises(ValueError, match="does not have"):
             _compare([_board("F1.WAV", ("zebra", 0.9))], {"F1.WAV": np.zeros(4)})
+
+
+def test_a_file_the_firmware_skipped_fails_the_comparison():
+    """It lists nothing for the file, and the host's best score is low enough for a tie."""
+    lines = ["[1/2] A.WAV", "  [SKIP] Read error", "[2/2] B.WAV", "    [1] b: 90.0%", "=== DONE ==="]
+    parsed = parse_serial_output([*lines, "Processed: 1 / 2 files (1 errors)"], LABELS)
+    host = {"A.WAV": np.array([0.05, 0, 0, 0]), "B.WAV": np.array([0, 0.9, 0, 0])}
+    parity = _compare(parsed["results"], host, errors=parsed["errors"])
+    assert all(row["ok"] for row in parity["rows"]) and not parity["passed"]
+    assert _compare(parsed["results"], host)["passed"]
+
+
+def test_the_original_survives_a_killed_run(tmp_path):
+    path = tmp_path / "hal_conf.h"
+    path.write_text("original")
+    for _ in range(2):  # the first run is killed before it restores the project
+        backup = _backup(path)
+        path.write_text("patched")
+    _restore(backup)
+    assert path.read_text() == "original" and not backup.exists()
 
 
 def test_load_truth_reads_the_sd_card_manifest(tmp_path):
