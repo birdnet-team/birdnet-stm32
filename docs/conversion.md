@@ -46,7 +46,8 @@ flowchart TD
 
 The conversion writes to a temporary file. The final `.tflite` appears only
 after validation passes, so a failed conversion leaves no model behind. The
-checkpoint is only read.
+checkpoint is only read. An `--output_path` whose files would replace the
+checkpoint or its config is refused.
 
 ## Validation metrics
 

@@ -578,6 +578,10 @@ def main():
 
     if not args.output_path:
         args.output_path = os.path.splitext(args.checkpoint_path)[0] + "_quantized.tflite"
+    base = os.path.splitext(args.output_path)[0]
+    for source, written in ((args.checkpoint_path, "_logit.keras"), (args.model_config, "_model_config.json")):
+        if os.path.realpath(source) == os.path.realpath(base + written):
+            raise SystemExit(f"--output_path {args.output_path} would write over {source}: choose another name")
     os.makedirs(os.path.dirname(os.path.abspath(args.output_path)), exist_ok=True)
 
     # Load model

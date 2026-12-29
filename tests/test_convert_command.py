@@ -62,8 +62,12 @@ def test_the_files_of_a_conversion(workspace):
 def test_a_failed_gate_leaves_the_checkpoint_and_no_model(workspace):
     path, run = workspace
     before = (path / "m.keras").read_bytes()
+    config = (path / "m_model_config.json").read_bytes()
+    with pytest.raises(SystemExit, match="would write over"):
+        run("--data_path_train", "train", "--output_path", "m.tflite")
+    assert (path / "m_model_config.json").read_bytes() == config
     with pytest.raises(RuntimeError, match="quality check failed: mean cosine"):
-        run("--data_path_train", "train", "--output_path", "m.tflite", "--min_cosine_sim", "1.1")
+        run("--data_path_train", "train", "--output_path", "q.tflite", "--min_cosine_sim", "1.1")
     assert (path / "m.keras").read_bytes() == before
     assert not list(path.glob("*.tflite")) and not list(path.glob("*logit*"))
 
