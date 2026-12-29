@@ -1,13 +1,14 @@
 """Tests for the feeder process that assembles training batches in shared memory."""
 
 import os
+import random
 import time
 
 import numpy as np
 import pytest
 import soundfile as sf
 
-from birdnet_edge.data.feeder import BatchFeeder, chunk_layout
+from birdnet_edge.data.feeder import BatchFeeder, _create_worker_pool, _terminate_worker_pool, chunk_layout
 from birdnet_edge.data.generator import _worker_config, load_dataset
 
 SR = 8000
@@ -126,6 +127,28 @@ class TestBatchFeeder:
             feeder.close()
 
 
+def _first_draw(_):
+    time.sleep(0.05)
+    return os.getpid(), float(np.random.uniform())
+
+
+def test_every_worker_draws_its_own_random_numbers():
+    def first_draws(seed):
+        random.seed(seed)
+        pool = _create_worker_pool(3, {"classes": ["a"]})
+        try:
+            draws = {}
+            for pid, value in pool.map(_first_draw, range(12), chunksize=1):
+                draws.setdefault(pid, value)
+            return set(draws.values())
+        finally:
+            _terminate_worker_pool(pool)
+
+    first = first_draws(1)
+    assert len(first) == 3
+    assert first != first_draws(2)
+
+
 def test_load_dataset_matches_in_process_batches(tmp_path):
     """The feeder path delivers the same batch structure and label contract as the serial one."""
     paths, classes = _one_file_per_class(tmp_path)
@@ -148,7 +171,7 @@ def test_load_dataset_matches_in_process_batches(tmp_path):
 _HANGUP_CHILD = """
 import os, sys, time
 import numpy as np, soundfile as sf
-from birdnet_edge.data.feeder import BatchFeeder, chunk_layout
+from birdnet_edge.data.feeder import BatchFeeder, _create_worker_pool, _terminate_worker_pool, chunk_layout
 from birdnet_edge.data.generator import _worker_config
 
 if __name__ == "__main__":

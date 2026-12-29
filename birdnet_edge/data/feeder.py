@@ -67,11 +67,15 @@ def _pool_context():
 
 
 def _create_worker_pool(num_workers: int, worker_cfg: dict) -> mp.pool.Pool:
-    """Create a worker pool with the project's standard settings."""
+    """Create a worker pool with the project's standard settings.
+
+    Every worker gets its own NumPy random state, drawn from this process's ``random``. The forkserver would
+    otherwise hand all of them the same one, and they would draw the same crop offsets in the same order.
+    """
     return _pool_context().Pool(
         num_workers,
         initializer=_init_worker,
-        initargs=(worker_cfg,),
+        initargs=(dict(worker_cfg, seed=random.getrandbits(64)),),
         # Workers live for the whole run. Recycling them every 100 files cost more
         # than the files did (~0.5 s to re-open the teacher cache against ~5 ms a
         # file) and capped the loader at ~10 batches/s; a worker's private memory

@@ -6,6 +6,7 @@ small single-threaded process instead of a fork of the TensorFlow trainer.
 """
 
 import contextlib
+import multiprocessing
 import signal
 from multiprocessing import shared_memory
 from pathlib import Path
@@ -131,6 +132,8 @@ def _init_worker(cfg: dict) -> None:
         threadpool_limits(1)
     global _worker_cfg, _teacher, _aux, _arena, _arena_shm  # noqa: PLW0603
     _worker_cfg = cfg
+    if "seed" in cfg:  # a pool's worker; the in-process loader keeps the process's own random state
+        np.random.seed([cfg["seed"] >> 32, cfg["seed"] & 0xFFFFFFFF, *multiprocessing.current_process()._identity])
     arena = cfg.get("arena")  # (shared-memory name, cells, layout) from the feeder
     if arena is not None:
         name, n_cells, layout = arena
