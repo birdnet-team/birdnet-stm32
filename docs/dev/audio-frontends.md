@@ -33,7 +33,9 @@ flowchart LR
   content and holds the sum at four more bits below that. A learned 1×1
   convolution mixes the two per band, initialized to `low + 0.5 · high`: a knee
   compressor built from the clamp.
-- The input is limited to fewer than 65,536 samples.
+- The STM32N6 takes fewer than 65,536 input samples. The weights fit any length;
+  an input of another length than the chunk gives as many groups of 32 frames as it
+  holds, at the same hop.
 
 Two invariants of the geometry, both covered by tests:
 

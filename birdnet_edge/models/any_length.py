@@ -1,0 +1,118 @@
+"""The trained network on inputs of any length.
+
+The frontend and the backbone are convolutional, so their weights fit every input length. Only the pooling depends on
+it. Up to ``ONE_MEAN_UP_TO_S`` seconds the embedding is the mean over the whole feature map. A longer input is pooled
+over stretches as long as the model's chunk, every half chunk, with the last one aligned to the end; each stretch gives
+an embedding and a score vector. One mean over a long input would dilute a single call.
+"""
+
+from __future__ import annotations
+
+import tensorflow as tf
+
+from birdnet_edge.models.frontend import AudioFrontendLayer
+
+ONE_MEAN_UP_TO_S = 3.0
+
+
+class MapGeometry:
+    """Feature-map frames of an input, and the stretches they are pooled over, for one model.
+
+    Args:
+        frontend: The model's audio frontend.
+        map_frames: Time frames of the feature map in front of the pooling, at the chunk length.
+
+    Raises:
+        ValueError: The chunk length gives other frames through the any-length path than through the model.
+    """
+
+    def __init__(self, frontend: AudioFrontendLayer, map_frames: int):
+        self.frontend = frontend
+        self.stretch = int(map_frames)
+        self.step = max(1, self.stretch // 2)
+        self.reduction = frontend.spec_width // self.stretch
+        chunk = int(frontend.sample_rate * frontend.chunk_duration)
+        if frontend.frames_at(chunk) != frontend.spec_width or self.reduction * self.stretch != frontend.spec_width:
+            raise ValueError(
+                f"{frontend.spec_width} frames do not fill a chunk of {frontend.chunk_duration:g} s in whole feature-map "
+                "frames, so the model has no equivalent at other input lengths (448 frames fill 2.5 s at 24 kHz)"
+            )
+        self.one_mean = max(self.stretch, self.frames(int(frontend.sample_rate * ONE_MEAN_UP_TO_S)))
+
+    @classmethod
+    def of(cls, model: tf.keras.Model) -> MapGeometry:
+        """The geometry of a model built by ``build_model`` (or of a training wrapper around one)."""
+        return cls(model.get_layer("audio_frontend"), model.get_layer("gap").input.shape[2])
+
+    def frames(self, samples: int) -> int:
+        """Feature-map frames of an input of ``samples`` samples."""
+        return self.frontend.frames_at(samples) // self.reduction
+
+    def stretch_starts(self, samples: int) -> list[float]:
+        """Start of every stretch in an input of ``samples`` samples, in seconds; ``[0.0]`` for one mean over all.
+
+        A stretch covers one chunk of audio from there.
+        """
+        width = self.frames(samples)
+        if width <= self.one_mean:
+            return [0.0]
+        last = width - self.stretch
+        starts = [min(f, last) for f in range(0, last + self.step, self.step)]
+        rate = self.frontend.sample_rate
+        frame = self.reduction * self.frontend.geom.hop / rate
+        latest = samples / rate - self.frontend.chunk_duration
+        return [min(f * frame, latest) for f in starts]
+
+
+class StretchPooling(tf.keras.layers.Layer):
+    """Feature map ``[B, F, W, C]`` to the mean over each stretch, ``[B * stretches, C]``, in float32.
+
+    Args:
+        stretch: Frames of one stretch.
+        step: Frames between the starts of two stretches.
+        one_mean: Widest map that is pooled as a whole.
+    """
+
+    def __init__(self, stretch: int, step: int, one_mean: int, name: str = "stretch_pooling", **kwargs):
+        super().__init__(name=name, dtype="float32", **kwargs)
+        self.stretch, self.step, self.one_mean = int(stretch), int(step), int(one_mean)
+
+    def call(self, x):
+        """Average over the bands, then over every stretch of the time axis."""
+        width = tf.shape(x)[2]
+        long = width > self.one_mean
+        last = tf.maximum(width - self.stretch, 0)
+        starts = tf.minimum(tf.range(0, tf.where(long, last + self.step, 1), self.step), last)
+        size = tf.where(long, self.stretch, width)
+        frame = tf.range(width)[None, :]
+        inside = tf.cast((frame >= starts[:, None]) & (frame < starts[:, None] + size), tf.float32)
+        pooled = tf.einsum("sw,bwc->bsc", inside / tf.cast(size, tf.float32), tf.reduce_mean(x, axis=1))
+        return tf.reshape(pooled, [-1, x.shape[-1]])
+
+    def compute_output_shape(self, input_shape):
+        """The number of rows depends on the input length."""
+        return (None, input_shape[-1])
+
+    def get_config(self):
+        """Return a serializable configuration dict."""
+        return {**super().get_config(), "stretch": self.stretch, "step": self.step, "one_mean": self.one_mean}
+
+
+def any_length_network(model: tf.keras.Model) -> tf.keras.Model:
+    """``model`` on ``[B, samples, 1]`` with any number of samples, sharing its layers and weights.
+
+    Returns:
+        A model with the outputs ``(scores [B * stretches, classes], embeddings [B * stretches, channels])``, the
+        stretches of one input in consecutive rows. At the chunk length both equal those of ``model``.
+    """
+    geometry = MapGeometry.of(model)
+    frontend, gap = geometry.frontend, model.get_layer("gap")
+    audio = tf.keras.Input((None, 1), name="audio")
+    new = {id(frontend.output): frontend(audio)}
+    layers = model.layers
+    for layer in layers[layers.index(frontend) + 1 : layers.index(gap)]:
+        inputs = [new[id(t)] for t in layer._inbound_nodes[0].input_tensors]  # noqa: SLF001
+        new[id(layer.output)] = layer(inputs if len(inputs) > 1 else inputs[0])
+    embedding = StretchPooling(geometry.stretch, geometry.step, geometry.one_mean)(new[id(gap.input)])
+    scores = model.get_layer("pred")(model.get_layer("dropout")(embedding))
+    return tf.keras.Model(audio, [scores, embedding], name="any_length")

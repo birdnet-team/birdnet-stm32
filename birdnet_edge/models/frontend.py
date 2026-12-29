@@ -92,6 +92,10 @@ MEL_FMIN_HZ = 150.0
 # Width of the per-band temporal lowpass applied after the modulus.
 SMOOTH_TAPS = 5
 
+# An input of another length than the chunk gives as many whole groups of this many frames as it holds: the time
+# reduction of the backbone, so that no feature-map frame is computed from padding.
+FRAME_GROUP = 32
+
 
 def _hann_depthwise_init(shape, dtype=None):
     """Initialize a depthwise temporal kernel to a normalized Hann window."""
@@ -242,6 +246,9 @@ class AudioFrontendLayer(layers.Layer):
     The filterbank is fixed (never trained); the smoother, the exposure mix, the
     band normalization and the magnitude curve are learned.
 
+    The weights do not depend on the input length. An input of another length than
+    ``chunk_duration`` gives ``frames_at(samples)`` frames at the same hop.
+
     Args:
         mel_bins: Number of bands.
         spec_width: Number of output frames.
@@ -334,6 +341,11 @@ class AudioFrontendLayer(layers.Layer):
         )
 
         self.mag_layer = MagnitudeScalingLayer(channels=self.calib_channels, name=f"{name}_mag")
+
+    def frames_at(self, samples):
+        """Output frames of an input of ``samples`` samples (an int or a tensor) that is not the chunk length."""
+        frames = (samples // self.geom.fold - self.geom.kernel) // self.geom.stride + 1
+        return frames // FRAME_GROUP * FRAME_GROUP
 
     def filterbank_convs(self) -> list[layers.Conv2D]:
         """Every convolution the filterbank is emitted as, in graph order."""
@@ -479,18 +491,24 @@ class AudioFrontendLayer(layers.Layer):
     def call(self, inputs, training=None):
         """Fold the waveform, run the filterbank, take the envelope and calibrate: ``[B, T, 1]`` to ``[B, mel, W, 1]``."""
         g = self.geom
+        if inputs.shape[1] == self._T:
+            folds, frames, width = g.crop // g.fold, g.frames, self.spec_width
+        else:
+            samples = tf.shape(inputs)[1]
+            folds, width = samples // g.fold, self.frames_at(samples)
+            frames = (folds - g.kernel) // g.stride + 1  # all of them: the smoother reads past the last one kept
         # Reinterpret the waveform as `fold` interleaved channels. Free in NHWC
         # (same contiguous bytes), and it is what lets the convolution run at
         # stride 2, the only stride the NPU takes, while the effective hop
         # stays at `g.hop` samples.
-        y = tf.reshape(inputs[:, : g.crop, :], [-1, 1, g.crop // g.fold, g.fold])
+        y = tf.reshape(inputs[:, : folds * g.fold, :], [-1, 1, folds, g.fold])
 
         # Sum of convolutions over a partition of the kernel's taps. Exactly the
         # full filterbank, but no partial convolution accumulates more than one
         # `fold` of taps, which is what the NPU computes correctly.
         def _part(i):
             # Kernel row i: folded frames i, i + stride, ...
-            return y[:, :, i : i + g.stride * (g.frames - 1) + 1, :]
+            return y[:, :, i : i + g.stride * (frames - 1) + 1, :]
 
         # Each partial convolution output is its own INT8 tensor in the
         # converted graph, so it is a quantization boundary here too. QAT
@@ -512,7 +530,7 @@ class AudioFrontendLayer(layers.Layer):
         im = self._quantized_activation(f"{self.name}_fb_im", total[:, :, :, m:])
 
         mag = self._calibrate(self._band_envelope(re, im), training)
-        mag = mag[:, :, : self.spec_width, :]
+        mag = mag[:, :, :width, :]
         out = tf.transpose(mag, [0, 3, 2, 1])  # [B,mel,W,1]
         if training and self.train_spec_augment:
             out = spec_augment_tf(out, *self.train_spec_augment)
@@ -550,8 +568,10 @@ class AudioFrontendLayer(layers.Layer):
         return self._quantized_activation(f"{self.name}_magnitude", a + b)
 
     def compute_output_shape(self, input_shape):
-        """Return static output shape: (batch, mel_bins, spec_width, 1)."""
-        return (input_shape[0], self.mel_bins, self.spec_width, 1)
+        """Return static output shape: (batch, mel_bins, frames, 1)."""
+        samples = input_shape[1]
+        frames = self.spec_width if samples == self._T else None if samples is None else self.frames_at(samples)
+        return (input_shape[0], self.mel_bins, frames, 1)
 
     @classmethod
     def from_config(cls, config):
