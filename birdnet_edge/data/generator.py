@@ -23,6 +23,7 @@ from birdnet_edge.data.feeder import (  # noqa: F401  (ClassCappedPasses is re-e
     _create_worker_pool,
     _terminate_worker_pool,
     chunk_layout,
+    gather,
     sample_stream,
 )
 from birdnet_edge.data.worker import _init_worker, _process_file, set_arena
@@ -49,6 +50,8 @@ def mixup_batch(
     without a positive label pair with anything. A sample always qualifies as its own partner, so
     one with no plausible partner in the batch stays (nearly) unmixed.
 
+    Labels may have an axis over the stretches of a sample, ``[B, stretches, C]``: the max is then taken per stretch.
+
     Returns:
         ``(samples, labels, mixed)``: ``mixed`` is a float32 ``[B]`` mask of the replaced samples
         (the teacher embedding of such a chunk no longer describes its audio).
@@ -62,8 +65,9 @@ def mixup_batch(
     if cooccurrence is None:
         partners = tf.random.uniform([n, 2], maxval=b, dtype=tf.int32)
     else:
-        primary = tf.argmax(labels, axis=1, output_type=tf.int32)
-        labelled = tf.reduce_max(labels, axis=1) > 0
+        present = labels if labels.shape.rank == 2 else tf.reduce_max(labels, axis=1)  # anywhere in the sample
+        primary = tf.argmax(present, axis=1, output_type=tf.int32)
+        labelled = tf.reduce_max(present, axis=1) > 0
         ok = tf.gather(tf.gather(cooccurrence, tf.gather(primary, chosen)), primary, axis=1) > 0  # [n, B]
         ok = ok | ~(tf.gather(labelled, chosen)[:, None] & labelled[None, :])
         partners = tf.random.categorical(tf.where(ok, 0.0, -1e9), 2, dtype=tf.int32)
@@ -75,9 +79,10 @@ def mixup_batch(
     extra = tf.ones([tf.rank(samples) - 1], tf.int32)
     blend = tf.reduce_sum(tf.reshape(gains, tf.concat([[n, 3], extra], 0)) * tf.gather(samples, sources), axis=1)
     gathered = tf.gather(labels, sources)
-    merged = tf.reduce_max(gathered * active[:, :, None], axis=1)
+    active = active[:, :, None] if labels.shape.rank == 2 else active[:, :, None, None]
+    merged = tf.reduce_max(gathered * active, axis=1)
     # A class one source does not know (target -1) stays unknown in the mix unless another source has it present.
-    unknown = tf.reduce_any((gathered < 0) & (active[:, :, None] > 0), axis=1)
+    unknown = tf.reduce_any((gathered < 0) & (active > 0), axis=1)
     merged = tf.where(unknown & (merged < 0.5), -1.0, merged)
     return (
         tf.tensor_scatter_nd_update(samples, chosen[:, None], blend),
@@ -186,6 +191,8 @@ def _worker_config(
         "teacher_embeddings": teacher_embeddings,
         "label_sidecar": kwargs.get("label_sidecar") or {},
         "aux_table": str(kwargs["aux_table"]) if kwargs.get("aux_table") else None,
+        # Several input lengths: (seconds, samples, stretch starts) each, instead of the one above.
+        "lengths": [(p.seconds, p.samples, p.starts) for p in kwargs.get("input_lengths") or []],
     }
 
     return worker_cfg, sample_shape
@@ -260,8 +267,13 @@ def load_dataset(
         ``teacher_embeddings``) the labels are ``(labels, teacher_embedding,
         valid, aux, aux_valid)``: float32 ``[B, 5]`` location/date targets and
         ``[B, 2]`` flags (location known, date known), zeroed for mixed chunks.
+
+        ``input_lengths`` (a list of ``birdnet_edge.training.input_lengths.InputLength``) draws one of them for
+        every batch: the inputs are ``[B, samples, 1]``, and the labels have one row per stretch of every chunk,
+        ``[B * stretches, C]`` and so on.
     """
     worker_cfg, sample_shape = _worker_config(classes, max_chunks_per_file, **kwargs)
+    input_lengths = kwargs.get("input_lengths") or []
     cd = worker_cfg["cd"]
     num_classes = worker_cfg["num_classes"]
     teacher_embeddings = worker_cfg["teacher_embeddings"]
@@ -289,8 +301,9 @@ def load_dataset(
     loader_control = kwargs.get("loader_control")
     file_task_timeout_s = float(kwargs.get("file_task_timeout_s", max(120.0, cd * 10.0)))
 
+    mean_shape = (int(sum(p.share * p.samples for p in input_lengths)), 1) if input_lengths else sample_shape
     reservoir_high, reservoir_low = _compute_reservoir_limits(
-        sample_shape=sample_shape,
+        sample_shape=mean_shape,
         num_classes=num_classes,
         batch_size=batch_size,
         loader_buffer_mb=loader_buffer_mb,
@@ -313,8 +326,12 @@ def load_dataset(
         per_recording=int(kwargs.get("field_per_recording", 2)),
         set_cap=int(kwargs.get("field_set_cap", 0) or 0),
         empty_cap=int(kwargs.get("field_empty_cap", 0) or 0),
+        length_shares=[p.share for p in input_lengths] or None,
     )
-    layout = chunk_layout(sample_shape, num_classes, embedding_dim, aux_dim)
+    stretches = max((len(p.starts) for p in input_lengths), default=0)
+    if input_lengths:
+        sample_shape = (max(p.samples for p in input_lengths), 1)
+    layout = chunk_layout(sample_shape, num_classes, embedding_dim, aux_dim, stretches)
 
     def _report(key, value):
         if isinstance(loader_control, dict):
@@ -338,14 +355,16 @@ def load_dataset(
                 feeder.close()
         else:
             n_cells = reservoir_high + 2 * batch_size + max_chunks_per_file  # every batch is given back at once
+            if input_lengths:
+                n_cells += reservoir_high  # chunks that wait for a batch of their length
             arena = [np.empty((n_cells, *shape), dtype) for shape, dtype in layout]
             cells = CellPool(n_cells)
             set_arena(arena)
             stream = sample_stream(**stream_kwargs, cells=cells, report=_report)
             try:
                 while True:
-                    index = np.asarray([next(stream) for _ in range(batch_size)])
-                    batch = [column[index] for column in arena]
+                    index = [next(stream) for _ in range(batch_size)]
+                    batch = gather(arena, index, worker_cfg["lengths"])
                     cells.give(index)
                     yield _structure(batch)
             finally:
@@ -360,19 +379,22 @@ def load_dataset(
             return x, (y, emb.astype(np.float32), valid)
         return columns[0], columns[1]
 
-    label_sig = tf.TensorSpec(shape=(batch_size, num_classes), dtype=tf.float32)
+    # With several input lengths, a batch has one of them, and one label row per stretch of every chunk.
+    rows = (None,) if input_lengths else ()
+    label_sig = tf.TensorSpec(shape=(batch_size, *rows, num_classes), dtype=tf.float32)
     if teacher_embeddings:
         label_sig = (
             label_sig,
-            tf.TensorSpec(shape=(batch_size, embedding_dim), dtype=tf.float32),
-            tf.TensorSpec(shape=(batch_size,), dtype=tf.float32),
+            tf.TensorSpec(shape=(batch_size, *rows, embedding_dim), dtype=tf.float32),
+            tf.TensorSpec(shape=(batch_size, *rows), dtype=tf.float32),
         )
     if aux:
         label_sig = label_sig + (
             tf.TensorSpec(shape=(batch_size, aux_dim), dtype=tf.float32),
             tf.TensorSpec(shape=(batch_size, 2), dtype=tf.float32),
         )
-    output_sig = (tf.TensorSpec(shape=(batch_size, *sample_shape), dtype=tf.float32), label_sig)
+    samples = None if input_lengths else sample_shape[0]
+    output_sig = (tf.TensorSpec(shape=(batch_size, samples, 1), dtype=tf.float32), label_sig)
 
     dataset = tf.data.Dataset.from_generator(_batched, output_signature=output_sig)
 
@@ -391,7 +413,7 @@ def load_dataset(
                 return mixed_s, mixed_l
             # A mixed chunk no longer sounds like the window its embedding came from,
             # nor was it recorded at one place and date.
-            out = (mixed_l, emb, valid * (1.0 - mixed))
+            out = (mixed_l, emb, valid * (1.0 - (mixed[:, None] if input_lengths else mixed)))
             if aux:
                 out = out + (aux_t, aux_v * (1.0 - mixed)[:, None])
             return mixed_s, out
@@ -412,6 +434,21 @@ def load_dataset(
             return coded, tuple(labels) + (samples,)
 
         dataset = dataset.map(_apply_opus, num_parallel_calls=4)
+
+    if input_lengths:
+
+        def _one_row_per_stretch(samples, labels):
+            """The network's rows: the stretches of a chunk one after the other."""
+            if not teacher_embeddings:
+                return samples, tf.reshape(labels, [-1, num_classes])
+            y, emb, valid, *per_chunk = labels
+            n = tf.shape(y)[1]
+            if aux:
+                per_chunk[:2] = [tf.repeat(column, n, axis=0) for column in per_chunk[:2]]
+            rows = (tf.reshape(y, [-1, num_classes]), tf.reshape(emb, [-1, embedding_dim]), tf.reshape(valid, [-1]))
+            return samples, (*rows, *per_chunk)
+
+        dataset = dataset.map(_one_row_per_stretch, num_parallel_calls=tf.data.AUTOTUNE)
 
     dataset = dataset.prefetch(max(1, prefetch_batches))
     return dataset

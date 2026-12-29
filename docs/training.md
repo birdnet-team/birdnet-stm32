@@ -109,6 +109,35 @@ N6-B0 runs at 128 bands (`--num_mels`) into a 1,280-channel top convolution
   Strides other than 1 and 2 are refused. The strides and the channel counts
 follow from the [limits of the STM32N6](platforms/stm32n6/limits.md).
 
+## Input lengths
+
+The weights of the model fit inputs of any length. `--input_lengths` trains on
+several lengths, each with its share of the batches:
+
+```bash
+--input_lengths 1.25:0.06,2:0.14,2.5:0.35,3:0.30,5:0.12,7:0.02,10:0.01
+```
+
+Every batch has one length, drawn at random with the shares. A recording goes
+through the network in one pass, peak-normalized once.
+
+| Length | Embedding | Target |
+|---|---|---|
+| Up to 3 s | Mean over the whole input | One, from the teacher window nearest the input |
+| Above 3 s | Mean over each 2.5 s stretch, one every 1.2 s, the last one at the end of the input | One per stretch, from the teacher window nearest the stretch |
+
+- The loss is the mean over all targets of a batch, so batches of every length
+  weigh the same.
+- Recordings are not padded. One that is too short for the length it was drawn
+  for goes into a batch of a shorter length, and another recording takes its
+  place. Every recording of an epoch is still used once, so the classes keep
+  their shares. A class with only short recordings has no long inputs. A
+  recording shorter than every length is replaced by another one of its class.
+- The saved model, checkpoint selection and all later steps use
+  `--chunk_duration`.
+- GPU time and memory grow in proportion to the length. The shares above take
+  20% more compute per epoch than 2.5 s alone.
+
 ## Training options
 
 ### Data augmentation
@@ -348,6 +377,7 @@ device. See
 | `--num_mels` | 128 | Number of frontend bands |
 | `--spec_width` | 448 | Frames per chunk |
 | `--chunk_duration` | 2.5 | Chunk duration (seconds) |
+| `--input_lengths` | the chunk duration | Input lengths and their shares of the batches, `seconds:share,...`; the shares sum to 1 (see [Input lengths](#input-lengths)). Not with `--distill_from` or `--num_workers 0` |
 | `--max_duration` | 60 | Max seconds to load per file |
 | `--embeddings_size` | 1280 | Embedding channels before the head |
 | `--backbone` | efficientnet_b0_n6 | `efficientnet_b0_n6` or `efficientnet_b0_n6w` (see [Model architecture](#model-architecture)) |

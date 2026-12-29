@@ -23,6 +23,7 @@ import signal
 import sys
 import time
 import traceback
+from collections import deque
 from collections.abc import Callable, Iterator
 from itertools import count
 from multiprocessing import shared_memory
@@ -31,7 +32,7 @@ from typing import Any
 import numpy as np
 
 from birdnet_edge.data.species import NOISE_CLASSES
-from birdnet_edge.data.worker import _init_worker, _process_into, arena_bytes, arena_columns
+from birdnet_edge.data.worker import _init_worker, _process_into, _process_length_into, arena_bytes, arena_columns
 
 # How long the feeder waits for a worker result before it looks for freed cells again.
 _POOL_POLL_INTERVAL_S = 0.01
@@ -40,6 +41,10 @@ _POOL_POLL_INTERVAL_S = 0.01
 _BATCHES_AHEAD = 8
 # A class below the per-epoch floor repeats its drawn files at most this many times in one pass.
 FLOOR_MAX_REPEAT = 3
+# Other files of its class tried in place of a recording that is too short for every input length.
+_REPLACE_TRIES = 3
+# Passes over the files without one recording long enough for the next batch before training stops with an error.
+_MAX_DRY_PASSES = 3
 
 # How often the feeder checks its files in flight for a timeout.
 _TIMEOUT_CHECK_S = 1.0
@@ -298,16 +303,145 @@ class ClassCappedPasses:
         return out
 
 
-def chunk_layout(sample_shape: tuple[int, ...], num_classes: int, embedding_dim: int = 0, aux_dim: int = 0):
+def chunk_layout(
+    sample_shape: tuple[int, ...], num_classes: int, embedding_dim: int = 0, aux_dim: int = 0, stretches: int = 0
+):
     """Shape and dtype of each element of a chunk: sample, label and, with teacher embeddings,
     the float16 embedding and its valid flag, and with auxiliary targets, those and their two
-    valid flags (the worker's tuple)."""
-    layout = [(tuple(sample_shape), "float32"), ((num_classes,), "float32")]
+    valid flags (the worker's tuple).
+
+    With several input lengths, ``sample_shape`` is that of the longest and ``stretches`` its number of
+    stretches: the label, the embedding and its flag have one row per stretch, and the index of the
+    length follows as the last element."""
+    rows = (stretches,) if stretches else ()
+    layout = [(tuple(sample_shape), "float32"), ((*rows, num_classes), "float32")]
     if embedding_dim:
-        layout += [((embedding_dim,), "float16"), ((), "float32")]
+        layout += [((*rows, embedding_dim), "float16"), (rows, "float32")]
     if aux_dim:
         layout += [((aux_dim,), "float32"), ((2,), "float32")]
+    if stretches:
+        layout.append(((), "int32"))
     return layout
+
+
+def gather(columns: list[np.ndarray], cells, lengths=None) -> list[np.ndarray]:
+    """Copies of a batch's cells, one array per column.
+
+    With several input lengths (``worker_cfg["lengths"]``) the batch has one of them; the arrays are cut to its samples
+    and stretches, and the column with its index is left out.
+    """
+    index = np.asarray(cells)
+    if not lengths:
+        return [column[index] for column in columns]
+    _seconds, samples, stretches = lengths[int(columns[-1][index[0]])]
+    x, *rest = columns[:-1]
+    per_stretch, per_chunk = rest[:3], rest[3:]
+    return [
+        x[index, :samples],
+        *(column[index, : len(stretches)] for column in per_stretch),
+        *(column[index] for column in per_chunk),
+    ]
+
+
+class LengthPlan:
+    """The input length of every batch, and the length each file is drawn at.
+
+    Batch lengths are drawn at random with the shares, ahead of time. A file is drawn for the first batch that still
+    lacks chunks. When it is too short, the worker takes another length for it, drawn with the shares among those the
+    file holds, the chunk joins a later batch of that length, and the next file takes the open place. So every file of
+    a pass is trained once, whatever its length, and the class balance of the pass stays as drawn. What the class
+    balance cannot give is a long input from a class that only has short recordings.
+
+    Args:
+        shares: Share of the batches per length.
+        batch_size: Chunks per batch.
+        ahead: Batches planned ahead. At most as many chunks again wait for batches that are not planned yet.
+        rng: Random generator of the batch lengths.
+    """
+
+    def __init__(self, shares: list[float], batch_size: int, ahead: int, rng: random.Random):
+        self.shares = list(shares)
+        self.batch_size = int(batch_size)
+        self.ahead = max(1, int(ahead))
+        self.rng = rng
+        self.batches: deque[int] = deque()
+        self.ready: list[list[int]] = [[] for _ in shares]  # cells of the chunks, per length
+        self.pending = [0] * len(shares)  # chunks on their way, per length
+        # Since the start of the pass: chunks per length, files drawn at another length, files replaced or left out.
+        self.drawn = [0] * len(shares)
+        self.moved = self.replaced = self.dropped = self.dry = 0
+        self._fallback_rng = random.Random(rng.getrandbits(64))
+        while len(self.batches) < self.ahead:
+            self._plan()
+
+    def _plan(self) -> None:
+        self.batches.append(self.rng.choices(range(len(self.shares)), weights=self.shares)[0])
+
+    def _waiting(self) -> int:
+        """Chunks beyond the places of the planned batches."""
+        places = [self.batches.count(k) * self.batch_size for k in range(len(self.shares))]
+        return sum(max(0, len(self.ready[k]) + self.pending[k] - n) for k, n in enumerate(places))
+
+    def order(self) -> list[int] | None:
+        """The lengths to try for the next file, or ``None`` when every planned batch is covered."""
+        have = [len(cells) + n for cells, n in zip(self.ready, self.pending, strict=True)]
+        for want in self.batches:
+            have[want] -= self.batch_size
+            if have[want] < 0:
+                break
+        else:
+            return None
+        # Exponential waiting times sort the other lengths as a weighted draw without replacement would.
+        times = {k: self._fallback_rng.expovariate(s) for k, s in enumerate(self.shares) if k != want}
+        return [want, *sorted(times, key=times.get)]
+
+    def submitted(self, k: int, chunks: int) -> None:
+        self.pending[k] += chunks
+
+    def arrived(self, wanted: int, used: int | None, chunks: int, cells: list[int]) -> bool:
+        """Book a file's result. ``False`` when it cannot be used: too short, or too many chunks wait already."""
+        self.pending[wanted] -= chunks
+        if used is None or (cells and used != wanted and self._waiting() >= self.ahead * self.batch_size):
+            return False
+        self.ready[used].extend(cells)
+        self.drawn[used] += len(cells)
+        self.moved += used != wanted
+        return True
+
+    def buffered(self) -> int:
+        return sum(len(cells) for cells in self.ready)
+
+    def next_batch(self) -> list[int] | None:
+        """The cells of the next batch, or ``None`` while it lacks chunks."""
+        cells = self.ready[self.batches[0]]
+        if len(cells) < self.batch_size:
+            return None
+        self._fallback_rng.shuffle(cells)
+        batch = cells[-self.batch_size :]
+        del cells[-self.batch_size :]
+        self.batches.popleft()
+        self._plan()
+        return batch
+
+    def end_pass(self, seconds: list[float]) -> str:
+        """A line on the pass that ends; starts the counts of the next one.
+
+        Raises:
+            ValueError: Several passes in a row held no recording long enough for the next batch.
+        """
+        k = self.batches[0]
+        self.dry = self.dry + 1 if not self.drawn[k] and len(self.ready[k]) < self.batch_size else 0
+        if self.dry >= _MAX_DRY_PASSES:
+            raise ValueError(f"no training recording is long enough for an input length of {seconds[k]:g} s")
+        total = max(1, sum(self.drawn))
+        shares = ", ".join(f"{s:g} s {n / total:.3f}" for s, n in zip(seconds, self.drawn, strict=True))
+        line = (
+            f"{total} chunks: {shares}; {self.moved} files too short for the length they were drawn "
+            f"for, {self.replaced} replaced by another file of their class, {self.dropped} left out"
+        )
+        self.drawn = [0] * len(self.shares)
+        self.moved = self.replaced = self.dropped = 0
+        return line
 
 
 def inflight_cap(batch_size: int, num_workers: int, reservoir_high: int, max_chunks_per_file: int) -> int:
@@ -359,6 +493,7 @@ def sample_stream(
     per_recording: int = 2,
     set_cap: int = 0,
     empty_cap: int = 0,
+    length_shares: list[float] | None = None,
     inflight: Callable[[], int] | None = None,
     report: Callable[[str, Any], None] | None = None,
     reclaim: Callable[[], None] | None = None,
@@ -371,6 +506,9 @@ def sample_stream(
     ``reclaim`` is called whenever the stream waits, to collect cells given back from elsewhere;
     ``inflight`` returns the current cap on files in flight (tuned online by the trainer);
     ``report`` receives loader events (skipped files, timeouts).
+
+    With ``length_shares`` (one share per entry of ``worker_cfg["lengths"]``) every ``batch_size`` cells in a row
+    hold chunks of one length, see ``LengthPlan``.
     """
     max_chunks_per_file = int(worker_cfg["max_chunks_per_file"])
     capped = (
@@ -397,6 +535,30 @@ def sample_stream(
         _init_worker(worker_cfg)
     done: queue.SimpleQueue = queue.SimpleQueue()  # (job id, cells written) from the pool's result thread
     job_ids = count()
+    plan = None
+    if length_shares:
+        plan = LengthPlan(
+            length_shares, batch_size, reservoir_high // batch_size, random.Random(random.getrandbits(64))
+        )
+        of_class: dict[str, list[str]] = {}
+        for p in file_paths:
+            of_class.setdefault(p.split("/")[-2], []).append(p)
+
+    def settle(path, tries, taken, order, result) -> None:
+        """Book what a worker made of ``path`` in the length plan; queue another file when it was too short."""
+        written, used = result
+        if plan.arrived(order[0], used, len(taken), taken[:written]):
+            cells.give(taken[written:])
+            if not written:
+                report("last_skipped_file", str(path))
+            return
+        cells.give(taken)
+        others = of_class[path.split("/")[-2]]
+        if tries and len(others) > 1:
+            plan.replaced += 1
+            todo.append((random.choice(others), tries - 1))
+        else:
+            plan.dropped += 1
 
     try:
         while True:
@@ -407,14 +569,26 @@ def sample_stream(
                 random.shuffle(shuffled)
 
             reservoir: list[int] = []
+            todo = deque((path, _REPLACE_TRIES) for path in shuffled)
 
             if pool is None:
-                for path in shuffled:
+                while todo:
+                    order = plan.order() if plan else None
+                    if plan and (order is None or plan.buffered() >= reservoir_low):
+                        batch = plan.next_batch()
+                        if batch is not None:
+                            yield from batch
+                            continue
+                    path, tries = todo.popleft()
                     if len(cells) < max_chunks_per_file:
                         reclaim()
                     if len(cells) < max_chunks_per_file:
                         raise RuntimeError("Loader arena exhausted: give cells back after reading each batch")
                     taken = cells.take(max_chunks_per_file)
+                    if plan:
+                        plan.submitted(order[0], len(taken))
+                        settle(path, tries, taken, order, _process_length_into(path, taken, order))
+                        continue
                     written = _process_into(path, taken) or 0
                     if not written:
                         report("last_skipped_file", path)
@@ -425,28 +599,27 @@ def sample_stream(
                         while len(reservoir) > reservoir_low:
                             yield reservoir.pop()
             else:
-                pending: dict[int, tuple[str, float, list[int]]] = {}  # job id -> (path, started, cells)
-                next_index = 0
+                pending: dict[int, tuple] = {}  # job id -> (path, started, cells, tries, lengths to try)
                 last_timeout_check = time.monotonic()
 
-                while next_index < len(shuffled) or pending:
+                while todo or pending:
                     reclaim()
                     current_inflight = inflight() if inflight is not None else max_inflight_files
                     current_inflight = max(32, min(current_inflight, cap))
 
-                    while (
-                        next_index < len(shuffled)
-                        and len(pending) < current_inflight
-                        and len(cells) >= max_chunks_per_file
-                    ):
-                        path = shuffled[next_index]
-                        next_index += 1
+                    while todo and len(pending) < current_inflight and len(cells) >= max_chunks_per_file:
+                        order = plan.order() if plan else None
+                        if plan and order is None:
+                            break
+                        path, tries = todo.popleft()
                         job = next(job_ids)
                         taken = cells.take(max_chunks_per_file)
-                        pending[job] = (path, time.monotonic(), taken)
+                        pending[job] = (path, time.monotonic(), taken, tries, order)
+                        if plan:
+                            plan.submitted(order[0], len(taken))
                         pool.apply_async(
-                            _process_into,
-                            (path, taken),
+                            _process_length_into if plan else _process_into,
+                            (path, taken, order) if plan else (path, taken),
                             callback=lambda n, job=job: done.put((job, n)),
                             error_callback=lambda _e, job=job: done.put((job, None)),
                         )
@@ -460,18 +633,21 @@ def sample_stream(
                         entry = pending.pop(job, None)
                         if entry is None:
                             continue  # from a pool recycled after a timeout
-                        path, _started, taken = entry
+                        path, _started, taken, tries, order = entry
+                        made_progress = True
+                        if plan:
+                            settle(path, tries, taken, order, written or (0, order[0]))
+                            continue
                         written = written or 0
                         if not written:
                             report("last_skipped_file", str(path))
                         reservoir.extend(taken[:written])
                         cells.give(taken[written:])
-                        made_progress = True
 
                     now = time.monotonic()
                     if file_task_timeout_s > 0 and now - last_timeout_check > _TIMEOUT_CHECK_S:
                         last_timeout_check = now
-                        stalled = [p for p, started, _ in pending.values() if now - started > file_task_timeout_s]
+                        stalled = [p for p, started, *_ in pending.values() if now - started > file_task_timeout_s]
                         if stalled:
                             report(
                                 "last_loader_timeout",
@@ -483,12 +659,19 @@ def sample_stream(
                             )
                             _terminate_worker_pool(pool)  # no worker writes into the arena after this
                             pool = _create_worker_pool(num_workers, worker_cfg)
-                            for _path, _started, taken in pending.values():
+                            for _path, _started, taken, _tries, order in pending.values():
                                 cells.give(taken)
+                                if plan:
+                                    plan.arrived(order[0], order[0], len(taken), [])
                             pending.clear()
                             continue
 
-                    if len(reservoir) >= reservoir_high:
+                    if plan and (plan.buffered() >= reservoir_low or not made_progress):
+                        batch = plan.next_batch()
+                        if batch is not None:
+                            yield from batch
+                            made_progress = True
+                    elif len(reservoir) >= reservoir_high:
                         random.shuffle(reservoir)
                         while len(reservoir) > reservoir_low:
                             yield reservoir.pop()
@@ -503,6 +686,9 @@ def sample_stream(
                                 done.put(done.get(timeout=_POOL_POLL_INTERVAL_S))
                         else:  # every cell is out with the consumer
                             time.sleep(_POOL_POLL_INTERVAL_S)
+
+            if plan:  # the chunks of incomplete batches stay for the next pass
+                report("input_lengths", plan.end_pass([seconds for seconds, *_ in worker_cfg["lengths"]]))
 
             # Drain remaining samples at end of epoch
             if reservoir:
@@ -593,6 +779,7 @@ class BatchFeeder:
     ):
         ctx = _pool_context()
         self._closed = False
+        self._lengths = stream_kwargs["worker_cfg"].get("lengths")
         n_cells = arena_size(
             int(stream_kwargs["batch_size"]),
             int(stream_kwargs["num_workers"]),
@@ -641,8 +828,7 @@ class BatchFeeder:
             kind = message[0]
             if kind == "batch":
                 cells = message[1]
-                index = np.asarray(cells)
-                batch = [column[index] for column in self.columns]
+                batch = gather(self.columns, cells, self._lengths)
                 # A dead feeder no longer reads its free list. The batch is already copied, so
                 # deliver it; the next call reaches EOF and raises the "exited" error.
                 with contextlib.suppress(BrokenPipeError, ConnectionResetError):

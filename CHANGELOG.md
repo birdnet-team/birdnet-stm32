@@ -62,6 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   what is measured, compiled only and untested, memory use, and times on a PC for
   every model from 1.4 on in
   [Benchmarks](docs/benchmarks.md#cost-on-the-device).
+- `train --input_lengths`: trains on several input lengths, one per batch. Inputs
+  above 3 s are scored in 2.5 s stretches, each with the teacher target of its own
+  position. See [Input lengths](docs/training.md#input-lengths).
 
 ### Changed
 

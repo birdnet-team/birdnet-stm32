@@ -11,6 +11,7 @@ from multiprocessing import shared_memory
 from pathlib import Path
 
 import numpy as np
+import soundfile as sf
 
 from birdnet_edge.audio.activity import smart_crop, sort_by_activity
 from birdnet_edge.audio.io import (
@@ -39,7 +40,8 @@ def arena_columns(buf, n_cells: int, layout) -> list[np.ndarray]:
 
     ``layout`` is a list of ``(shape, dtype)``, one per element of the tuples ``_process_file``
     returns: sample, label and, with teacher embeddings, the embedding and its valid flag, and with an
-    auxiliary table, the location/date targets and their valid flags.
+    auxiliary table, the location/date targets and their valid flags. Training on several input
+    lengths appends the index of the length.
     """
     columns, offset = [], 0
     for shape, dtype in layout:
@@ -60,6 +62,36 @@ def set_arena(columns: list[np.ndarray]) -> None:
     """Point ``_process_into`` at ``columns`` (the in-process loader's own arena)."""
     global _arena  # noqa: PLW0603
     _arena = columns
+
+
+# A recording may be this much shorter than an input length (rounding of cuts and resampling).
+LENGTH_TOLERANCE_S = 0.001
+
+
+def _process_length_into(path: str, cells: list[int], order: list[int]) -> tuple[int, int | None]:
+    """:func:`_process_into` at the first input length of ``order`` that the recording holds.
+
+    The chunks fill the first part of their cells, and the last column gets the index of the length.
+
+    Returns:
+        ``(cells written, index of the length)``; the index is ``None`` for a recording shorter than every length.
+    """
+    lengths = _worker_cfg["lengths"]
+    try:
+        duration = sf.info(path).duration
+    except Exception:
+        return 0, order[0]
+    fits = [k for k in order if lengths[k][0] <= duration + LENGTH_TOLERANCE_S]
+    if not fits:
+        return 0, None
+    result = _process_file(path, lengths[fits[0]]) or []
+    for cell, item in zip(cells, result, strict=False):
+        for column, value in zip(_arena, (*item, np.int32(fits[0])), strict=True):
+            if column.ndim > 1:
+                column[cell, : len(value)] = value
+            else:
+                column[cell] = value
+    return min(len(result), len(cells)), fits[0]
 
 
 def _process_into(path: str, cells: list[int]) -> int | None:
@@ -112,7 +144,7 @@ def _init_worker(cfg: dict) -> None:
     _aux = AuxTargets(cfg["aux_table"]) if cfg.get("aux_table") else None
 
 
-def _process_file(path: str):
+def _process_file(path: str, length: tuple[float, int, list[float]] | None = None):
     """Load and preprocess one audio file in a worker process.
 
     Returns a **list** of ``(sample, label)`` tuples (one per salient chunk),
@@ -125,6 +157,11 @@ def _process_file(path: str):
     cached or the window is non-finite). With ``aux_table`` set, two more
     elements follow: the recording's location/date targets (float32 [5]) and
     their valid flags (float32 [2]; see ``birdnet_edge.data.aux_targets``).
+
+    ``length`` draws chunks of another length than the model's: seconds, samples and the start of
+    every stretch the network scores separately (``birdnet_edge.models.any_length``). The label, the
+    embedding and ``valid`` then have a leading axis over the stretches, each with the target of its
+    own position.
     """
     cfg = _worker_cfg
     label_str = path.split("/")[-2]
@@ -160,11 +197,25 @@ def _process_file(path: str):
     sr = cfg["sr"]
     cd = cfg["cd"]
     T = cfg["T"]
+    stretches, stretch_s = [0.0], cd
     load_duration = cfg.get("load_duration", cfg.get("max_duration"))
     snr_threshold = cfg["snr_threshold"]
     random_offset = cfg["random_offset"]
     max_chunks = cfg["max_chunks_per_file"]
     candidate_chunks = cfg.get("candidate_chunks_per_file", min(8, max(4, max_chunks * 2)))
+    if length is not None:
+        model_cd = cd
+        cd, T, stretches = length
+        stretch_s = model_cd if len(stretches) > 1 else cd
+        # A short input has as many candidates as a chunk; a long one reads no more audio than a chunk does.
+        load_duration = min(cfg.get("max_duration") or np.inf, max(cd, min(cd, model_cd) * candidate_chunks))
+
+    crop_policy = cfg.get("crop_policy", "energy")
+    sample_id = Path(path).stem
+    # A field clip with context: chunks are drawn on the part its human labels belong to (training only).
+    part = _teacher.label_parts.get(sample_id) if crop_policy == "teacher" and _teacher is not None else None
+    if part is not None:
+        load_duration = cfg.get("max_duration")
 
     try:
         audio, window_offset_s = load_audio_window(
@@ -181,10 +232,6 @@ def _process_file(path: str):
     if audio.size == 0:
         return None
 
-    crop_policy = cfg.get("crop_policy", "energy")
-    sample_id = Path(path).stem
-    # A field clip with context: chunks are drawn on the part its human labels belong to (training only).
-    part = _teacher.label_parts.get(sample_id) if crop_policy == "teacher" and _teacher is not None else None
     available_chunks = estimate_num_chunks(audio.shape[0], sr, cd)
     # Each chunk's start (samples into the loaded window) is carried along so a
     # teacher target can be looked up for the exact stretch of audio it holds.
@@ -222,8 +269,9 @@ def _process_file(path: str):
         order = np.random.permutation(len(audio_chunks))
 
         def heard(i):
-            scores = _teacher.lookup(sample_id, window_offset_s + chunk_starts[i] / sr, cd)
-            return -1.0 if scores is None else float(scores[labelled])
+            start = window_offset_s + chunk_starts[i] / sr
+            rows = [_teacher.lookup(sample_id, start + s, stretch_s) for s in stretches]
+            return max(-1.0 if scores is None else float(scores[labelled]) for scores in rows)
 
         keep = sorted((int(i) for i in order), key=heard, reverse=True)[:max_chunks]
         audio_chunks = [audio_chunks[i] for i in keep]
@@ -248,11 +296,12 @@ def _process_file(path: str):
     aux = _aux.lookup(sample_id) if _aux is not None else None
     blend = _teacher is not None and cfg.get("teacher_weight", 0.0) > 0
     embed = _teacher is not None and bool(cfg.get("teacher_embeddings", False))
-    results = []
-    for item, start in selected:
+
+    def targets(start_s):
+        """The target of ``stretch_s`` seconds from ``start_s``, then the teacher embedding and its flag if used."""
         target = label
         if blend:
-            teacher, final = _teacher.lookup_final(sample_id, window_offset_s + start / sr, cd)
+            teacher, final = _teacher.lookup_final(sample_id, start_s, stretch_s)
             if final:
                 target = np.where(teacher < 0, np.float32(-1.0), np.clip(teacher, 0.0, 1.0)).astype(np.float32)
             elif teacher is not None:
@@ -260,16 +309,22 @@ def _process_file(path: str):
                 target = blend_targets(
                     label, teacher, mask, cfg["teacher_weight"], cfg.get("teacher_background", False)
                 )
-        if embed:
-            vector = _teacher.embedding(sample_id, window_offset_s + start / sr, cd)
-            valid = np.float32(vector is not None)
-            vector = np.zeros(_teacher.embedding_dim, np.float16) if vector is None else vector.astype(np.float16)
+        if not embed:
+            return (target,)
+        vector = _teacher.embedding(sample_id, start_s, stretch_s)
+        valid = np.float32(vector is not None)
+        vector = np.zeros(_teacher.embedding_dim, np.float16) if vector is None else vector.astype(np.float16)
+        return target, vector, valid
+
+    results = []
+    for item, start in selected:
+        rows = [targets(window_offset_s + start / sr + s) for s in stretches]
+        described = rows[0] if length is None else tuple(np.stack(column) for column in zip(*rows, strict=True))
         x = item[:T]
         if x.shape[0] < T:
             x = np.pad(x, (0, T - x.shape[0]))
         sample = peak_normalize(x)
         sample = np.expand_dims(sample, axis=-1).astype(np.float32)
-        item = (sample, target, vector, valid) if embed else (sample, target)
-        results.append(item + aux if aux is not None else item)
+        results.append((sample, *described, *(aux or ())))
 
     return results if results else None

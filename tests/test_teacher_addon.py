@@ -90,23 +90,26 @@ class TestLabeledPart:
     def test_a_clip_shorter_than_the_chunk_starts_at_zero(self):
         assert (labeled_starts(2.0, 5.0, 0.0, 2.0, 4) == 0).all()
 
-    def test_worker_draws_on_the_part(self, addon, tmp_path, monkeypatch):
-        chunk = 2.5
+    @pytest.mark.parametrize("chunk, stretches", [(1.25, [0.0]), (2.5, None), (5.0, [0.0, 1.25, 2.5])])
+    def test_worker_draws_on_the_part(self, addon, tmp_path, chunk, stretches, monkeypatch):
         (tmp_path / "c").mkdir()
         x = np.full(10 * SR, 0.1, np.float32)
         x[int(3.75 * SR) : int(6.75 * SR)] = 0.8  # only the labeled part is loud
         sf.write(tmp_path / "c" / "clip.wav", x, SR)
         cfg, _ = _worker_config(
-            ["a", "b", "c"], 2, sample_rate=SR, chunk_duration=chunk, random_offset=True,
+            ["a", "b", "c"], 2, sample_rate=SR, chunk_duration=2.5, random_offset=True,
             crop_policy="teacher", teacher_cache=addon, teacher_weight=0.5,
         )  # fmt: skip
         for name in ("_worker_cfg", "_teacher", "_aux"):
             monkeypatch.setattr(worker, name, getattr(worker, name))
         worker._init_worker(cfg)
         for _ in range(20):
-            chunks = worker._process_file(str(tmp_path / "c" / "clip.wav"))
+            length = (chunk, int(chunk * SR), stretches) if stretches else None
+            chunks = worker._process_file(str(tmp_path / "c" / "clip.wav"), length)
             assert len(chunks) == 2
             for sample, target in chunks:
                 assert sample.shape == (int(chunk * SR), 1)
                 assert (sample > 0.5).sum() >= min(chunk, 3.0) * SR - 2
-                assert target[2] == 1.0
+                assert target.shape == ((len(stretches), 3) if stretches else (3,))
+                if chunk > 1.25:
+                    assert target[..., 2].max() == 1.0

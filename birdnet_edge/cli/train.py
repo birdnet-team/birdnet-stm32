@@ -63,6 +63,11 @@ class AdaptiveLoaderTuner(tf.keras.callbacks.Callback):
         self._direction = 1
         self._step_size = max(32, min(512, min_inflight // 2))
 
+    def on_epoch_end(self, epoch, logs=None):
+        summary = self.control.pop("input_lengths", None)
+        if summary:
+            print(f"\n[input lengths] last pass over the files: {summary}")
+
     def on_train_batch_begin(self, batch, logs=None):
         self._t0 = time.perf_counter()
 
@@ -240,6 +245,16 @@ def get_args() -> argparse.Namespace:
     parser.add_argument("--num_mels", type=int, default=128, help="Number of frontend bands")
     parser.add_argument("--spec_width", type=int, default=SPEC_WIDTH, help="Frontend frames per chunk")
     parser.add_argument("--chunk_duration", type=float, default=2.5, help="Audio chunk duration (seconds)")
+    parser.add_argument(
+        "--input_lengths",
+        type=str,
+        default=None,
+        help=(
+            "Train on several input lengths: 'seconds:share,...' with shares that sum to 1, e.g. "
+            "'2:0.2,2.5:0.4,3:0.3,5:0.1'. Every batch has one length, drawn with the shares. Above 3 s every 2.5 s "
+            "stretch has its own target. Float training only (default: the chunk duration)"
+        ),
+    )
     parser.add_argument(
         "--max_duration",
         type=int,
@@ -644,6 +659,22 @@ def get_args() -> argparse.Namespace:
     has_gpu = bool(tf.config.list_physical_devices("GPU"))
     args.mixed_precision = args.jit_compile = float_training and has_gpu
 
+    for name in ("input_lengths",):
+        if getattr(args, name) and not float_training:
+            parser.error(f"--{name} applies to float training only (not --qat or --linear_probe)")
+    if args.input_lengths:
+        from birdnet_edge.training.input_lengths import parse_input_lengths
+
+        if args.distill_from:
+            parser.error("--input_lengths cannot be combined with --distill_from")
+        if args.num_workers < 1:
+            parser.error("--input_lengths needs loader workers (--num_workers > 0)")
+        try:
+            args.input_lengths = parse_input_lengths(args.input_lengths)
+        except ValueError as exc:
+            parser.error(f"--input_lengths: {exc}")
+        if args.max_duration and max(seconds for seconds, _ in args.input_lengths) > args.max_duration:
+            parser.error("--input_lengths: a length exceeds --max_duration")
     if args.validation_subset < 0:
         parser.error("--validation_subset must be non-negative")
 
@@ -858,18 +889,11 @@ def main():
         n_pos = sum(bool(p) for p, _ in chunk_kwargs["label_sidecar"].values())
         n_neg = sum(bool(n) for _, n in chunk_kwargs["label_sidecar"].values())
         print(f"Label sidecar: {n_pos} files with extra positives, {n_neg} with confirmed absences")
-    train_dataset = load_dataset(
-        train_paths,
-        classes,
-        batch_size=args.batch_size,
-        mixup_alpha=args.mixup_alpha,
-        mixup_probability=args.mixup_probability,
-        mixup_cooccurrence=np.load(args.mixup_cooccurrence) if args.mixup_cooccurrence else None,
-        opus_share=args.opus_share,
-        **chunk_kwargs,
-        **train_kwargs,
+    from birdnet_edge.training.validation import (
+        VALIDATION_SUBSET_SEED,
+        FileCmap,
+        stratified_validation_subset,
     )
-    from birdnet_edge.training.validation import VALIDATION_SUBSET_SEED, FileCmap, stratified_validation_subset
 
     selection_paths = stratified_validation_subset(val_paths, args.validation_subset)
     if len(selection_paths) < len(val_paths):
@@ -918,6 +942,28 @@ def main():
     # on this target the MAC budget and op support decide whether the model is
     # deployable at all.
     print_profile(model)
+
+    input_lengths = None
+    if args.input_lengths:
+        from birdnet_edge.training.input_lengths import plan_input_lengths
+
+        input_lengths = plan_input_lengths(args.input_lengths, model)
+        mean = sum(p.share * p.seconds for p in input_lengths)
+        print(f"Input lengths (mean {mean:.2f} s, {mean / args.chunk_duration - 1:+.0%} audio per step):")
+        for p in input_lengths:
+            print(f"  {p.seconds:g} s: share {p.share:g}, {len(p.starts)} score vector(s)")
+    train_dataset = load_dataset(
+        train_paths,
+        classes,
+        batch_size=args.batch_size,
+        mixup_alpha=args.mixup_alpha,
+        mixup_probability=args.mixup_probability,
+        mixup_cooccurrence=np.load(args.mixup_cooccurrence) if args.mixup_cooccurrence else None,
+        opus_share=args.opus_share,
+        input_lengths=input_lengths,
+        **chunk_kwargs,
+        **train_kwargs,
+    )
 
     # Save model config
     cfg = ModelConfig(
@@ -983,6 +1029,14 @@ def main():
         )
     )
 
+    def length_network(student):
+        """The student on every input length, or ``None`` to train at the chunk length."""
+        if not input_lengths:
+            return None
+        from birdnet_edge.models.any_length import any_length_network
+
+        return any_length_network(student)
+
     training_wrapper = None
     distill_teacher = None
     if args.distill_from:
@@ -1006,6 +1060,13 @@ def main():
 
             return OnlineDistilledModel(student, distill_teacher, args.distill_weight)
 
+    if input_lengths and not embed:
+
+        def training_wrapper(student):
+            from birdnet_edge.training.input_lengths import InputLengthModel
+
+            return InputLengthModel(student, length_network(student))
+
     if embed:
         from birdnet_edge.training.embedding_distillation import (
             EmbeddingDistilledModel,
@@ -1026,6 +1087,7 @@ def main():
                 output_teacher=distill_teacher,
                 output_weight=args.distill_weight or 0.0,
                 aux_weight=args.aux_weight if args.aux_table else 0.0,
+                network=length_network(student),
             )
             wrapped.opus_clean_last = args.opus_share > 0
             if from_trained:

@@ -85,6 +85,8 @@ class EmbeddingDistilledModel(tf.keras.Model):
         aux_weight: Weight of the location/date head's loss (the sum of its two
             cosine distances); 0 for none. With it, ``train_step`` expects labels
             ``(y, teacher_embedding, valid, aux, aux_valid)``.
+        network: Optional ``any_length_network(student)`` to train through, for batches of several input
+            lengths. The labels then have one row per stretch of every chunk.
     """
 
     def __init__(
@@ -95,6 +97,7 @@ class EmbeddingDistilledModel(tf.keras.Model):
         output_teacher: tf.keras.Model | None = None,
         output_weight: float = 0.0,
         aux_weight: float = 0.0,
+        network: tf.keras.Model | None = None,
     ):
         super().__init__(inputs=student.inputs, outputs=student.outputs, name=student.name)
         if weight <= 0:
@@ -111,7 +114,9 @@ class EmbeddingDistilledModel(tf.keras.Model):
             self.distill_weight = float(output_weight)
             self.distill_metric = tf.keras.metrics.Mean(name="distill_kl")
         features = student.get_layer(EMBEDDING_LAYER).output
-        self.embedder = tf.keras.Model(student.inputs, [student.outputs[0], features], name="student_with_embedding")
+        self.embedder = network or tf.keras.Model(
+            student.inputs, [student.outputs[0], features], name="student_with_embedding"
+        )
         self.projector = tf.keras.layers.Dense(int(teacher_dim), name="teacher_projector", dtype="float32")
         self.projector.build((None, int(features.shape[-1])))
         self.embedding_weight = float(weight)
@@ -160,7 +165,7 @@ class EmbeddingDistilledModel(tf.keras.Model):
             if self.output_teacher is not None:
                 self.distill_metric.update_state(tf.where(ok, divergence, 0.0), sample_weight=tf.cast(ok, tf.float32))
             self._loss_tracker.update_state(
-                tf.where(ok, loss, 0.0), sample_weight=tf.shape(y)[0] * tf.cast(ok, tf.int32)
+                tf.where(ok, loss, 0.0), sample_weight=tf.shape(x)[0] * tf.cast(ok, tf.int32)
             )
             scaled = self.optimizer.scale_loss(loss)
         variables = self.trainable_weights
