@@ -38,6 +38,11 @@ int __io_putchar(int ch)
    output.
 6. `memcpy` scores out of the NPU output buffer.
 
+Both copies are sized from each buffer's byte range, `offset_end -
+offset_start`, never from `shape`: LL_ATON reports a `[1, 256, 256, 1]` input as
+`{1, 256, 1, 256}`. `run_inference()` compares both sizes with the waveform
+length and the class count and refuses to run on a mismatch.
+
 **Top-K selection** — O(K×N) partial sort. Prints predictions with score
 ≥ `APP_SCORE_THRESHOLD`.
 

@@ -68,7 +68,7 @@ firmware/
 │   ├── HAL_SD/          # HAL SD card driver sources
 │   ├── FatFs/           # FatFs R0.15 filesystem
 │   └── stm32n6570_discovery_sd.*  # BSP SD driver
-└── README.md            # Standalone firmware reference
+└── README.md            # Pointer to this section
 ```
 
 ## Next Steps

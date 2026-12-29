@@ -37,6 +37,11 @@ scripts, startup code and Makefile. The overlay:
 - adds only the firmware's own sources, FatFs and the HAL SD driver,
 - restores every patched file afterwards.
 
+The NPU_Validation project has about 50 source files, the pre-built LL_ATON
+runtime and linker scripts for the N6's multi-bank SRAM. Reproducing it as a
+standalone project would break with each ST toolchain release; the overlay
+keeps ST's tested build files.
+
 ### Build Pipeline (Step by Step)
 
 The Python orchestrator (`birdnet_edge/deploy/board_test.py`) automates these
@@ -204,6 +209,21 @@ python "$XCUBEAI/Utilities/scripts/N6_scripts/n6_loader.py" \
 
 `board-test` also patches the Makefile, sets the HAL config flags and restores
 the patched files. See `birdnet_edge/deploy/board_test.py` for the details.
+
+### Standalone Makefile
+
+`firmware/Makefile` compiles the sources outside the NPU_Validation tree, as a
+compilation check, and generates the headers:
+
+```bash
+make configure MODEL_CONFIG=../checkpoints/model_model_config.json   # app_config.h, app_labels.h
+make all XCUBE_AI_DIR=/path/to/STEdgeAI/4.1 NETWORK_C=../st_ai_output/network.c
+make clean
+```
+
+`XCUBE_AI_DIR` defaults to `~/STEdgeAI/4.1`; an X-CUBE-AI 10.2 tree works too.
+`NETWORK_C` is the `network.c` that `stedgeai generate` wrote. The flashable
+build happens inside the NPU_Validation tree.
 
 ## Config Files
 

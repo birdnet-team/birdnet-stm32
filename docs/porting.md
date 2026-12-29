@@ -74,6 +74,11 @@ A correct port agrees to about 1e-4 relative on every input stage and within
 one or two INT8 output steps on the model output; detections at 0.5 match
 exactly. `--check-vectors` applies these tolerances.
 
+Two tests keep the pieces in step: `tests/test_reference_implementation.py`
+checks that the reference and the training package build identical model
+inputs, and `tests/test_reference_c.py` that `reference/c` reproduces the
+recorded vectors.
+
 ## Common mistakes
 
 - normalizing a whole file instead of each chunk,
