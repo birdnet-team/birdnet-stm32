@@ -4,6 +4,8 @@ Functions for walking a class-structured audio directory, collecting file paths,
 and performing minority-class upsampling.
 """
 
+import contextlib
+import filecmp
 import os
 
 import numpy as np
@@ -57,6 +59,25 @@ def get_classes_with_most_samples(
 
     sorted_classes = sorted(classes.items(), key=lambda x: x[1], reverse=True)
     return [cls for cls, _ in sorted_classes[:n_classes]]
+
+
+def refuse_overlap(train_paths: list[str], val_paths: list[str]) -> None:
+    """Raise when a validation file is also a training file: the same name and the same content, in any folder.
+
+    Names alone may repeat between classes (``001.wav``), so files of one name are compared.
+    """
+
+    def stem(path):
+        return os.path.splitext(os.path.basename(path))[0]
+
+    held: dict[str, list[str]] = {}
+    for path in val_paths:
+        held.setdefault(stem(path), []).append(path)
+    for path in train_paths:
+        for other in held.get(stem(path), ()):
+            with contextlib.suppress(OSError):  # an unreadable file is the loader's to report
+                if filecmp.cmp(path, other, shallow=False):
+                    raise ValueError(f"Training and validation data overlap: {path} and {other} are the same recording")
 
 
 def _walk_local(directory: str):

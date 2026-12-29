@@ -539,6 +539,7 @@ def run_qat(args: argparse.Namespace) -> None:
     from birdnet_edge.data.dataset import (
         load_classes_file,
         load_file_paths_from_directory,
+        refuse_overlap,
     )
     from birdnet_edge.data.generator import load_dataset
     from birdnet_edge.models.runners import load_keras_model
@@ -605,6 +606,7 @@ def run_qat(args: argparse.Namespace) -> None:
 
     if set(map(os.path.realpath, train_paths)) & set(map(os.path.realpath, val_paths)):
         raise ValueError("QAT training and validation manifests overlap")
+    refuse_overlap(train_paths, val_paths)
 
     # Conversion samples the physical training manifest, never the optionally
     # duplicated epoch-balancing list used by the trainer.

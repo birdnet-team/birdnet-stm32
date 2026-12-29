@@ -1,6 +1,7 @@
 """CLI entry point for training."""
 
 import argparse
+import json
 import math
 import os
 import random
@@ -13,12 +14,13 @@ from birdnet_edge.data.dataset import (
     get_classes_with_most_samples,
     load_classes_file,
     load_file_paths_from_directory,
+    refuse_overlap,
 )
 from birdnet_edge.data.generator import ClassCappedPasses, estimate_samples_per_epoch, load_dataset, sample_chunks
 from birdnet_edge.models.builder import BACKBONES, build_model
 from birdnet_edge.models.profiler import print_profile
 from birdnet_edge.training.config import ModelConfig
-from birdnet_edge.training.trainer import _WARMUP_EPOCHS, train_model
+from birdnet_edge.training.trainer import _WARMUP_EPOCHS, resume_point, train_model
 
 
 def _read_meminfo_gb() -> tuple[float, float]:
@@ -62,11 +64,6 @@ class AdaptiveLoaderTuner(tf.keras.callbacks.Callback):
         self._prev_throughput: float | None = None
         self._direction = 1
         self._step_size = max(32, min(512, min_inflight // 2))
-
-    def on_epoch_end(self, epoch, logs=None):
-        summary = self.control.pop("input_lengths", None)
-        if summary:
-            print(f"\n[input lengths] last pass over the files: {summary}")
 
     def on_train_batch_begin(self, batch, logs=None):
         self._t0 = time.perf_counter()
@@ -125,6 +122,27 @@ class AdaptiveLoaderTuner(tf.keras.callbacks.Callback):
             "current_inflight": int(self.control.get("max_inflight_files", cur)),
             "reason": reason,
         }
+
+
+class LoaderReport(tf.keras.callbacks.Callback):
+    """Print after every epoch what the training loader reported in ``control``."""
+
+    def __init__(self, control: dict):
+        super().__init__()
+        self.control = control
+        self._seen = {"failed_files": 0, "stalled_files": 0}
+
+    def on_epoch_end(self, epoch, logs=None):
+        summary = self.control.pop("input_lengths", None)
+        if summary:
+            print(f"\n[input lengths] last pass over the files: {summary}")
+        for key, text in (("failed_files", "without audio"), ("stalled_files", "over the file timeout")):
+            count, paths = self.control.get(key, (0, []))
+            new, self._seen[key] = count - self._seen[key], count
+            if new or key == "failed_files":
+                print(
+                    f"\n[loader] epoch={epoch + 1} files {text}: {new}" + (f", e.g. {', '.join(paths)}" if new else "")
+                )
 
 
 class HostMemoryGuard(tf.keras.callbacks.Callback):
@@ -700,6 +718,14 @@ def get_args() -> argparse.Namespace:
                 "--audio_rounding takes a probability in (0, 1] and optionally a lower and an upper noise level"
             )
 
+    if args.init_checkpoint:
+        if args.resume:
+            parser.error("--init_checkpoint starts a new run; it cannot be combined with --resume")
+        if args.epochs is not None and args.epochs <= _WARMUP_EPOCHS:
+            parser.error(
+                f"--init_checkpoint selects no checkpoint before epoch {_WARMUP_EPOCHS + 1}: give more --epochs"
+            )
+
     if args.validation_subset < 0:
         parser.error("--validation_subset must be non-negative")
 
@@ -767,6 +793,21 @@ def main():
         run_linear_probe(args)
         return
 
+    initial_epoch = 0
+    last_path = args.checkpoint_path.replace(".keras", "_last.keras")
+    if args.resume:
+        point = resume_point(args.checkpoint_path)
+        if point is None:
+            print(f"[resume] No checkpoint at '{args.checkpoint_path}': starting a new run.")
+            args.resume = False
+        else:
+            initial_epoch = point.epoch
+            print(f"[resume] The loader first draws, without reading, the files of {initial_epoch} finished epochs.")
+    elif os.path.exists(args.checkpoint_path) or os.path.exists(last_path):
+        raise SystemExit(
+            f"'{args.checkpoint_path}' already holds a run: continue it with --resume or choose another --checkpoint_path"
+        )
+
     # Load file paths
     top_classes = load_classes_file(args.classes_file) if args.classes_file else None
     if top_classes is not None and args.max_classes is not None:
@@ -791,6 +832,7 @@ def main():
             missing = [class_name for class_name in classes if class_name not in val_classes]
             # a class too small for a recordist-disjoint split has no validation files: its AP counts as 0
             print(f"Validation has no files for {len(missing)} of {len(classes)} classes, e.g. {missing[:5]}")
+        refuse_overlap(train_paths, val_paths)
         print("Using separate validation root; --val_split is ignored.")
     else:
         split_idx = int(len(file_paths) * (1 - args.val_split))
@@ -809,9 +851,9 @@ def main():
     initial_inflight = max(256, args.num_workers * 64)
     common_kwargs["max_inflight_files"] = initial_inflight
 
-    train_loader_control: dict | None = {"max_inflight_files": int(initial_inflight)} if args.num_workers > 0 else None
-    extra_callbacks: list[tf.keras.callbacks.Callback] = [HostMemoryGuard()]
-    if train_loader_control is not None:
+    train_loader_control: dict = {"max_inflight_files": int(initial_inflight)}
+    extra_callbacks: list[tf.keras.callbacks.Callback] = [HostMemoryGuard(), LoaderReport(train_loader_control)]
+    if args.num_workers > 0:
         extra_callbacks.append(
             AdaptiveLoaderTuner(
                 control=train_loader_control,
@@ -865,8 +907,7 @@ def main():
             f"{epoch_files} "
             f"draws from {len(train_paths)} training files per epoch"
         )
-    if train_loader_control is not None:
-        train_kwargs["loader_control"] = train_loader_control
+    train_kwargs["loader_control"] = train_loader_control
 
     val_kwargs = dict(common_kwargs)
     embed = args.teacher_embedding_weight > 0
@@ -985,6 +1026,8 @@ def main():
         mixup_alpha=args.mixup_alpha,
         mixup_probability=args.mixup_probability,
         mixup_cooccurrence=np.load(args.mixup_cooccurrence) if args.mixup_cooccurrence else None,
+        seed=args.seed,
+        start_batch=initial_epoch * steps_per_epoch,
         opus_share=args.opus_share,
         audio_rounding=args.audio_rounding,
         input_lengths=input_lengths,
@@ -1006,20 +1049,18 @@ def main():
         dropout_rate=args.dropout,
     )
     if args.init_checkpoint:
-        if args.resume:
-            raise SystemExit("--init_checkpoint starts a new run; it cannot be combined with --resume")
         from birdnet_edge.models.runners import load_keras_model
 
         start = load_keras_model(args.init_checkpoint)
         got, want = start.get_layer("audio_frontend"), model.get_layer("audio_frontend")
-        for key in ("mel_bins", "spec_width"):
+        for key in ("mel_bins", "spec_width", "sample_rate", "chunk_duration"):
             if getattr(got, key) != getattr(want, key):
                 raise SystemExit(
                     f"--init_checkpoint {key}={getattr(got, key)!r} but the flags say {getattr(want, key)!r}"
                 )
         if start.count_params() != model.count_params():
             raise SystemExit("--init_checkpoint does not match the architecture flags")
-        model = start
+        model.set_weights(start.get_weights())  # the built model has the dropout rates and the precision of this run
         print(f"Starting from {args.init_checkpoint} (epoch 0)")
     elif not args.resume:
         # The low exposure must span +-1 per band before training: the clamps
@@ -1034,6 +1075,8 @@ def main():
     cfg_path = os.path.splitext(args.checkpoint_path)[0] + "_model_config.json"
     cfg.save(cfg_path)
     print(f"Saved model config to '{cfg_path}'")
+    with open(os.path.splitext(args.checkpoint_path)[0] + "_train_options.json", "w") as f:
+        json.dump(vars(args), f, indent=2)
 
     # Write the labels before training starts. The class list is already fixed
     # here, and the checkpoint callback can leave a usable .keras behind at any
@@ -1116,7 +1159,7 @@ def main():
         # From trained weights, a random projector would open with the largest
         # possible loss and push its gradients into a converged backbone; fit it
         # to the student as it is instead. From scratch there is nothing to fit.
-        from_trained = bool(args.init_checkpoint) or (args.resume and os.path.isfile(args.checkpoint_path))
+        from_trained = bool(args.init_checkpoint) or args.resume
 
         def training_wrapper(student):
             wrapped = EmbeddingDistilledModel(
