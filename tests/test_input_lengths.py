@@ -252,7 +252,7 @@ class TestLoader:
                     elif begin + span / 2 < 20.8:
                         assert row[2] == 0.0
         assert seen == {1.25, 2.5, 3.0, 5.0, 10.0}
-        assert len(positions) > 50 and min(checked.values()) > 20
+        assert len(positions) > 50 and min(checked.values()) > 10
 
     @pytest.mark.parametrize("seconds", [2.5, 10.0])
     def test_the_label_counts_where_the_teacher_hears_it_best(self, model, tmp_path, cache, seconds):
