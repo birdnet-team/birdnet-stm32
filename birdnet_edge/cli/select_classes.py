@@ -1,6 +1,7 @@
 """CLI entry point that cuts a converted model down to a species list or to the species of a place.
 
-Non-bird sounds, dog and human are always kept.
+Non-bird sounds, dog and human are always kept: the labels in ``ALWAYS_KEPT`` and, in the label form
+``<scientific>_<common>``, those that repeat one name.
 """
 
 import argparse
@@ -64,6 +65,12 @@ def _keys(label: str) -> set[str]:
     return {_key(label), *(map(_key, halves) if " " in label or halves[0] == halves[-1] else ())}
 
 
+def _one_name(label: str) -> bool:
+    """Whether a ``<scientific>_<common>`` label repeats its name, as those of sounds without a species name do."""
+    first, _, rest = label.partition("_")
+    return first == rest
+
+
 def listed(names: list[str], path: str) -> list[int]:
     """Indices of the outputs named in a species list."""
     index = {key: i for i, name in reversed(list(enumerate(names))) for key in _keys(name)}
@@ -98,7 +105,7 @@ def geomodel_scores(args: argparse.Namespace, names: list[str]) -> np.ndarray:
 
 def select(names: list[str], args: argparse.Namespace) -> list[int]:
     """Indices of the outputs to keep, in the model's order."""
-    always = [i for i, name in enumerate(names) if _keys(name) & ALWAYS_KEPT]
+    always = [i for i, name in enumerate(names) if _keys(name) & ALWAYS_KEPT or _one_name(name)]
     keep = [i for i in listed(names, args.species_list) if i not in always] if args.species_list else []
     if args.geomodel:
         scores = geomodel_scores(args, names)

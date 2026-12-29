@@ -45,7 +45,8 @@ the `_FP32.tflite` file and the `_Labels.txt` file next to it.
 | `--weeks` | whole year | Weeks to average, 1 to 48 (four per month) |
 | `--num_species` | 300 | Number of species to reach with `--geomodel` |
 
-Dog, human and the non-bird sounds are always kept.
+Dog, human and the non-bird sounds are always kept. The latter are the outputs
+whose label repeats one name, such as `Siren_Siren`.
 
 ## Run it
 

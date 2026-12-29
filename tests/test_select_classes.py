@@ -43,6 +43,13 @@ def test_invalid_selections_are_refused(model_path, keep):
         select_outputs(model_path.read_bytes(), keep)
 
 
+def test_labels_that_repeat_their_name_are_always_kept():
+    kept = ["Engine_Engine", "Cicada barbara_Cicada barbara", "power_tools", "Canis familiaris_Dog"]
+    assert all(select_classes._keys(n) & select_classes.ALWAYS_KEPT or select_classes._one_name(n) for n in kept)
+    for name in ("Parus major_Great Tit", "northern_cardinal", "wren", "Cicada barbara"):
+        assert not select_classes._keys(name) & select_classes.ALWAYS_KEPT and not select_classes._one_name(name)
+
+
 NAMES = [
     "Parus major_Great Tit",
     "Engine_Engine",
