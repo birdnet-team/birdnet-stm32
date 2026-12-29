@@ -123,3 +123,21 @@ class TestEvaluateMetrics:
         runner = FakeRunner(np.array([[0.5, 0.5]]))
         with pytest.raises(RuntimeError, match="No valid test samples"):
             evaluate(runner, [], ["a", "b"], cfg, pooling="avg")
+
+    def test_the_command_names_unreadable_files_and_fails(self, eval_setup, tmp_path, monkeypatch, capsys):
+        from birdnet_edge.cli import evaluate as command
+        from birdnet_edge.training.config import ModelConfig
+
+        _, classes, cfg = eval_setup
+        (tmp_path / "bird_b" / "broken.wav").write_bytes(b"no audio")
+        ModelConfig(**cfg, class_names=classes, num_classes=2).save(tmp_path / "m_model_config.json")
+        monkeypatch.setattr(
+            command, "load_model_runner", lambda *_, **__: FakeRunner(np.array([[0.9, 0.1]], np.float32))
+        )
+        argv = ["evaluate", "--model_path", str(tmp_path / "m.tflite"), "--data_path_test", str(tmp_path)]
+        monkeypatch.setattr("sys.argv", argv)
+        with pytest.raises(SystemExit) as stop:
+            command.main()
+        out = capsys.readouterr().out
+        assert stop.value.code == 1 and "1 of 7 files could not be read" in out and "broken.wav" in out
+        assert "cmAP_present_classes: " in out and "classes_with_positives: 2" in out
