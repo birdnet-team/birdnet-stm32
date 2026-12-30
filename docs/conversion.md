@@ -226,7 +226,9 @@ float multiplication, for example that of the
 [Coral Edge TPU](platforms/coral-ethos-u.md#coral-edge-tpu);
 `--single_output_step` leaves it out.
 
-This applies to logit outputs. A config without the values gives one step.
+This applies to logit outputs. A config without the values gives one step. The
+config of the converted model keeps them, so its `_FP32.keras` file converts with
+the same steps.
 
 ## Smaller models for a place or a species list
 

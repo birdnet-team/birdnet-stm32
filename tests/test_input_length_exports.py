@@ -188,7 +188,7 @@ class TestCommand:
         int8, fp16 = (json.loads((path / f"m_{t}_model_config.json").read_text()) for t in ("INT8_5s", "FP16"))
         assert (int8["chunk_duration"], fp16["chunk_duration"]) == (5, 2.5)
         assert int8["output_activation"] == fp16["output_activation"] == "logit"
-        assert int8["class_logit_max"] == fp16["class_logit_max"] == []
+        assert int8["class_logit_max"] == fp16["class_logit_max"] == [6.0, 9.0, 20.0]
         assert input_samples("m_INT8_5s.tflite") == 5 * SR
         report = json.loads((path / "r.json").read_text())
         assert report["chunk_duration"] == 5 and report["output_step_per_class"]
@@ -209,6 +209,8 @@ class TestCommand:
 
     def test_the_keras_model_of_a_bundle_converts_at_another_length(self, workspace):  # noqa: F811
         path, run = workspace
+        config = json.loads((path / "m_model_config.json").read_text())
+        ModelConfig.from_dict({**config, "class_logit_max": [6.0, 9.0, 20.0]}).save(path / "m_model_config.json")
         run("--data_path_train", "train")
         (path / "m_INT8_2.5s_model_config.json").rename(path / "bundle_model_config.json")
         (path / "m_FP32.keras").rename(path / "bundle_FP32.keras")

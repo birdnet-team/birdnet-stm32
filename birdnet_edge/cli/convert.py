@@ -690,9 +690,8 @@ def main():
                 "--chunk_duration"
             )
 
-    # Only the deployed model's output step depends on it; the converted model's config does not carry it.
-    class_logit_max = cfg.pop("class_logit_max") or None
-    float_cfg.pop("class_logit_max", None)
+    # The written configs keep it, so the Keras model of a bundle converts with the same output steps.
+    class_logit_max = cfg["class_logit_max"] or None
     if args.output_activation != "logit" or args.per_tensor or args.single_output_step:
         class_logit_max = None
 
