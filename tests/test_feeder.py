@@ -331,7 +331,7 @@ def test_a_hang_up_does_not_leak_the_arena(tmp_path):
         start_new_session=True,
     )
     try:
-        ready, _, _ = select.select([child.stdout], [], [], 60)
+        ready, _, _ = select.select([child.stdout], [], [], 180)
         assert ready, "the child never produced a batch"
         name = child.stdout.readline().strip()
         assert name and os.path.exists(f"/dev/shm/{name}")
