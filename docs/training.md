@@ -99,8 +99,8 @@ each filter sits and how wide it is.
 
 - The filters stay Gabor pairs of the same length. A model has the same
   structure, size and cost with and without the option.
-- The bands keep their order and their range. The bandwidth of a band changes by
-  at most a factor of 3.
+- The bands keep their order and their range. The bandwidth of a band stays
+  above what the filter length can resolve.
 - The run starts at the mel spacing. A band that moves takes the gain that belongs
   to its new frequency.
 - A run of more than 58,680 steps trains the spread at a lower learning rate, by the
@@ -115,7 +115,7 @@ smallest distance between two centers, and the largest value of a trained parame
 A warning says when two bands are less than 5 Hz apart:
 
 ```text
-[filterbank] epoch=6 bands 0-500 Hz: 14, 500-1000 Hz: 20, 1000-2000 Hz: 27, 2000-4000 Hz: 26, 4000-8000 Hz: 26, 8000-12000 Hz: 15; moved by 0.54 bands (median), 1.34 at most; 0 at their narrowest; smallest distance 24.1 Hz; largest parameter 0.07
+[filterbank] epoch=6 bands 0-500 Hz: 15, 500-1000 Hz: 20, 1000-2000 Hz: 26, 2000-4000 Hz: 24, 4000-8000 Hz: 27, 8000-12000 Hz: 16; moved by 1.35 bands (median), 2.29 at most; 0 at their narrowest; smallest distance 23.1 Hz; largest parameter 0.09
 ```
 
 `<checkpoint>_filterbank.json` has the centers and bandwidths in Hz for the mel
