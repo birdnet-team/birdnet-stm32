@@ -47,13 +47,15 @@ class MapGeometry:
         self.stretch = int(map_frames)
         self.step = max(1, self.stretch // 2)
         self.reduction = frontend.spec_width // self.stretch
-        chunk = int(frontend.sample_rate * frontend.chunk_duration)
-        if frontend.frames_at(chunk) != frontend.spec_width or self.reduction * self.stretch != frontend.spec_width:
+        if (
+            frontend.frames_at(frontend.chunk_samples) != frontend.spec_width
+            or self.reduction * self.stretch != frontend.spec_width
+        ):
             raise ValueError(
                 f"{frontend.spec_width} frames do not fill a chunk of {frontend.chunk_duration:g} s in whole feature-map "
                 "frames, so the model has no equivalent at other input lengths (448 frames fill 2.5 s at 24 kHz)"
             )
-        self.one_mean = max(self.stretch, self.frames(int(frontend.sample_rate * ONE_MEAN_UP_TO_S)))
+        self.one_mean = max(self.stretch, self.frames(int(frontend.input_rate * ONE_MEAN_UP_TO_S)))
 
     @classmethod
     def of(cls, model: tf.keras.Model) -> MapGeometry:
@@ -73,9 +75,8 @@ class MapGeometry:
         if width <= self.one_mean:
             return [0.0]
         starts = stretch_frames(width, self.stretch, self.step, self.one_mean)[0].numpy().tolist()
-        rate = self.frontend.sample_rate
-        frame = self.reduction * self.frontend.geom.hop / rate
-        latest = samples / rate - self.frontend.chunk_duration
+        frame = self.reduction * self.frontend.geom.hop / self.frontend.sample_rate
+        latest = samples / self.frontend.input_rate - self.frontend.chunk_duration
         return [min(f * frame, latest) for f in starts]
 
 

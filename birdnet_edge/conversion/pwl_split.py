@@ -60,12 +60,10 @@ class _Envelope(layers.Layer):
         self.frontend = frontend
 
     def call(self, inputs):
-        f, g = self.frontend, self.frontend.geom
+        f = self.frontend
         folds, frames, _ = f.layout(inputs.shape[1])
-        y = tf.reshape(inputs[:, : folds * g.fold, :], [-1, 1, folds, g.fold])
-        parts = [f._exposure_clip(conv(y[:, :, i : i + g.stride * (frames - 1) + 1, :])) for i, conv in enumerate(f.fb)]
-        total = parts[0]
-        for part in parts[1:]:
+        total, *parts = f.partial_filterbanks(inputs, folds, frames)
+        for part in parts:
             total = f._exposure_clip(total + part)
         m = f.band_channels
         return f.band_smooth(f._band_envelope(total[:, :, :, :m], total[:, :, :, m:]))

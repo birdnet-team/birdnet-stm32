@@ -300,29 +300,14 @@ class AudioFrontendLayer(layers.Layer):
         # Set by ``learn_filterbank`` for a training run; never serialized.
         self._learning = False
 
-        # Fixed input samples for one chunk
-        self._T = int(self.sample_rate * self.chunk_duration)
-
-        self.geom = raw_filterbank_geometry(self._T, self.spec_width)
+        self.geom = raw_filterbank_geometry(int(self.sample_rate * self.chunk_duration), self.spec_width)
         if self.geom.fold % self.split:
             raise ValueError(f"fold {self.geom.fold} is not divisible by the filterbank split {self.split}")
         self.filter_spread = FilterSpread(
             self.mel_bins, self.geom.window, self.sample_rate, MEL_FMIN_HZ, self.sample_rate / 2.0
         )
         # Partial convolution i is kernel row i: one contiguous ``fold``-sample segment of every analysis window.
-        # One bank of 2 exposures x 2 components x mel_bins filters.
-        self.fb = [
-            layers.Conv2D(
-                filters=2 * self.band_channels,
-                kernel_size=(1, 1),
-                strides=(1, self.geom.stride),
-                padding="valid",
-                use_bias=False,
-                trainable=False,
-                name=f"{name}_fb_{i}",
-            )
-            for i in range(self.split)
-        ]
+        self.fb = self._filterbank_layers(self.split, self.geom.stride)
 
         # Lowpass pooling over time, per band. A Gabor modulus is an envelope
         # estimate that rattles frame to frame, where a mel band integrates
@@ -358,6 +343,35 @@ class AudioFrontendLayer(layers.Layer):
 
         self.mag_layer = MagnitudeScalingLayer(channels=self.calib_channels, name=f"{name}_mag")
 
+    @property
+    def input_rate(self) -> int:
+        """Sampling rate of the input in Hz."""
+        return self.sample_rate
+
+    @property
+    def chunk_samples(self) -> int:
+        """Input samples of one chunk."""
+        return int(self.input_rate * self.chunk_duration)
+
+    def group_start(self, index, frames: int):
+        """First input sample of group ``index`` (an int or a tensor), each group ``frames`` output frames long."""
+        return index * (frames * self.geom.hop)
+
+    def _filterbank_layers(self, count: int, stride: int) -> list[layers.Conv2D]:
+        """``count`` convolutions with 2 exposures x 2 components x mel_bins filters each."""
+        return [
+            layers.Conv2D(
+                filters=2 * self.band_channels,
+                kernel_size=(1, 1),
+                strides=(1, stride),
+                padding="valid",
+                use_bias=False,
+                trainable=False,
+                name=f"{self.name}_fb_{i}",
+            )
+            for i in range(count)
+        ]
+
     def frames_at(self, samples):
         """Output frames of an input of ``samples`` samples (an int or a tensor) that is not the chunk length."""
         frames = (samples // self.geom.fold - self.geom.kernel) // self.geom.stride + 1
@@ -366,7 +380,7 @@ class AudioFrontendLayer(layers.Layer):
     def layout(self, samples):
         """Folds, filterbank frames and output frames of an input of ``samples`` samples (an int or a tensor)."""
         g = self.geom
-        if isinstance(samples, int) and samples == self._T:
+        if isinstance(samples, int) and samples == self.chunk_samples:
             return g.crop // g.fold, g.frames, self.spec_width
         folds = samples // g.fold
         # All filterbank frames: the smoother reads past the last one kept.
@@ -394,9 +408,7 @@ class AudioFrontendLayer(layers.Layer):
 
     def build(self, input_shape):
         """Build the sublayers and seed the filterbank."""
-        folded = tf.TensorShape([None, 1, self.geom.crop // self.geom.fold, self.geom.fold])
-        for conv in self.fb:
-            conv.build(folded)
+        self._build_filterbank()
         self._seed_gabor_weights()
         if self.learned_filterbank:
             self.spread_gaps = self._add_spread_weight("gaps", self.mel_bins + 1)
@@ -419,6 +431,11 @@ class AudioFrontendLayer(layers.Layer):
         if not self.mag_layer.built:
             self.mag_layer.build(tf.TensorShape([None, 1, None, self.calib_channels]))
         super().build(input_shape)
+
+    def _build_filterbank(self) -> None:
+        """Create the kernels of the filterbank."""
+        for conv in self.fb:
+            conv.build(tf.TensorShape([None, 1, self.geom.crop // self.geom.fold, self.geom.fold]))
 
     def _seed_gabor_weights(self) -> None:
         """Seed the filterbank with mel-spaced Gabor filters."""
@@ -580,10 +597,12 @@ class AudioFrontendLayer(layers.Layer):
         y = self._quantized_activation(self.band_relu.name, y)
         return self._apply_mag(y)
 
-    def call(self, inputs, training=None):
-        """Fold the waveform, run the filterbank, take the envelope and calibrate: ``[B, T, 1]`` to ``[B, mel, W, 1]``."""
+    def partial_filterbanks(self, inputs, folds, frames):
+        """Fold the waveform and yield the output ``[B, 1, frames, filters]`` of every partial filterbank, clamped.
+
+        ``folds`` and ``frames`` are those of :meth:`layout`.
+        """
         g = self.geom
-        folds, frames, width = self.layout(tf.shape(inputs)[1] if inputs.shape[1] is None else inputs.shape[1])
         # Reinterpret the waveform as `fold` interleaved channels. Free in NHWC
         # (same contiguous bytes), and it is what lets the convolution run at
         # stride 2, the only stride the NPU takes, while the effective hop
@@ -606,13 +625,20 @@ class AudioFrontendLayer(layers.Layer):
             kernel = tf.concat([re_i, EXPOSURE_GAIN * re_i, im_i, EXPOSURE_GAIN * im_i], axis=-1)
             return tf.nn.conv2d(_part(i), tf.cast(kernel, y.dtype), [1, 1, g.stride, 1], "VALID")
 
+        for i, conv in enumerate(self.fb):
+            yield self._exposure_clip(_filter(i, conv))
+
+    def call(self, inputs, training=None):
+        """Run the filterbank, take the envelope and calibrate: ``[B, T, 1]`` to ``[B, mel, W, 1]``."""
+        folds, frames, width = self.layout(tf.shape(inputs)[1] if inputs.shape[1] is None else inputs.shape[1])
+
         # Each partial convolution output is its own INT8 tensor in the
         # converted graph, so it is a quantization boundary here too. QAT
         # without these simulated a nearly lossless filterbank.
         tag = f"{self.name}_fb"
         parts = [
-            self._quantized_activation(f"{tag}_part_{i}", self._exposure_clip(_filter(i, conv)))
-            for i, conv in enumerate(self.fb)
+            self._quantized_activation(f"{tag}_part_{i}", part)
+            for i, part in enumerate(self.partial_filterbanks(inputs, folds, frames))
         ]
         total = parts[0]
         for j, part in enumerate(parts[1:], start=1):
@@ -666,7 +692,9 @@ class AudioFrontendLayer(layers.Layer):
     def compute_output_shape(self, input_shape):
         """Return static output shape: (batch, mel_bins, frames, 1)."""
         samples = input_shape[1]
-        frames = self.spec_width if samples == self._T else None if samples is None else self.frames_at(samples)
+        frames = (
+            self.spec_width if samples == self.chunk_samples else None if samples is None else self.frames_at(samples)
+        )
         return (input_shape[0], self.mel_bins, frames, 1)
 
     @classmethod

@@ -78,29 +78,31 @@ class StretchStarts(tf.keras.layers.Layer):
         """One value per stretch."""
         g, f = self.geometry, self.geometry.frontend
         first, _ = stretch_frames(tf.shape(feature_map)[2], g.stretch, g.step, g.one_mean)
-        latest = tf.maximum(tf.shape(audio)[1] - int(f.sample_rate * f.chunk_duration), 0)
-        return tf.minimum(first * (g.reduction * f.geom.hop), latest)
+        latest = tf.maximum(tf.shape(audio)[1] - f.chunk_samples, 0)
+        return tf.minimum(f.group_start(first, g.reduction), latest)
 
     def compute_output_spec(self, audio, feature_map):
         """The number of stretches depends on the input length."""
         return tf.keras.KerasTensor((None,), dtype="int32")
 
 
-def _copy_onto(model: tf.keras.Model, audio, pooling: tf.keras.layers.Layer | None):
-    """Copies of the layers of ``model``, with its weights, applied to ``audio``; ``pooling`` replaces the pooling.
+def copy_onto(model: tf.keras.Model, audio, replaced: dict[str, tf.keras.layers.Layer] | None = None):
+    """Copies of the layers of ``model``, with its weights, applied to ``audio``.
+
+    ``replaced`` has the layers to take instead of a copy, by the name of the layer; they keep their own weights.
 
     Returns:
         The feature map in front of the pooling, and the output of the last layer. The copies have one graph each,
         which the split of the frontend and of the head read.
     """
-    tensors, weights = {id(model.inputs[0]): audio}, []
+    tensors, weights, replaced = {id(model.inputs[0]): audio}, [], replaced or {}
     for layer in model.layers:
         if isinstance(layer, tf.keras.layers.InputLayer):
             continue
         inputs = [tensors[id(t)] for t in layer._inbound_nodes[0].input_tensors]  # noqa: SLF001
-        copy = pooling if pooling and layer.name == "gap" else layer.__class__.from_config(layer.get_config())
+        copy = replaced.get(layer.name) or layer.__class__.from_config(layer.get_config())
         tensors[id(layer.output)] = copy(inputs if len(inputs) > 1 else inputs[0])
-        if layer.weights:
+        if layer.weights and layer.name not in replaced:
             weights.append((copy, layer.get_weights()))
     for copy, values in weights:
         copy.set_weights(values)
@@ -118,7 +120,7 @@ def fixed_length_model(model: tf.keras.Model, seconds: float) -> tf.keras.Model:
             feature map.
     """
     frontend = model.get_layer("audio_frontend")
-    samples = int(frontend.sample_rate * seconds)
+    samples = int(frontend.input_rate * seconds)
     if samples == model.inputs[0].shape[1]:
         return model
     geometry = MapGeometry.of(model)
@@ -127,10 +129,11 @@ def fixed_length_model(model: tf.keras.Model, seconds: float) -> tf.keras.Model:
         raise ValueError(f"An input length of {seconds:g} s is too short for the model")
     if width <= geometry.one_mean:
         audio = tf.keras.Input((samples, 1), name="audio")
-        return tf.keras.Model(audio, _copy_onto(model, audio, None)[1], name=model.name)
+        return tf.keras.Model(audio, copy_onto(model, audio)[1], name=model.name)
     starts, size = stretch_frames(width, geometry.stretch, geometry.step, geometry.one_mean)
     audio = tf.keras.Input(batch_shape=(1, samples, 1), name="audio")
-    _, scores = _copy_onto(model, audio, FixedStretchPooling(starts.numpy().tolist(), int(size), name="gap"))
+    pooling = FixedStretchPooling(starts.numpy().tolist(), int(size), name="gap")
+    _, scores = copy_onto(model, audio, {"gap": pooling})
     return tf.keras.Model(audio, StretchMaximum(name="stretch_maximum")(scores), name=model.name)
 
 
@@ -146,7 +149,7 @@ def any_length_model(model: tf.keras.Model, batch: int | None = None) -> tf.kera
     geometry = MapGeometry.of(model)
     audio = tf.keras.Input(batch_shape=(batch, None, 1), name="audio")
     pooling = ExportedStretchPooling(geometry.stretch, geometry.step, geometry.one_mean)
-    feature_map, rows = _copy_onto(model, PeakNormalization(name="peak_normalization")(audio), pooling)
+    feature_map, rows = copy_onto(model, PeakNormalization(name="peak_normalization")(audio), {"gap": pooling})
     if batch == 1:
         starts = StretchStarts(geometry, name="stretch_starts")(audio, feature_map)
         return tf.keras.Model(audio, [StretchMaximum(name="stretch_maximum")(rows), rows, starts], name=model.name)
