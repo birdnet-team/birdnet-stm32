@@ -261,6 +261,13 @@ def get_args() -> argparse.Namespace:
         help="Separate validation dataset root; disables the random --val_split",
     )
     parser.add_argument(
+        "--non_bird_classes",
+        type=str,
+        default=None,
+        help="File with the labels that are not birds, one per line. The model config marks them, and select-classes "
+        "always keeps them; training does not depend on it",
+    )
+    parser.add_argument(
         "--classes_file",
         type=str,
         default=None,
@@ -847,6 +854,12 @@ def main():
     if top_classes is not None and classes != top_classes:
         missing = [class_name for class_name in top_classes if class_name not in classes]
         raise ValueError(f"Training dataset is missing configured classes: {missing}")
+    is_bird = []
+    if args.non_bird_classes:
+        others = set(load_classes_file(args.non_bird_classes))
+        if unknown := sorted(others - set(classes)):
+            raise ValueError(f"--non_bird_classes names {len(unknown)} labels that are not classes, e.g. {unknown[:5]}")
+        is_bird = [name not in others for name in classes]
 
     # Train/val split
     if args.data_path_val:
@@ -1037,6 +1050,7 @@ def main():
         b0_blocks=args.b0_blocks,
         num_classes=len(classes),
         class_names=classes,
+        class_is_bird=is_bird,
         dropout_rate=args.dropout,
     )
     if args.init_checkpoint:

@@ -47,8 +47,11 @@ the `_FP32.tflite` file and the `_Labels.txt` file next to it.
 | `--weeks` | whole year | Weeks to average, 1 to 48 (four per month) |
 | `--num_species` | 300 | Number of species to reach with `--geomodel` |
 
-Dog, human and the non-bird sounds are always kept. The latter are the outputs
-whose label repeats one name, such as `Siren_Siren`.
+Dog, human and the other non-bird classes are always kept. The model config marks
+them in `class_is_bird`, one value per output, which
+[`train --non_bird_classes`](training.md#full-argument-reference) writes. Without
+the mark, they are the outputs whose label repeats one name, such as
+`Siren_Siren`.
 
 ## Run it
 

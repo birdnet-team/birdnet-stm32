@@ -160,6 +160,11 @@ class TestModelConfig:
         with pytest.raises(ValueError, match="class_names"):
             ModelConfig(num_classes=2, class_names=["a"])
 
+    @pytest.mark.parametrize("name, values", [("class_is_bird", [True]), ("class_logit_max", [6.0])])
+    def test_validation_values_per_class(self, name, values):
+        with pytest.raises(ValueError, match=name):
+            ModelConfig(num_classes=2, class_names=["a", "b"], **{name: values})
+
     def test_validation_backbone(self):
         with pytest.raises(ValueError, match="backbone"):
             ModelConfig(backbone="resnet")

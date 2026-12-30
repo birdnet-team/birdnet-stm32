@@ -41,8 +41,10 @@ class ModelConfig:
         dropout_rate: Dropout rate before classifier head.
         num_classes: Number of output classes.
         class_names: Ordered list of class label strings.
+        class_is_bird: Whether each class is a bird; ``select-classes`` always keeps the others. Empty when it
+            is not known (configs up to 2.6), which leaves ``select-classes`` with the labels.
         class_logit_max: Highest training logit per class, written by ``finetune-head``; ``convert`` turns it
-            into an output step per class and leaves it out of the converted model's config. Empty without it.
+            into an output step per class. Empty without it.
     """
 
     # Audio
@@ -61,6 +63,7 @@ class ModelConfig:
     # Classes
     num_classes: int = 0
     class_names: list[str] = field(default_factory=list)
+    class_is_bird: list[bool] = field(default_factory=list)
     class_logit_max: list[float] = field(default_factory=list)
 
     # -- Validation ----------------------------------------------------------
@@ -94,10 +97,9 @@ class ModelConfig:
             raise ValueError(f"num_classes must be >= 0, got {self.num_classes}")
         if self.class_names and len(self.class_names) != self.num_classes:
             raise ValueError(f"class_names length ({len(self.class_names)}) != num_classes ({self.num_classes})")
-        if self.class_logit_max and len(self.class_logit_max) != self.num_classes:
-            raise ValueError(
-                f"class_logit_max length ({len(self.class_logit_max)}) != num_classes ({self.num_classes})"
-            )
+        for name in ("class_is_bird", "class_logit_max"):
+            if (values := getattr(self, name)) and len(values) != self.num_classes:
+                raise ValueError(f"{name} length ({len(values)}) != num_classes ({self.num_classes})")
 
     # -- Serialization -------------------------------------------------------
 

@@ -64,10 +64,12 @@ def run(tmp_path, monkeypatch):
 def test_first_start_with_resume_second_start_and_new_run_from_a_checkpoint(run, tmp_path, capsys):
     first, second = tmp_path / "one" / "m.keras", tmp_path / "two" / "m.keras"
     # A start script that always passes --resume: its first start is a complete new run.
-    run(first, "--epochs", 1, "--num_workers", 0, "--resume")
+    (tmp_path / "others.txt").write_text("c\n")
+    run(first, "--epochs", 1, "--num_workers", 0, "--resume", "--non_bird_classes", tmp_path / "others.txt")
     assert "starting a new run" in capsys.readouterr().out
     model = load_keras_model(str(first))
     config = json.loads((tmp_path / "one" / "m_model_config.json").read_text())
+    assert config["class_names"] == ["a", "b", "c"] and config["class_is_bird"] == [True, True, False]
     files = sorted(map(str, (tmp_path / "data" / "train").glob("*/*.wav")))
     windows = [item[0] for item in representative_data_gen(files, config, num_samples=len(files))]
     assert normalize_exposure_bank(model, windows)["exposure_norm_range"] == pytest.approx([1.0, 1.0], abs=1e-3)

@@ -73,8 +73,10 @@ def _geomodel(tmp_path):
     return str(path)
 
 
-def _run(model_path, tmp_path, monkeypatch, *options):
-    ModelConfig(num_classes=5, class_names=NAMES, output_activation="logit").save(tmp_path / "config.json")
+def _run(model_path, tmp_path, monkeypatch, *options, config=None):
+    ModelConfig(num_classes=5, class_names=NAMES, output_activation="logit", **(config or {})).save(
+        tmp_path / "config.json"
+    )
     out = tmp_path / "out" / "small.tflite"
     argv = ["select-classes", "--model_path", str(model_path), "--model_config", str(tmp_path / "config.json")]
     monkeypatch.setattr(sys, "argv", [*argv, "--output_path", str(out), *options])
@@ -107,6 +109,17 @@ def test_the_geomodel_fills_a_list_up(model_path, tmp_path, monkeypatch):
     species.write_text("Great Tit\n")
     options = ["--species_list", str(species), "--geomodel", _geomodel(tmp_path), "--location", "45", "0"]
     assert _run(model_path, tmp_path, monkeypatch, *options, "--num_species", "2") == NAMES[:4]
+
+
+def test_the_config_marks_the_non_bird_classes(model_path, tmp_path, monkeypatch):
+    """The mark decides, whatever the label looks like, and the values per class are cut with the classes."""
+    species = tmp_path / "list.txt"
+    species.write_text("Great Tit\n")
+    marks = {"class_is_bird": [True, True, True, False, False], "class_logit_max": [5.0, 9.0, 20.0, 7.0, 6.0]}
+    kept = _run(model_path, tmp_path, monkeypatch, "--species_list", str(species), config=marks)
+    assert kept == [NAMES[0], NAMES[3], NAMES[4]]
+    cut = ModelConfig.load(tmp_path / "out" / "small_model_config.json")
+    assert cut.class_is_bird == [True, False, False] and cut.class_logit_max == [5.0, 7.0, 6.0]
 
 
 def test_missing_options_are_refused(model_path, tmp_path, monkeypatch):

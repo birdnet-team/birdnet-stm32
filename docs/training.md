@@ -411,6 +411,7 @@ device. See
 | `--data_path_train` | *(required)* | Path to training data |
 | `--data_path_val` | None | Separate validation root; disables random validation splitting |
 | `--classes_file` | None | Ordered one-label-per-line output schema |
+| `--non_bird_classes` | None | File with the labels that are not birds, one per line; the model config marks them, and [`select-classes`](species-lists.md) always keeps them |
 | `--max_classes` | None | Use only the N most populated classes |
 | `--max_samples` | None | Max files per class |
 | `--sample_rate` | 24000 | Audio sample rate (Hz) |

@@ -133,7 +133,12 @@ def run_linear_probe(args: argparse.Namespace) -> None:
 
     # Save updated model config for the new classes
     new_cfg = dataclasses.replace(
-        old_cfg, num_classes=len(classes), class_names=classes, class_logit_max=[], dropout_rate=args.dropout
+        old_cfg,
+        num_classes=len(classes),
+        class_names=classes,
+        class_is_bird=[],
+        class_logit_max=[],
+        dropout_rate=args.dropout,
     )
     out_cfg_path = os.path.splitext(args.checkpoint_path)[0] + "_probe_model_config.json"
     new_cfg.save(out_cfg_path)

@@ -1,7 +1,7 @@
 """CLI entry point that cuts a converted model down to a species list or to the species of a place.
 
-Non-bird sounds, dog and human are always kept: the labels in ``ALWAYS_KEPT`` and, in the label form
-``<scientific>_<common>``, those that repeat one name.
+Non-bird classes are always kept. The config marks them (``class_is_bird``). Without the mark they are the labels in
+``ALWAYS_KEPT`` and, in the label form ``<scientific>_<common>``, those that repeat one name.
 """
 
 import argparse
@@ -103,9 +103,16 @@ def geomodel_scores(args: argparse.Namespace, names: list[str]) -> np.ndarray:
     return np.array([max((score_of.get(key, -1.0) for key in _keys(name)), default=-1.0) for name in names])
 
 
-def select(names: list[str], args: argparse.Namespace) -> list[int]:
+def always_kept(names: list[str], is_bird: list[bool]) -> list[int]:
+    """Indices of the non-bird outputs: by the config's mark, or by the labels when it is empty."""
+    if is_bird:
+        return [i for i, bird in enumerate(is_bird) if not bird]
+    return [i for i, name in enumerate(names) if _keys(name) & ALWAYS_KEPT or _one_name(name)]
+
+
+def select(names: list[str], args: argparse.Namespace, is_bird: list[bool]) -> list[int]:
     """Indices of the outputs to keep, in the model's order."""
-    always = [i for i, name in enumerate(names) if _keys(name) & ALWAYS_KEPT or _one_name(name)]
+    always = always_kept(names, is_bird)
     keep = [i for i in listed(names, args.species_list) if i not in always] if args.species_list else []
     if args.geomodel:
         scores = geomodel_scores(args, names)
@@ -122,11 +129,13 @@ def main() -> None:
     args = get_args()
     cfg = ModelConfig.load(args.model_config).to_dict()
     names = cfg["class_names"]
-    keep = select(names, args)
+    keep = select(names, args, cfg["class_is_bird"])
     out = Path(args.output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(select_outputs(Path(args.model_path).read_bytes(), keep))
-    cfg.update(class_names=[names[i] for i in keep], num_classes=len(keep), class_logit_max=[])
+    cfg["num_classes"] = len(keep)
+    for key in ("class_names", "class_is_bird", "class_logit_max"):
+        cfg[key] = [cfg[key][i] for i in keep] if cfg[key] else []
     ModelConfig.from_dict(cfg).save(out.with_name(out.stem + "_model_config.json"))
     out.with_name(out.stem + "_labels.txt").write_text("".join(f"{names[i]}\n" for i in keep), encoding="utf-8")
     print(f"Saved {out} with {len(keep)} of {len(names)} outputs ({out.stat().st_size / 1e6:.1f} MB)")

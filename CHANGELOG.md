@@ -83,6 +83,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   position; the label of the recording counts in the stretch where the teacher hears
   it best. See [Input lengths](docs/training.md#input-lengths).
 - `train --validation_3s`: also scores validation on 3 s windows after every epoch.
+- The model config can mark the classes that are not birds (`class_is_bird`), which
+  `train --non_bird_classes` writes. `select-classes` always keeps them. Without the
+  mark it goes by the labels, where an animal with a common name of its own looks like a
+  bird.
 - `train --audio_rounding`: rounds a share of the training inputs to the 8-bit grid
   of the converted model's input, optionally with weak noise before the rounding.
 
