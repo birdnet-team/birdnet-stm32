@@ -17,6 +17,9 @@ extern "C" {
 /* Timeout for HAL_SD_ReadBlocks / HAL_SD_WriteBlocks (ms) */
 #define SD_TIMEOUT  (30 * 1000)
 
+/* Longest wait for the card after a transfer (ms); the read or write then fails */
+#define SD_READY_TIMEOUT  1000
+
 /* SD init is done by BSP_SD_Init() in our main.c, not by the diskio layer */
 #define ENABLE_SD_INIT  0
 

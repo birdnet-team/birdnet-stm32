@@ -125,13 +125,13 @@ The BSP SD driver uses **polling**, not GPIO card-detect. You must:
 
 ### Slow Card Timeouts
 
-Very slow cards can cause FatFs read timeouts. The BSP driver has a default
-timeout of ~1 second for each read operation.
+A read fails when the card is not ready again after 1 s, which also happens when
+it is pulled out. The firmware then skips the file.
 
-**Symptom:** Random `[SKIP] Cannot open file` errors, especially on large files.
+**Symptom:** `[SKIP] Read error` or `[SKIP] Cannot open file`.
 
-**Fix:** Use a faster card, or increase the timeout in the BSP SD driver
-configuration.
+**Fix:** Use a faster card, or raise `SD_READY_TIMEOUT` in
+`firmware/Config/sd_diskio_config.h`.
 
 ## Sample Rate Mismatch
 

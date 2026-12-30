@@ -174,6 +174,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   counts as an error; it gave zeros and a normal result.
 - `board-test` fails when the firmware skipped a file, and keeps the original project
   files when a run was killed before it restored them.
+- The firmware skips a file when the SD card is not ready again 1 s after a read. It
+  waited without a limit, so a card that was pulled out stopped the board. This change is
+  untested on a board.
 - `select-classes` keeps every output whose label repeats one name, such as
   `Cicada barbara_Cicada barbara`.
 

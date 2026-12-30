@@ -90,7 +90,8 @@ Reads a chunk of PCM16 audio from the file and converts to float32:
 - Averages the two channels of a stereo file, as the host does.
 - Zero-pads if the file is shorter than `num_samples`.
 - Returns `false` when the card gives an error or fewer bytes than the file has.
-  The file is then skipped and counted as an error.
+  The file is then skipped and counted as an error. A card that is not ready
+  1 s after a read (`SD_READY_TIMEOUT` in `sd_diskio_config.h`) gives an error.
 
 ### `peak_normalize()`
 

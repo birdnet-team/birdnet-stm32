@@ -31,6 +31,7 @@ static volatile DSTATUS Stat = STA_NOINIT;
 static DSTATUS SD_check_status (BYTE);
 static DSTATUS SD_initialize (BYTE);
 static DSTATUS SD_status (BYTE);
+static DRESULT SD_wait_ready (void);
 static DRESULT SD_read (BYTE, BYTE* , LBA_t, UINT);
 static DRESULT SD_write (BYTE, const BYTE* , LBA_t, UINT);
 static DRESULT SD_ioctl (BYTE, BYTE, void* );
@@ -60,6 +61,24 @@ static DSTATUS SD_check_status(BYTE lun)
   }
 
   return Stat;
+}
+
+/**
+ * @brief  Wait until the card is ready for the next transfer
+ * @retval DRESULT: RES_OK, or RES_ERROR when it is not ready after SD_READY_TIMEOUT (a card that was pulled out)
+ */
+static DRESULT SD_wait_ready(void)
+{
+  uint32_t start = HAL_GetTick();
+
+  while (HAL_SD_GetCardState(&sdmmc_handle) != HAL_SD_CARD_TRANSFER)
+  {
+    if (HAL_GetTick() - start >= SD_READY_TIMEOUT)
+    {
+      return RES_ERROR;
+    }
+  }
+  return RES_OK;
 }
 
 /**
@@ -104,11 +123,7 @@ static DRESULT SD_read(BYTE lun, BYTE *buff, LBA_t sector, UINT count)
 
   if (HAL_SD_ReadBlocks(&sdmmc_handle, (uint8_t*)buff, sector, count, SD_TIMEOUT) == HAL_OK)
   {
-    /* Wait until the card state is ready */
-    while (HAL_SD_GetCardState(&sdmmc_handle) != HAL_SD_CARD_TRANSFER)
-    {
-    }
-    res = RES_OK;
+    res = SD_wait_ready();
   }
   return res;
 }
@@ -127,11 +142,7 @@ static DRESULT SD_write(BYTE lun, const BYTE *buff, LBA_t sector, UINT count)
 
   if (HAL_SD_WriteBlocks(&sdmmc_handle, (uint8_t*)buff, sector, count, SD_TIMEOUT) == HAL_OK)
   {
-    /* Wait until the card state is ready */
-    while (HAL_SD_GetCardState(&sdmmc_handle) != HAL_SD_CARD_TRANSFER)
-    {
-    }
-    res = RES_OK;
+    res = SD_wait_ready();
   }
   return res;
 }
