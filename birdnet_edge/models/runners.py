@@ -6,6 +6,7 @@ enabling the evaluation pipeline to be agnostic to the model type.
 
 import os
 import warnings
+import zipfile
 
 import numpy as np
 import tensorflow as tf
@@ -28,6 +29,12 @@ def load_keras_model(model_path: str) -> tf.keras.Model:
         custom_objects=_KERAS_CUSTOM_OBJECTS,
     )
     return float32_model(model)
+
+
+def has_learned_filterbank(model_path: str) -> bool:
+    """Whether the frontend of a ``.keras`` file has a learned frequency spread, without loading the model."""
+    with zipfile.ZipFile(model_path) as archive:
+        return b'"learned_filterbank": true' in archive.read("config.json")
 
 
 def float32_model(model: tf.keras.Model) -> tf.keras.Model:

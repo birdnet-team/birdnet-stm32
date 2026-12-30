@@ -39,6 +39,7 @@ from tensorflow.keras import layers
 
 from birdnet_edge.audio.augmentation import spec_augment_tf
 from birdnet_edge.audio.mel import mel_frequencies
+from birdnet_edge.models.filter_spread import FilterSpread, Spread
 from birdnet_edge.models.magnitude import MagnitudeScalingLayer
 
 # Gain of the filterbank's second exposure. Every frontend grid carries linear
@@ -243,8 +244,15 @@ _IGNORED_ARGUMENTS = ("fft_length",)
 class AudioFrontendLayer(layers.Layer):
     """Waveform ``[B, samples, 1]`` to spectrogram ``[B, mel_bins, spec_width, 1]``, in the graph.
 
-    The filterbank is fixed (never trained); the smoother, the exposure mix, the
+    The filterbank is a fixed set of taps; the smoother, the exposure mix, the
     band normalization and the magnitude curve are learned.
+
+    With ``learned_filterbank`` the layer also has the parameters of a learned
+    frequency spread (``models.filter_spread``). They train only after
+    :meth:`learn_filterbank`. From then on every call computes the filters from
+    them, and saving the model writes the filters into the taps. A loaded model
+    reads the taps alone, so it runs, converts and quantizes as one with a fixed
+    filterbank.
 
     The weights do not depend on the input length. An input of another length than
     ``chunk_duration`` gives ``frames_at(samples)`` frames at the same hop.
@@ -254,6 +262,7 @@ class AudioFrontendLayer(layers.Layer):
         spec_width: Number of output frames.
         sample_rate: Sampling rate in Hz.
         chunk_duration: Input length in seconds.
+        learned_filterbank: Whether the layer has the parameters of a learned frequency spread.
         name: Layer name; QAT ranges and equalization address tensors by it.
     """
 
@@ -263,6 +272,7 @@ class AudioFrontendLayer(layers.Layer):
         spec_width: int,
         sample_rate: int,
         chunk_duration: float,
+        learned_filterbank: bool = False,
         name: str = "audio_frontend",
         **kwargs,
     ):
@@ -286,6 +296,9 @@ class AudioFrontendLayer(layers.Layer):
         # serialized, so deployment models retain the ordinary clean graph.
         self._quantization_hook = None
         self.split = RAW_SPLIT
+        self.learned_filterbank = bool(learned_filterbank)
+        # Set by ``learn_filterbank`` for a training run; never serialized.
+        self._learning = False
 
         # Fixed input samples for one chunk
         self._T = int(self.sample_rate * self.chunk_duration)
@@ -293,6 +306,9 @@ class AudioFrontendLayer(layers.Layer):
         self.geom = raw_filterbank_geometry(self._T, self.spec_width)
         if self.geom.fold % self.split:
             raise ValueError(f"fold {self.geom.fold} is not divisible by the filterbank split {self.split}")
+        self.filter_spread = FilterSpread(
+            self.mel_bins, self.geom.window, self.sample_rate, MEL_FMIN_HZ, self.sample_rate / 2.0
+        )
         # Partial convolution i is kernel row i: one contiguous ``fold``-sample segment of every analysis window.
         # One bank of 2 exposures x 2 components x mel_bins filters.
         self.fb = [
@@ -366,6 +382,8 @@ class AudioFrontendLayer(layers.Layer):
         Equalization's only handle on the filterbank. The two exposures scale
         together, so the high copy stays exactly ``EXPOSURE_GAIN`` times the low one.
         """
+        if self._learning:
+            raise ValueError("the filters are computed from their spread: scale them before learn_filterbank()")
         s = np.asarray(gains, dtype=np.float32)
         if s.shape != (self.mel_bins,):
             raise ValueError(f"expected one gain per band ({self.mel_bins}), got {s.shape}")
@@ -380,6 +398,10 @@ class AudioFrontendLayer(layers.Layer):
         for conv in self.fb:
             conv.build(folded)
         self._seed_gabor_weights()
+        if self.learned_filterbank:
+            self.spread_gaps = self._add_spread_weight("gaps", self.mel_bins + 1)
+            self.spread_widths = self._add_spread_weight("widths", self.mel_bins)
+            self.spread_gains = self._add_spread_weight("gains", self.mel_bins)
 
         band_shape = tf.TensorShape([None, 1, self.spec_width, self.band_channels])
         calib_shape = tf.TensorShape([None, 1, self.spec_width, self.calib_channels])
@@ -449,6 +471,67 @@ class AudioFrontendLayer(layers.Layer):
             w = np.concatenate([re_i, EXPOSURE_GAIN * re_i, im_i, EXPOSURE_GAIN * im_i], axis=-1).astype(np.float32)
             self.fb[i].set_weights([w])
 
+    def _add_spread_weight(self, name: str, size: int):
+        weight = self.add_weight(
+            name=f"spread_{name}", shape=(size,), initializer="zeros", autocast=False, dtype="float32"
+        )
+        weight.trainable = False  # until learn_filterbank()
+        return weight
+
+    @property
+    def spread_parameters(self) -> list:
+        """The trained parameters of the learned frequency spread; empty without one."""
+        return [self.spread_gaps, self.spread_widths] if self.learned_filterbank else []
+
+    @property
+    def spread_weights(self) -> list:
+        """Every weight that only a layer with ``learned_filterbank`` has."""
+        return [*self.spread_parameters, self.spread_gains] if self.learned_filterbank else []
+
+    def learn_filterbank(self) -> None:
+        """Train the frequency spread from here on. Call it on a normalized filterbank, before the optimizer is built.
+
+        The output does not change. The gain of each band is read from the taps while the spread is still at its start.
+
+        Raises:
+            ValueError: The layer has no learned spread, or its taps are not the filters that the spread describes
+                (a filterbank rescaled after training).
+        """
+        if not self.learned_filterbank:
+            raise ValueError("the frontend was built without learned_filterbank")
+        if self._learning:
+            return
+        taps = self.full_filterbank()
+        if not any(np.any(v.numpy()) for v in self.spread_parameters):
+            self.spread_gains.assign(np.sqrt(sum((t**2).sum(axis=(0, 1, 2)) for t in taps)))
+        for have, spread in zip(taps, self._learned_kernels(), strict=True):
+            if (np.abs(spread.numpy() - have).max(axis=(0, 1, 2)) > 1e-3 * np.abs(have).max(axis=(0, 1, 2))).any():
+                raise ValueError("the filterbank differs from its learned spread, so the spread cannot be trained on")
+        for weight in self.spread_parameters:
+            weight.trainable = True
+        self._learning = True
+
+    def _learned_kernels(self):
+        """Full folded kernels ``[1, kernel, fold, M]`` (real, imag) of the low exposure, from the learned spread."""
+        g = self.geom
+        taps = self.filter_spread.taps(self.spread_gaps, self.spread_widths, self.spread_gains)
+        return tuple(tf.reshape(t, [1, g.kernel, g.fold, self.mel_bins]) for t in taps)
+
+    def write_filterbank(self) -> None:
+        """Bring the taps up to date with the spread while it trains. Saving the model does it too."""
+        if self._learning:
+            self.set_full_filterbank(*(k.numpy() for k in self._learned_kernels()))
+
+    def save_own_variables(self, store):
+        """Save the layer. Keras saves it before its sublayers, so they save the taps written here."""
+        self.write_filterbank()
+        super().save_own_variables(store)
+
+    def band_spread(self) -> Spread:
+        """Center and bandwidth of every band in Hz."""
+        fixed = np.zeros(self.mel_bins + 1, np.float32), np.zeros(self.mel_bins, np.float32)
+        return self.filter_spread.spread(*(self.spread_parameters or fixed))
+
     def _apply_mag(self, x):
         """Dispatch to the magnitude scaling layer."""
         return self.mag_layer(x)
@@ -514,12 +597,21 @@ class AudioFrontendLayer(layers.Layer):
             # Kernel row i: folded frames i, i + stride, ...
             return y[:, :, i : i + g.stride * (frames - 1) + 1, :]
 
+        learned = self._learned_kernels() if self._learning else None
+
+        def _filter(i, conv):
+            if learned is None:
+                return self._quantized_call(conv, _part(i))
+            re_i, im_i = (self.partial_kernel(k, i) for k in learned)
+            kernel = tf.concat([re_i, EXPOSURE_GAIN * re_i, im_i, EXPOSURE_GAIN * im_i], axis=-1)
+            return tf.nn.conv2d(_part(i), tf.cast(kernel, y.dtype), [1, 1, g.stride, 1], "VALID")
+
         # Each partial convolution output is its own INT8 tensor in the
         # converted graph, so it is a quantization boundary here too. QAT
         # without these simulated a nearly lossless filterbank.
         tag = f"{self.name}_fb"
         parts = [
-            self._quantized_activation(f"{tag}_part_{i}", self._exposure_clip(self._quantized_call(conv, _part(i))))
+            self._quantized_activation(f"{tag}_part_{i}", self._exposure_clip(_filter(i, conv)))
             for i, conv in enumerate(self.fb)
         ]
         total = parts[0]
@@ -600,6 +692,8 @@ class AudioFrontendLayer(layers.Layer):
     def get_config(self):
         """Return a serializable configuration for model saving/loading."""
         base = super().get_config()
+        if self.learned_filterbank:
+            base["learned_filterbank"] = True
         base.update(
             {
                 "mel_bins": self.mel_bins,

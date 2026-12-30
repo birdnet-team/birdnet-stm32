@@ -15,7 +15,7 @@ flowchart LR
 
 - Each of the `mel_bins` filters is a Gaussian-windowed complex exponential
   centered on a mel frequency, as a cosine/sine pair. The filterbank is fixed in
-  training. Learned are the smoothing over time of each band, the batch norm,
+  training, unless its [spread is learned](#learned-frequency-spread). Learned are the smoothing over time of each band, the batch norm,
   the mix of the two exposures per band and the magnitude curve.
 - The magnitude is `|re| + |im|`. It has about 17% ripple against the true
   modulus, which beats at the carrier and which the smoother averages away: the
@@ -41,6 +41,42 @@ Two invariants of the geometry, both covered by tests:
 
 - `window >= hop`, so every input sample reaches at least one output frame.
 - folded `stride == 2` and `fold % 8 == 0`, so the convolution stays on the NPU.
+
+## Learned frequency spread
+
+With `train --learned_filterbank` the layer has three more weights, for *M* bands:
+
+| Weight | Shape | Meaning |
+|---|---|---|
+| `spread_gaps` | M + 1 | Distances between neighboring centers: `softmax(log(mel distances) + 3 · gaps)` of the range |
+| `spread_widths` | M | Factor on the bandwidth: `exp(1.1 · tanh(3 · widths / 1.1))`, from 1/3 to 3 |
+| `spread_gains` | M | Gain of the normalized filterbank at every mel center, not trained |
+
+`models/filter_spread.py` computes the taps from them. The first two start at 0,
+which gives the fixed filterbank within float32 rounding.
+
+- The bandwidth before the factor follows the rule of the fixed filterbank: half the
+  distance between the neighbors, and at least the bandwidth of a Gaussian with a
+  sigma of a sixth of the kernel. With the factor, sigma is at most 1/4.5 of the
+  kernel (57 of 256 taps). A band at that limit gets no gradient for its bandwidth.
+- Every filter has unit energy times a gain. The gain is interpolated from
+  `spread_gains` at the center of the band, without a gradient, so a band that moves
+  stays near the level that the clamp at ±1 is set for.
+- The factor 3 on both parameters acts as a factor on their learning rate, because
+  the step of Adam does not depend on the size of the gradient. It was set for runs
+  of about 60,000 steps at a learning rate of 1.2e-3.
+
+`AudioFrontendLayer.learn_filterbank()` starts the training of the spread; `train`
+calls it after the filterbank is normalized. From then on every call computes the
+filters from the weights, so validation sees the filters of the last step. Saving
+the model writes them into the taps. The switch is not saved: a loaded model reads
+the taps alone, and no step after training handles such a model differently.
+`band_spread()` returns the centers and bandwidths of any loaded model.
+
+The two parameters are excluded from weight decay. Gradient clipping is per variable
+and only scales the step. Any value of the parameters gives ordered bands, so no
+constraint is needed, and an average of them is a valid spread; an average of taps
+would not be a Gabor filter.
 
 ## NPU defects the frontend works around
 

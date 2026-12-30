@@ -32,6 +32,7 @@ def build_model(
     b0_blocks: tuple | list | None = None,
     dropout_rate: float = 0.5,
     drop_connect: float = DROP_CONNECT_RATE,
+    learned_filterbank: bool = False,
 ) -> tf.keras.Model:
     """Build the uncompiled model: waveform in, one sigmoid score per class out.
 
@@ -47,6 +48,7 @@ def build_model(
             channels, first stride) per stage (``efficientnet.parse_blocks``).
         dropout_rate: Dropout rate before the classifier head.
         drop_connect: Stochastic-depth rate of the backbone's last block.
+        learned_filterbank: Give the frontend the parameters of a learned frequency spread.
 
     Returns:
         Uncompiled Keras model on ``[B, sample_rate * chunk_duration, 1]``.
@@ -64,6 +66,7 @@ def build_model(
         spec_width=spec_width,
         sample_rate=sample_rate,
         chunk_duration=chunk_duration,
+        learned_filterbank=learned_filterbank,
         name="audio_frontend",
     )(inputs)
     blocks = tuple(tuple(int(v) for v in b) for b in b0_blocks) if b0_blocks else _STAGE_TABLES[backbone]
