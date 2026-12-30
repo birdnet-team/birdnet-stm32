@@ -4,7 +4,7 @@
   <img src="birdnet-logo.png" alt="BirdNET Edge logo" width="250"><br>
   <a href="LICENSE.md"><img src="https://img.shields.io/badge/code-MIT-green.svg" alt="Code license: MIT"></a>
   <a href="LICENSE-MODELS.md"><img src="https://img.shields.io/badge/models-Apache--2.0-green.svg" alt="Model license: Apache 2.0"></a>
-  <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.12%2B-blue.svg?logo=python&logoColor=white" alt="Python 3.12+"></a>
+  <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.11%2B-blue.svg?logo=python&logoColor=white" alt="Python 3.11+"></a>
   <a href="https://github.com/birdnet-team/birdnet-stm32/actions/workflows/test.yml"><img src="https://github.com/birdnet-team/birdnet-stm32/actions/workflows/test.yml/badge.svg?branch=master" alt="Tests"></a>
   <a href="https://github.com/birdnet-team/birdnet-stm32/releases/latest"><img src="https://img.shields.io/github/v/release/birdnet-team/birdnet-stm32?display_name=tag&sort=semver" alt="Latest release"></a>
   <a href="docs/pretrained-models.md"><img src="https://img.shields.io/badge/bird%20species-2%2C518-orange.svg" alt="Latest release: 2,518 bird species"></a>
@@ -22,7 +22,7 @@ The input is raw 24 kHz audio. The spectrogram is computed inside the network, b
 
 ## Try it
 
-On a 64-bit Raspberry Pi, a Mac or a PC, with Python 3.12 or later:
+On a 64-bit Raspberry Pi, a Mac or a PC, with Python 3.11 or later:
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate

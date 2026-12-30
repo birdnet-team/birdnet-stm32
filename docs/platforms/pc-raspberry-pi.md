@@ -21,9 +21,8 @@ The models have not been run on a Raspberry Pi yet, so there are no times. What
 is known from the packages:
 
 - A 64-bit system is needed. The runtime has no 32-bit packages.
-- Python 3.12 or later is needed. Raspberry Pi OS based on Debian 13 has
-  Python 3.13; the release based on Debian 12 has 3.11, so install 3.12 or
-  later next to it.
+- Python 3.11 or later is needed. Raspberry Pi OS based on Debian 12 has 3.11,
+  the release based on Debian 13 has 3.13.
 - `detect --microphone` needs the `microphone` extra and `libportaudio2`.
 
 To check an installation, run the [test vectors](../porting.md#test-vectors)

@@ -8,7 +8,7 @@ How to set up a development environment and what a contribution needs.
 2. Create a virtual environment and install dependencies:
 
    ```bash
-   python3.12 -m venv .venv
+   python3 -m venv .venv
    source .venv/bin/activate
    pip install -e ".[dev]"
    pre-commit install
