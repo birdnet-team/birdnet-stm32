@@ -453,7 +453,7 @@ class TestTraining:
         after_one_step = len(traces)
         history = wrapped.fit(ds, epochs=1, steps_per_epoch=30, verbose=0)
         assert np.isfinite(history.history["loss"][0])
-        assert len(traces) == after_one_step
+        assert len(traces) <= after_one_step + 1  # not one per length; Keras 3.16 traces again in every fit
         assert np.abs(student.get_layer("pred").kernel.numpy() - before).max() > 0
         assert wrapped(audio(2.5), training=False).shape == (3, 3)
 
