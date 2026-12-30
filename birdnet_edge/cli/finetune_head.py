@@ -82,22 +82,23 @@ def main() -> None:
     from birdnet_edge.data.options import draw_settings, target_settings
     from birdnet_edge.models.runners import load_keras_model
     from birdnet_edge.training import head_finetune as hf
+    from birdnet_edge.training.config import ModelConfig
     from birdnet_edge.training.validation import stratified_validation_subset
 
     if not args.model_config:
         args.model_config = os.path.splitext(args.checkpoint_path)[0] + "_model_config.json"
     if not os.path.isfile(args.model_config):
         raise FileNotFoundError(f"Model config JSON not found: {args.model_config}")
-    cfg = json.loads(Path(args.model_config).read_text())
-    classes = cfg["class_names"]
+    cfg = ModelConfig.load(args.model_config)
+    classes = cfg.class_names
     out = Path(args.output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     cache_dir = Path(args.cache_dir) if args.cache_dir else out.parent / "head_cache"
 
     model = load_keras_model(args.checkpoint_path)
     common = dict(
-        sample_rate=cfg["sample_rate"],
-        chunk_duration=cfg["chunk_duration"],
+        sample_rate=cfg.sample_rate,
+        chunk_duration=cfg.chunk_duration,
     )
     train_kwargs = dict(common, **target_settings(args, classes))
 
@@ -153,9 +154,9 @@ def main() -> None:
     hf.replace_head(model, w, b)
     model.save(out)
     out_cfg = out.with_name(out.stem + "_model_config.json")
-    # The config stays as it is but for each output's highest logit, from which convert sets an output step per class.
-    cfg["class_logit_max"] = [round(float(v), 2) for v in hf.class_logit_max(emb, ok, cls, w, b)]
-    out_cfg.write_text(json.dumps(cfg, indent=2) + "\n")
+    # The values stay as they are but for each output's highest logit, from which convert sets an output step per class.
+    cfg.class_logit_max = [round(float(v), 2) for v in hf.class_logit_max(emb, ok, cls, w, b)]
+    cfg.save(out_cfg)
     report = {
         "checkpoint": str(args.checkpoint_path),
         "training_files": int((ok == 1).sum()),

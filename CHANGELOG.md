@@ -173,6 +173,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With `--num_workers 0`, training keeps its own chunks after the first validation. The
   validation loader replaced its settings and its buffer, so every later epoch repeated
   old chunks. `--input_lengths` works without workers.
+- `finetune-head` writes the config with the fields of this version. It copied the fields
+  of 2.6 from an older config.
 - The configs that `convert` writes keep `class_logit_max`, so the `_FP32.keras` file of
   a bundle converts with an output step per class. `select-classes` cuts the values with
   the classes.

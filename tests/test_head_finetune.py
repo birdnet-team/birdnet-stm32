@@ -9,6 +9,7 @@ import pytest
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required")
 
 from birdnet_edge.training import head_finetune as hf  # noqa: E402
+from birdnet_edge.training.config import ModelConfig  # noqa: E402
 
 
 def test_cooccurrence_groups_and_unlisted_labels(tmp_path):
@@ -146,7 +147,9 @@ def test_cli_end_to_end(tmp_path, monkeypatch):
         "embeddings_size": 32,
         "num_classes": 2,
         "class_names": classes,
-        "extra_key_kept": 1,
+        "backbone": "efficientnet_b0_n6",
+        "class_is_bird": [True, False],
+        "audio_frontend": "raw",  # a field of 2.6 configs
     }
     (tmp_path / "model_model_config.json").write_text(json.dumps(cfg))
     out = tmp_path / "ft" / "model_ft.keras"
@@ -175,8 +178,9 @@ def test_cli_end_to_end(tmp_path, monkeypatch):
     changed = [n for n, a, b in zip(names, before, after, strict=True) if not np.array_equal(a, b)]
     assert changed and all(n.startswith("pred/") for n in changed)
     ft_cfg = json.loads((out.parent / "model_ft_model_config.json").read_text())
-    assert len(ft_cfg.pop("class_logit_max")) == 2
-    assert ft_cfg == cfg  # nothing else changes
+    assert len(ft_cfg["class_logit_max"]) == 2
+    del cfg["audio_frontend"]
+    assert ft_cfg == {**ModelConfig().to_dict(), **cfg} | {"class_logit_max": ft_cfg["class_logit_max"]}
     report = json.loads((out.parent / "model_ft_head_finetune.json").read_text())
     assert report["training_files"] == 12 and report["selected_epoch"] >= 1
     # a second run reuses the complete cache
