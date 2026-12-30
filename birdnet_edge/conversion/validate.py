@@ -205,6 +205,7 @@ def any_length_parity(
     predict: Callable[[np.ndarray], np.ndarray],
     samples_at: Callable[[float], Iterable[list[np.ndarray]]],
     logits: bool,
+    lengths: tuple[float, ...] = ANY_LENGTH_SECONDS,
 ) -> dict[str, dict[str, float]]:
     """Compare an any-length file with the network that training uses for every length.
 
@@ -213,16 +214,17 @@ def any_length_parity(
         predict: Scores ``[1, classes]`` of an input ``[1, samples, 1]``.
         samples_at: Yields ``[audio]`` items of a length in seconds, peak-normalized.
         logits: Whether the models emit logits (else probabilities).
+        lengths: Input lengths in seconds.
 
     Returns:
-        Per length of ``ANY_LENGTH_SECONDS``: the number of samples and the largest difference of any class score, as
+        Per length: the number of samples and the largest difference of any class score, as
         the models give it and as a probability.
     """
     from birdnet_edge.models.any_length import any_length_network
 
     network = any_length_network(model)
     results = {}
-    for seconds in ANY_LENGTH_SECONDS:
+    for seconds in lengths:
         errors, count = np.zeros(2), 0
         for (audio,) in samples_at(seconds):
             want = np.asarray(network(audio, training=False)[0]).max(axis=0)

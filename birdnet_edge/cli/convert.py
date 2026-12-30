@@ -1,6 +1,7 @@
 """CLI entry point for TFLite conversion."""
 
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -25,6 +26,7 @@ from birdnet_edge.conversion.quantize import (
     representative_data_gen,
     stratified_sample_paths,
 )
+from birdnet_edge.conversion.sampling_rate import SAMPLING_RATES, at_sampling_rate, convert_sampling_rates
 from birdnet_edge.conversion.split import (
     backbone_fingerprint,
     count_parameters,
@@ -37,6 +39,7 @@ from birdnet_edge.conversion.split import (
     write_fingerprint,
 )
 from birdnet_edge.conversion.validate import (
+    ANY_LENGTH_SECONDS,
     MIN_COSINE_MEAN,
     MIN_COSINE_P05,
     any_length_parity,
@@ -45,12 +48,15 @@ from birdnet_edge.conversion.validate import (
     validate_models,
 )
 from birdnet_edge.data.dataset import load_file_paths_from_directory
-from birdnet_edge.detection import model_family, sibling
-from birdnet_edge.models.runners import ChainedTFLiteRunner, TFLiteRunner, load_keras_model
+from birdnet_edge.deploy.stedgeai import MAX_INPUT_SAMPLES
+from birdnet_edge.detection import model_family, rate_token, sibling
+from birdnet_edge.models.runners import ChainedTFLiteRunner, SignatureRunner, TFLiteRunner, load_keras_model
 from birdnet_edge.training.config import ModelConfig
 
 # Held-out samples per length that an any-length file is compared on.
 ANY_LENGTH_SAMPLES = 16
+# Input lengths in seconds that the other sampling rates of an FP16 file are compared at.
+OTHER_RATE_SECONDS = (2.5, 3.0, 10.0)
 
 random.seed(42)
 np.random.seed(42)
@@ -85,6 +91,14 @@ def get_args() -> argparse.Namespace:
         help=(
             "Input length of the INT8 model in seconds (default: the model's own). Same weights, calibrated and "
             "compared with the float model at this length"
+        ),
+    )
+    parser.add_argument(
+        "--sample_rate",
+        type=int,
+        help=(
+            "Sampling rate of the input in Hz (default: the model's own). Same weights, with the filters computed for "
+            "this rate. Every file is then for this one rate, the FP16 file too"
         ),
     )
     parser.add_argument("--data_path_train", type=str, default="", help="Training audio for calibration and validation")
@@ -135,7 +149,10 @@ def get_args() -> argparse.Namespace:
     parser.add_argument(
         "--export_fp16",
         action="store_true",
-        help="Also write <name>_FP16.tflite, which takes any input length and normalizes its input itself",
+        help=(
+            "Also write <name>_FP16.tflite, which takes any input length and normalizes its input itself. It has a "
+            f"signature for each of {', '.join(f'{rate:,}' for rate in SAMPLING_RATES)} Hz"
+        ),
     )
     parser.add_argument(
         "--export_onnx",
@@ -210,21 +227,21 @@ MAX_FP16_PROBABILITY_ERROR = 0.1
 MAX_ONNX_ERROR = 1e-3
 
 
-def _write_checked(path: str, write, runner, model, samples_at, logits: bool, key: str, limit: float) -> dict:
-    """Write an any-length model to ``path`` once it agrees with ``model`` at several lengths.
+def _write_checked(path: str, write, checks: dict, logits: bool, key: str, limit: float) -> dict:
+    """Write an any-length model to ``path`` once it agrees with its Keras model at several lengths.
 
     Args:
         path: Output file.
         write: Writes the model to the path it is given.
-        runner: Returns the prediction function of the file at a path.
-        model: The Keras model.
-        samples_at: Yields ``[audio]`` items of a length in seconds.
+        checks: Per sampling rate, the Keras model, a function that returns the prediction function of the file at a
+            path, a function that yields ``[audio]`` items of a length in seconds, and the lengths. The first rate is
+            the one that a plain call of the file takes.
         logits: Whether the models emit logits.
         key: The statistic of :func:`any_length_parity` to judge.
         limit: Its largest value.
 
     Returns:
-        The differences per length and the file size.
+        The differences per length, for the first rate and for the others, and the file size.
 
     Raises:
         RuntimeError: A difference is above ``limit``.
@@ -236,33 +253,43 @@ def _write_checked(path: str, write, runner, model, samples_at, logits: bool, ke
         temporary_path = handle.name
     try:
         write(temporary_path)
-        lengths = any_length_parity(model, runner(temporary_path), samples_at, logits)
-        for seconds, values in lengths.items():
-            print(f"  {seconds} s: largest difference {values[key]:.2e} over {values['samples']} samples")
-        worst = np.max([values[key] for values in lengths.values()])
-        if not worst <= limit:
-            raise RuntimeError(f"{os.path.basename(path)} differs from the Keras model: {key} {worst:.2e} > {limit:g}")
+        parity = {}
+        for rate, (model, runner, samples_at, lengths) in checks.items():
+            parity[rate] = any_length_parity(model, runner(temporary_path), samples_at, logits, lengths)
+            for length, values in parity[rate].items():
+                print(f"  {rate} Hz, {length} s: largest difference {values[key]:.2e} over {values['samples']} samples")
+            worst = np.max([values[key] for values in parity[rate].values()])
+            if not worst <= limit:
+                name = os.path.basename(path)
+                raise RuntimeError(f"{name} differs from the Keras model at {rate} Hz: {key} {worst:.2e} > {limit:g}")
         os.replace(temporary_path, path)
     finally:
         if os.path.exists(temporary_path):
             os.unlink(temporary_path)
     print(f"Any-length model saved to {path}")
-    return {"path": os.path.basename(path), "size_bytes": os.path.getsize(path), "parity": lengths}
+    first, *others = parity
+    report = {"path": os.path.basename(path), "size_bytes": os.path.getsize(path), "parity": parity[first]}
+    if others:
+        report["parity_at_other_rates"] = {rate: parity[rate] for rate in others}
+    return report
 
 
-def _export_fp16(model, path: str, samples_at, logits: bool) -> dict:
-    """Write and check the any-length FP16 TFLite model."""
+def _export_fp16(model, path: str, samples_at, logits: bool, rates: tuple[int, ...]) -> dict:
+    """Write and check the any-length FP16 TFLite model, with a signature for each of ``rates`` or for its own rate."""
+    own = model.get_layer("audio_frontend").input_rate
 
     def write(temporary_path):
-        with open(temporary_path, "wb") as handle:
-            handle.write(convert_any_length(model))
+        Path(temporary_path).write_bytes(convert_sampling_rates(model, rates) if rates else convert_any_length(model))
 
-    def runner(temporary_path):
-        return TFLiteRunner(temporary_path).predict
+    def check(rate):
+        def runner(temporary_path):
+            return (TFLiteRunner(temporary_path) if rate == own else SignatureRunner(temporary_path, rate)).predict
 
-    return _write_checked(
-        path, write, runner, model, samples_at, logits, "max_probability_error", MAX_FP16_PROBABILITY_ERROR
-    )
+        lengths = ANY_LENGTH_SECONDS if rate == own else OTHER_RATE_SECONDS
+        return at_sampling_rate(model, rate), runner, functools.partial(samples_at, sample_rate=rate), lengths
+
+    checks = {rate: check(rate) for rate in dict.fromkeys((own, *rates))}
+    return _write_checked(path, write, checks, logits, "max_probability_error", MAX_FP16_PROBABILITY_ERROR)
 
 
 def _export_onnx(model, path: str, samples_at, logits: bool) -> dict:
@@ -284,7 +311,8 @@ def _export_onnx(model, path: str, samples_at, logits: bool) -> dict:
         name = session.get_inputs()[0].name
         return lambda x: session.run(None, {name: x})[0]
 
-    return _write_checked(path, write, runner, model, samples_at, logits, "max_error", MAX_ONNX_ERROR)
+    checks = {model.get_layer("audio_frontend").input_rate: (model, runner, samples_at, ANY_LENGTH_SECONDS)}
+    return _write_checked(path, write, checks, logits, "max_error", MAX_ONNX_ERROR)
 
 
 def _save_contract(model_path: str, cfg: dict) -> None:
@@ -632,12 +660,18 @@ def main():
     cfg = ModelConfig.load(args.model_config).to_dict()
 
     own_length = args.chunk_duration is None or args.chunk_duration == cfg["chunk_duration"]
+    own_rate = args.sample_rate is None or args.sample_rate == cfg["sample_rate"]
+    # The FP16 file takes the common rates, unless one is asked for or the model is trained at another one.
+    fp16_rates = SAMPLING_RATES if args.sample_rate is None and cfg["sample_rate"] in SAMPLING_RATES else ()
+    rate_ending = "" if own_rate else rate_token(args.sample_rate)
+    if not own_rate:
+        cfg = {**cfg, "sample_rate": args.sample_rate}
     float_cfg = cfg
     if not own_length:
         cfg = {**cfg, "chunk_duration": args.chunk_duration}
     checkpoint = Path(args.checkpoint_path)
     if not args.output_path:
-        name = f"{model_family(checkpoint.stem)}_INT8_{cfg['chunk_duration']:g}s.tflite"
+        name = f"{model_family(checkpoint.stem)}_INT8_{cfg['chunk_duration']:g}s{rate_ending}.tflite"
         args.output_path = str(checkpoint.with_name(name))
     base = os.path.splitext(args.output_path)[0]
     family = os.path.join(os.path.dirname(base), model_family(os.path.basename(base)))
@@ -650,10 +684,11 @@ def main():
     emits_logits = activation == "linear" and cfg["output_activation"] == "logit"
 
     written = [args.output_path, f"{base}_model_config.json"]
-    if args.output_activation == "logit" and own_length and not emits_logits:
+    if args.output_activation == "logit" and own_length and own_rate and not emits_logits:
         written.append(f"{family}_FP32.keras")
+    fp16 = f"{family}_FP16{'' if args.sample_rate is None else rate_token(args.sample_rate)}"
     if args.export_fp16:
-        written += [f"{family}_FP16.tflite", f"{family}_FP16_model_config.json"]
+        written += [f"{fp16}.tflite", f"{fp16}_model_config.json"]
     for source in (args.checkpoint_path, args.model_config):
         if os.path.realpath(source) in map(os.path.realpath, written):
             raise SystemExit(f"--output_path {args.output_path} would write over {source}: choose another name")
@@ -674,7 +709,12 @@ def main():
     elif emits_logits:
         raise SystemExit("The checkpoint emits logits: convert it with --output_activation logit")
 
-    float_model = model
+    try:
+        float_model = at_sampling_rate(model, cfg["sample_rate"])
+    except ValueError as exc:
+        raise SystemExit(f"--sample_rate {args.sample_rate}: {exc}") from None
+    if not own_rate:
+        print(f"Sampling rate of the input: {cfg['sample_rate']} Hz")
     try:
         model = fixed_length_model(float_model, cfg["chunk_duration"])
     except ValueError as exc:
@@ -682,12 +722,17 @@ def main():
     if not own_length:
         cfg["spec_width"] = float_model.get_layer("audio_frontend").layout(model.inputs[0].shape[1])[2]
         print(f"Input length of the INT8 model: {cfg['chunk_duration']:g} s")
+    if (samples := model.inputs[0].shape[1]) > MAX_INPUT_SAMPLES:
+        print(
+            f"WARNING: the INT8 model takes {samples:,} samples. The STM32N6 takes fewer than 65,536; other platforms "
+            "can take more."
+        )
     if args.backbone_path:
         samples = TFLiteRunner(args.backbone_path).interpreter.get_input_details()[0]["shape"][1]
         if samples != model.inputs[0].shape[1]:
             raise SystemExit(
                 f"--backbone_path takes {samples} samples, not {model.inputs[0].shape[1]}: pass its length as "
-                "--chunk_duration"
+                "--chunk_duration and its rate as --sample_rate"
             )
 
     # The written configs keep it, so the Keras model of a bundle converts with the same output steps.
@@ -737,16 +782,18 @@ def main():
         def rep_data_gen_val():
             return representative_data_gen(val_paths_subset, cfg, num_samples=len(val_paths_subset))
 
-        def samples_at(seconds: float):
+        def samples_at(seconds: float, sample_rate: int = cfg["sample_rate"]):
             return representative_data_gen(
-                val_paths_subset, {**cfg, "chunk_duration": seconds}, num_samples=ANY_LENGTH_SAMPLES
+                val_paths_subset,
+                {**cfg, "chunk_duration": seconds, "sample_rate": sample_rate},
+                num_samples=ANY_LENGTH_SAMPLES,
             )
     else:
         print("Calibrating and validating on random noise: the model is not fit for use.")
 
-        def noise(seconds: float, count: int):
+        def noise(seconds: float, count: int, sample_rate: int = cfg["sample_rate"]):
             for _ in tqdm(range(count), desc="Random samples", unit="sample"):
-                samples = np.random.randn(1, int(int(cfg["sample_rate"]) * seconds)).astype(np.float32)
+                samples = np.random.randn(1, int(sample_rate * seconds)).astype(np.float32)
                 yield [peak_normalize(samples)[..., None]]
 
         def rep_data_gen(num_samples: int | None = None):
@@ -755,8 +802,8 @@ def main():
         def rep_data_gen_val():
             return rep_data_gen(num_samples=args.validate_samples)
 
-        def samples_at(seconds: float):
-            return noise(seconds, ANY_LENGTH_SAMPLES)
+        def samples_at(seconds: float, sample_rate: int = cfg["sample_rate"]):
+            return noise(seconds, ANY_LENGTH_SAMPLES, sample_rate)
 
     # Conversion is staged beside the destination and promoted atomically only
     # after every numerical quality gate passes.  A failed conversion must
@@ -769,6 +816,7 @@ def main():
     report: dict = {
         "output_path": args.output_path,
         "chunk_duration": cfg["chunk_duration"],
+        "sample_rate": cfg["sample_rate"],
         "quantization": "ptq",
         "activation_range_percentile": ACTIVATION_RANGE_PERCENTILE,
         "frontend_range_percentile": FRONTEND_RANGE_PERCENTILE,
@@ -858,10 +906,10 @@ def main():
         # The float files, for inputs of any length
         logits = args.output_activation == "logit"
         if args.export_fp16:
-            report["fp16"] = _export_fp16(float_model, f"{family}_FP16.tflite", samples_at, logits)
-            _save_contract(f"{family}_FP16.tflite", float_cfg)
+            report["fp16"] = _export_fp16(float_model, f"{fp16}.tflite", samples_at, logits, fp16_rates)
+            _save_contract(f"{fp16}.tflite", float_cfg)
         if args.export_onnx:
-            report["onnx"] = _export_onnx(float_model, f"{family}_FP32.onnx", samples_at, logits)
+            report["onnx"] = _export_onnx(float_model, f"{family}_FP32{rate_ending}.onnx", samples_at, logits)
 
         report["model_size_bytes"] = os.path.getsize(args.output_path)
         report["keras_size_bytes"] = os.path.getsize(args.checkpoint_path)

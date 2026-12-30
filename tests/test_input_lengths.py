@@ -28,23 +28,25 @@ CLASSES = ["bird", "call", "unknown"]
 LENGTHS = "1.25:0.2,2.5:0.3,3:0.2,5:0.2,10:0.1"
 
 
-def model_at(chunk_duration=2.5, spec_width=128):
+def model_at(chunk_duration=2.5, spec_width=128, rate=SR, **kwargs):
     """A tiny model with a hop of 150 samples at 8 kHz: 128 frames fill 2.5 s, 160 frames 3 s.
 
     Untrained, it gives 0.5 for every input. Its batch norm statistics are therefore those of its own activations and
     its final layer is scaled up, so that its scores differ between inputs and stretches.
     """
-    m = tiny_model(sample_rate=SR, chunk_duration=chunk_duration, spec_width=spec_width)
+    m = tiny_model(sample_rate=rate, chunk_duration=chunk_duration, spec_width=spec_width, **kwargs)
     for layer in m.layers:
         if isinstance(layer, tf.keras.layers.BatchNormalization):
             layer.momentum = 0.0
     for _ in range(2 * len(m.layers)):
-        m(audio(chunk_duration, 8, seed=1), training=True)
+        m(audio(chunk_duration, 8, seed=1, rate=rate), training=True)
     for layer in m.layers:
         if isinstance(layer, tf.keras.layers.BatchNormalization):
             layer.momentum = 0.99
     head = m.get_layer("pred")
-    spread = np.std(tf.keras.Model(m.inputs, m.get_layer("gap").output)(audio(chunk_duration, 8)), axis=0).mean()
+    spread = np.std(
+        tf.keras.Model(m.inputs, m.get_layer("gap").output)(audio(chunk_duration, 8, rate=rate)), axis=0
+    ).mean()
     head.kernel.assign(head.kernel / spread)
     return m
 
@@ -61,10 +63,10 @@ def model():
     return model_at()
 
 
-def audio(seconds, n=3, seed=0):
+def audio(seconds, n=3, seed=0, rate=SR):
     """Noise in bursts of random loudness and color, peak-normalized."""
     rng = np.random.default_rng(seed)
-    x = rng.uniform(-1, 1, (n, int(seconds * SR)))
+    x = rng.uniform(-1, 1, (n, int(seconds * rate)))
     burst = rng.uniform(0, 1, (n, x.shape[1] // 2000 + 1)) ** 4
     x *= np.repeat(burst, 2000, axis=1)[:, : x.shape[1]]
     x += np.sin(np.cumsum(np.repeat(rng.uniform(0.2, 2.5, burst.shape), 2000, axis=1), axis=1))[:, : x.shape[1]] * 0.3
