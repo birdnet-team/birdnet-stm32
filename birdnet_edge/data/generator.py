@@ -36,7 +36,7 @@ def mixup_batch(
     alpha: float = 0.2,
     probability: float = 0.25,
     cooccurrence: tf.Tensor | None = None,
-):
+) -> tuple[tf.Tensor, tf.Tensor, tf.Tensor]:
     """Multi-source mixup on a batch, in TensorFlow ops (runs inside tf.data, off the Python lock).
 
     Emulates several birds calling at once: ``floor(B * probability)`` random samples of the batch

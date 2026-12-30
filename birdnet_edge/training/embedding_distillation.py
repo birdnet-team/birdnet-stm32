@@ -23,6 +23,8 @@ the species composition of a place and season. Like the projector, it never
 reaches the checkpoint.
 """
 
+from collections.abc import Iterable
+
 import numpy as np
 import tensorflow as tf
 
@@ -193,7 +195,7 @@ class EmbeddingDistilledModel(tf.keras.Model):
 
 def fit_projector(
     model: EmbeddingDistilledModel,
-    batches,
+    batches: Iterable,
     holdout: float = 0.2,
     ridges: tuple[float, ...] = (1e-3, 1e-2, 1e-1, 1.0),
 ) -> dict[str, float]:
@@ -257,7 +259,9 @@ def fit_projector(
     }
 
 
-def fit_aux_head(model: EmbeddingDistilledModel, batches, ridges: tuple[float, ...] = (1e-3, 1e-2, 1e-1, 1.0)) -> dict:
+def fit_aux_head(
+    model: EmbeddingDistilledModel, batches: Iterable, ridges: tuple[float, ...] = (1e-3, 1e-2, 1e-1, 1.0)
+) -> dict:
     """Initialize the location/date head by ridge regression on the student's current embeddings.
 
     As with the projector: from a trained student, a random head would open at the largest loss and push
