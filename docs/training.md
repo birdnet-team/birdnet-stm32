@@ -109,10 +109,13 @@ each filter sits and how wide it is.
   mel spacing.
 
 After every epoch the log has the number of bands per frequency range and how far
-the bands have moved, in units of the distance between neighboring mel bands:
+the bands have moved, in units of the distance between neighboring mel bands. It also
+has the number of bands within 2% of the smallest bandwidth they can reach, the
+smallest distance between two centers, and the largest value of a trained parameter.
+A warning says when two bands are less than 5 Hz apart:
 
 ```text
-[filterbank] epoch=3 bands 0-500 Hz: 12, 500-1000 Hz: 16, 1000-2000 Hz: 25, 2000-4000 Hz: 30, 4000-8000 Hz: 31, 8000-12000 Hz: 14; moved by 3.07 bands (median), 7.26 at most
+[filterbank] epoch=6 bands 0-500 Hz: 15, 500-1000 Hz: 20, 1000-2000 Hz: 26, 2000-4000 Hz: 24, 4000-8000 Hz: 27, 8000-12000 Hz: 16; moved by 1.35 bands (median), 2.29 at most; 0 at their narrowest; smallest distance 23.1 Hz; largest parameter 0.09
 ```
 
 `<checkpoint>_filterbank.json` has the centers and bandwidths in Hz for the mel

@@ -100,11 +100,14 @@ class FilterSpread:
         centers, sigmas = (v.numpy().astype(np.float64) for v in self._centers_and_sigmas(gaps, widths))
         return Spread(centers, self.sample_rate / (2 * np.pi * sigmas))
 
-    def summary(self, centers: np.ndarray) -> dict:
-        """Bands per frequency range, and how far the bands moved from the mel centers.
+    def summary(self, gaps, widths) -> dict:
+        """Bands per frequency range, how far they moved from the mel centers, and how close they are to their limits.
 
-        The movement of a band is in units of the distance between the mel bands at its place.
+        The movement of a band is in units of the distance between the mel bands at its place. A band counts as
+        narrowest within 2% of the smallest bandwidth that its parameter can give it at its present spacing.
         """
+        centers, bandwidths = self.spread(gaps, widths)
+        narrowest = self.spread(gaps, np.full(self.bands, -1e3, np.float32)).bandwidths
         top = int(self.fmax)
         edges = [f for f in RANGES_HZ if f < top] + [top]
         counts = np.histogram(centers, [*edges[:-1], top + 1])[0]
@@ -113,4 +116,7 @@ class FilterSpread:
             "bands_per_range": {f"{a}-{b}": int(c) for a, b, c in zip(edges[:-1], edges[1:], counts, strict=True)},
             "median_movement": round(float(np.median(moved)), 3),
             "largest_movement": round(float(moved.max()), 3),
+            "narrowest_bands": int((bandwidths <= 1.02 * narrowest).sum()),
+            "smallest_distance_hz": round(float(np.diff(centers).min()), 2),
+            "largest_parameter": round(float(max(np.abs(np.asarray(v)).max() for v in (gaps, widths))), 3),
         }

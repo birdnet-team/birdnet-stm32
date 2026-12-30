@@ -135,6 +135,8 @@ def test_the_report_counts_the_bands_of_every_epoch(tmp_path, capsys):
     report.on_epoch_end(0)
     line = capsys.readouterr().out
     assert "0-500 Hz: 6, 500-1000 Hz: 10, 1000-2000 Hz: 14," in line and "moved by 0.00 bands (median)" in line
+    assert "0 at their narrowest; smallest distance 50.1 Hz" in line and "largest parameter 0.00" in line
+    assert "WARNING" not in line
     layer.spread_gaps.assign(np.repeat([-0.1, 0.1], [33, 32]))  # the lower bands move closer together
     report.on_epoch_end(1)
     resumed = FilterbankReport(str(path), start=1)
@@ -146,6 +148,14 @@ def test_the_report_counts_the_bands_of_every_epoch(tmp_path, capsys):
     assert saved["epochs"][1]["median_movement"] > 1 and len(saved["epochs"][1]["bandwidths_hz"]) == 64
     assert sum(saved["epochs"][1]["bands_per_range"].values()) == 64
     assert saved["epochs"][1]["bands_per_range"]["0-500"] > saved["epochs"][0]["bands_per_range"]["0-500"]
+    assert saved["epochs"][1]["largest_parameter"] == 0.1 and "WARNING" not in capsys.readouterr().out
+
+    layer.spread_gaps.assign(np.where(np.arange(65) == 20, -1.0, 0.0))  # two bands meet
+    layer.spread_widths.assign(np.where(np.arange(64) < 10, -2.0, 0.0))
+    report.on_epoch_end(2)
+    assert "less than 5 Hz apart" in capsys.readouterr().out
+    last = json.loads(path.read_text())["epochs"][-1]
+    assert last["narrowest_bands"] == 10 and last["smallest_distance_hz"] < 5 and last["largest_parameter"] == 2.0
 
 
 # --- the commands ---------------------------------------------------------------------------------------------------
