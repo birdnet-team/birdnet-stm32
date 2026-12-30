@@ -41,6 +41,7 @@ tests/
 ├── test_frontend_design.py      # Filterbank split, band gains, tensor names
 ├── test_frontend_layer.py       # AudioFrontendLayer shapes and serialization
 ├── test_input_length_exports.py # INT8 at a chosen length, any-length FP16 and ONNX
+├── test_sampling_rate.py     # Filters for other sampling rates, FP16 signatures, convert --sample_rate
 ├── test_magnitude.py            # Magnitude curve
 ├── test_metrics.py              # ROC-AUC, cmAP, F1 computation
 ├── test_operational.py          # Device-facing INT8 release gate

@@ -14,6 +14,7 @@ arithmetic; see [Wrong results without an error](#wrong-results-without-an-error
 |---|---|
 | INT8 activations only | INT16 is not supported, and float operations run on the Cortex-M55 |
 | Fewer than 65,536 input samples | A raw model at 24 kHz takes at most about 2.7 s of audio; 2.5 s is the tested setting. Longer chunks need a lower sample rate. `deploy` and `board-test` refuse a longer input; [`convert --chunk_duration 2.5`](../../conversion.md#input-length) gives a file that fits |
+| 24 kHz input | Models [converted for another rate](../../conversion.md#sampling-rate) have not been compiled or run on the board |
 | Convolution stride 1 or 2 | A larger stride runs on the Cortex-M55. `--b0_blocks` refuses it |
 | Channel counts in multiples of 8 | Other counts waste compute or fail to compile |
 | One network | The firmware and `stedgeai` run a single network, so a [split model](../../conversion.md#backbone-and-classifier-split) is flashed as the single file |

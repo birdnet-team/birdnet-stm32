@@ -12,7 +12,7 @@ Its files are the basename, the precision and, for INT8, the input length:
 |---|---|
 | `<basename>_INT8_3s.tflite` | All platforms, the default |
 | `<basename>_INT8_2.5s.tflite` | STM32N6 (fewer than 65,536 input samples) and Coral |
-| `<basename>_FP16.tflite` | Any input length from about 1.25 s |
+| `<basename>_FP16.tflite` | Any input length from about 1.25 s, 16 to 48 kHz |
 | `<basename>_FP32.keras`, `<basename>_FP32.onnx` | Retraining and conversion; ONNX Runtime, any input length |
 
 - Use an uppercase region code. The northeastern United States code is `USNE`;
@@ -27,6 +27,9 @@ Its files are the basename, the precision and, for INT8, the input length:
 - The input length is in seconds without trailing zeros (`_3s`, `_2.5s`). A file
   without it takes any length, except the `.keras` file, which has the trained
   length. `convert` writes these names by itself.
+- A file for one sampling rate other than 24 kHz has the rate at the end, in kHz without
+  trailing zeros: `<basename>_INT8_2.5s_48kHz.tflite`, `<basename>_FP16_22.05kHz.tflite`.
+  Its config has the same name. Released INT8 files are for 24 kHz.
 - Split deployment artifacts append `_backbone` or `_classifier` at the end, such
   as `<basename>_INT8_2.5s_backbone.tflite`. The classifier's outputs follow the
   family's `_labels.txt`.

@@ -4,7 +4,8 @@
 post-training quantization. Weights and activations are INT8; input and output
 stay float32. The file runs on a CPU as it is; the compilers of NPUs take it as
 their input (see [Platforms](platforms/index.md)). On request, `convert` also
-writes float files that take [any input length](#input-length).
+writes float files that take [any input length](#input-length). A file can also take
+another [sampling rate](#sampling-rate) than the 24 kHz of the training.
 
 ## Basic usage
 
@@ -23,10 +24,10 @@ This produces:
 | `my_model_INT8_2.5s_labels.txt` | Ordered output labels |
 | `my_model_INT8_2.5s_model_config.json` | Model config of the converted model |
 | `my_model_INT8_2.5s_validation_data.npz` | Validation inputs for a comparison on a device |
-| `my_model_FP32.keras` | The Keras model without the final sigmoid; not with `--output_activation sigmoid` or another `--chunk_duration` |
+| `my_model_FP32.keras` | The Keras model without the final sigmoid; not with `--output_activation sigmoid`, another `--chunk_duration` or another `--sample_rate` |
 
-The name ends in the precision and the input length. `--output_path` sets
-another one.
+The name ends in the precision and the input length, and in the sampling rate if it
+is not the trained one. `--output_path` sets another one.
 
 `--split_head` adds the [backbone and classifier](#backbone-and-classifier-split)
 files.
@@ -57,16 +58,56 @@ python -m birdnet_edge convert \
 - Up to 3 s, a file pools the whole input. Above, it pools stretches of 2.5 s and
   returns the best score of each class, as in
   [training](training.md#input-lengths).
-- `convert` does not check what a device takes. `deploy` and `board-test` refuse a
-  file that the STM32N6 cannot run.
+- `convert` prints a warning for an INT8 file with 65,536 input samples or more, which
+  the STM32N6 does not take. `deploy` and `board-test` refuse such a file.
 - The any-length files are written after they agree with the Keras model at 1.25,
   2.5, 3, 5, 6.4 and 10 s: probabilities within 0.1 for FP16, outputs within 0.001
-  for ONNX. ONNX needs `pip install 'birdnet-edge[release]'`.
+  for ONNX. The other sampling rates of the FP16 file are checked at 2.5, 3 and 10 s.
+  ONNX needs `pip install 'birdnet-edge[release]'`.
 - Any length needs a model whose frames fill its chunk, as the default 448 frames
   fill 2.5 s at 24 kHz.
 
 [Input and Output Contract](inference.md#any-length-files) says how to call the
 any-length files.
+
+## Sampling rate
+
+The first layer of the model is a bank of filters. `convert` can compute the same
+filters for another sampling rate, so that a device or program does not have to
+resample its audio. All other weights stay the same.
+
+```bash
+# INT8 for 3 s at 48 kHz
+python -m birdnet_edge convert \
+  --checkpoint_path checkpoints/my_model.keras \
+  --data_path_train data/train \
+  --chunk_duration 3 --sample_rate 48000
+```
+
+| File | Without `--sample_rate` | With `--sample_rate 48000` |
+|---|---|---|
+| INT8 | `my_model_INT8_3s.tflite`, 24 kHz | `my_model_INT8_3s_48kHz.tflite` |
+| FP16 (`--export_fp16`) | `my_model_FP16.tflite`, 16, 22.05, 24, 32, 44.1 and 48 kHz | `my_model_FP16_48kHz.tflite` |
+| ONNX (`--export_onnx`) | `my_model_FP32.onnx`, 24 kHz | `my_model_FP32_48kHz.onnx` |
+
+- **Everything above 12 kHz is discarded.** A higher rate saves the resampling; it does
+  not let the model hear more. Below 24 kHz, the bands above half the rate stay empty,
+  and calls there are missed.
+- **Give the rate correctly.** The model cannot detect it. Audio at another rate than
+  the file is made for shifts every call in pitch and time, and the scores are wrong
+  without an error.
+- The scores are close to those of the same audio resampled to 24 kHz: with 2.6 Raw FP16,
+  at least 0.995 of the detections at 0.5 are the same. One difference remains: the input
+  is divided by its peak, and sound above 12 kHz counts in the peak.
+- `--sample_rate` takes every multiple of 75 or 125 Hz. The six rates of the FP16 file
+  are tested.
+- The FP16 file for six rates holds the filters of each and the other weights once:
+  22.4 MB instead of 14.4 MB for 2.6 Raw. A program that loads it needs more memory,
+  see [Memory](platforms/pc-raspberry-pi.md#memory). For one rate, `--sample_rate` makes
+  the smaller file, also with 24000.
+
+[Input and Output Contract](inference.md#sampling-rates) says how to choose the rate
+of an FP16 file in a program.
 
 A released `_FP32.keras` converts the same way. Its config does not hold the
 values for an [output step per class](#output-step-per-class).
@@ -137,6 +178,7 @@ again.
 | `--data_path_train` | *(required)* | Training audio for calibration and validation |
 | `--random_calibration` | off | Calibrate and validate on random noise instead, for tests of the toolchain; the report records it |
 | `--chunk_duration` | the model's | Input length of the INT8 file in seconds (see [Input length](#input-length)) |
+| `--sample_rate` | the model's | Sampling rate of the input in Hz, for every file (see [Sampling rate](#sampling-rate)) |
 | `--num_samples` | 1024 | Number of representative samples |
 | `--validate_samples` | 256 | Samples for Keras vs. TFLite validation |
 | `--min_cosine_sim` | 0.85 | Fail if the mean cosine similarity of the probabilities is below this |
@@ -144,7 +186,7 @@ again.
 | `--per_tensor` | off | Use per-tensor quantization instead of per-channel |
 | `--single_output_step` | off | One INT8 output step for all classes, without the float multiplication of the [output step per class](#output-step-per-class) |
 | `--batch_validate` | 0 | Run validation N times with different seeds, report worst-case |
-| `--export_fp16` | off | Also write `_FP16.tflite` for any input length |
+| `--export_fp16` | off | Also write `_FP16.tflite` for any input length and six sampling rates |
 | `--export_onnx` | off | Also write `_FP32.onnx` for any input length (requires `tf2onnx`, `onnx`, and `onnxruntime`) |
 | `--split_head` | off | Also emit the backbone/classifier pair (see [Backbone and classifier split](#backbone-and-classifier-split)) |
 | `--backbone_path` | None | Convert only the head against this already-quantized backbone (see [Updating the head against a flashed backbone](#updating-the-head-against-a-flashed-backbone)); mutually exclusive with `--split_head` |

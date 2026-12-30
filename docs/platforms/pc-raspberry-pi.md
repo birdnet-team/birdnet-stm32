@@ -40,6 +40,17 @@ Measured on x86-64 Linux with one thread:
 | The same with a regional model | 54 MB |
 | `detect` on a 60 s recording | 164 MB |
 
+An FP16 model needs more, and most with a signature for each
+[sampling rate](../conversion.md#sampling-rate): the runtime unpacks the weights for every
+rate when it loads the file. Memory that 2.6 Raw FP16 adds to Python and NumPy, for
+2.5 s chunks:
+
+| FP16 file | Memory |
+|---|---:|
+| For one rate | 66 MB |
+| For six rates, used at 24 kHz | 232 MB |
+| For six rates, used at all of them | 842 MB |
+
 A board with 512 MB, such as the Raspberry Pi Zero 2 W, has room for that. It
 needs the 64-bit system. The first Raspberry Pi Zero and Zero W are 32-bit
 (ARMv6), and the runtime has no package for them.

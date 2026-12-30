@@ -70,6 +70,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   normalizes the input itself and returns one list of scores, and also the scores and
   the start of every stretch. See
   [Any-length files](docs/inference.md#any-length-files).
+- Input at other sampling rates than 24 kHz, without resampling. The filters of the first
+  layer are computed for the rate and all other weights stay. Everything above 12 kHz is
+  discarded at every rate. See [Sampling rate](docs/conversion.md#sampling-rate).
+  - `convert --sample_rate` writes the INT8, FP16 and ONNX files for one rate, with the rate
+    at the end of their names. `convert` without it writes the same INT8 file as before.
+  - `convert --export_fp16` gives the FP16 file a signature for each of 16, 22.05, 24, 32,
+    44.1 and 48 kHz. A call without a signature takes 24 kHz and gives the same scores as a
+    file for 24 kHz alone. The file of 2.6 Raw grows from 14.4 to 22.4 MB.
+  - `detect` runs an FP16 file at the rate of the recording, or at the nearest of its rates.
+  - Measured with 2.6 Raw on 300 clips recorded at 44.1 or 48 kHz, in 1,800 chunks of
+    2.5 s. Both columns of a row have the same audio, once at its rate and once resampled
+    to 24 kHz. A detection is a score of at least 0.5; the difference is that of the class
+    that differs most in a chunk. The rows for 44.1 and 48 kHz have the 804 and 996 chunks
+    recorded at that rate, the others all chunks, resampled from the recording.
+
+    | Rate | FP16: kept / added | Median / 95th percentile | INT8: kept / added | Median / 95th percentile |
+    |---|---:|---:|---:|---:|
+    | 16 kHz | 0.998 / 0.000 | 0.001 / 0.015 | 0.949 / 0.056 | 0.037 / 0.232 |
+    | 22.05 kHz | 0.998 / 0.001 | 0.001 / 0.012 | 0.957 / 0.056 | 0.025 / 0.171 |
+    | 32 kHz | 0.997 / 0.002 | 0.001 / 0.014 | 0.957 / 0.029 | 0.024 / 0.166 |
+    | 44.1 kHz | 0.995 / 0.003 | 0.001 / 0.022 | 0.960 / 0.037 | 0.026 / 0.182 |
+    | 48 kHz | 0.997 / 0.004 | 0.001 / 0.018 | 0.956 / 0.051 | 0.024 / 0.158 |
+
+    A rate below 24 kHz also loses the sound above half the rate. Against the recording at
+    24 kHz, FP16 keeps 0.929 of the detections at 16 kHz and 0.955 at 22.05 kHz; audio
+    resampled from these rates to 24 kHz keeps 0.929 and 0.956.
+
+    The rest in FP16 comes from the peak that the input is divided by, which includes sound
+    above 12 kHz. INT8 differs more because every change of the input is rounded
+    differently: the other peak alone, at 24 kHz, keeps 0.969 and adds 0.027. INT8 agrees
+    with FP16 equally well at every rate (0.911 to 0.933 of the detections kept; 0.919 at
+    24 kHz).
+- `convert` warns of an INT8 file with 65,536 input samples or more, which the STM32N6 does
+  not take.
 - `convert --single_output_step` leaves out the float multiplication after the output,
   which the Edge TPU compiler rejects.
 - `detect --chunk_duration` picks the INT8 file of that length, or the FP16 file. In a

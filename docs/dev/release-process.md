@@ -140,7 +140,7 @@ The uploaded bundle contains exactly:
 | `<basename>_original_FP32.keras` | Untouched trained checkpoint; only when a later step changed the release checkpoint |
 | `<basename>_INT8_3s.tflite`, `<basename>_INT8_2.5s.tflite` | Validated full-INT8 models with float32 I/O |
 | `<basename>_INT8_2.5s_backbone.tflite`, `<basename>_INT8_2.5s_classifier.tflite` | The INT8 model split at the embedding, when exported split |
-| `<basename>_FP16.tflite` | Validated FP16 model for any input length |
+| `<basename>_FP16.tflite` | Validated FP16 model for any input length, with a signature for each of six sampling rates |
 | `<basename>_FP32.onnx` | Validated FP32 ONNX export for any input length |
 | `<basename>_model_config.json` | Input, architecture, and class contract at 2.5 s |
 | `<basename>_INT8_3s_model_config.json` | The same for the 3 s file |

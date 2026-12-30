@@ -94,6 +94,34 @@ about one every 1.2 s, the last one at the end. `scores` is all that is needed
 unless the time of a call within the chunk matters. The ONNX file has `scores`
 alone and takes batches.
 
+## Sampling rates
+
+`_FP16.tflite` has one TFLite signature for each of these rates. A call without a
+signature, as above, takes 24 kHz.
+
+| Rate of the input | Signature | Sound that the model hears |
+|---|---|---|
+| 16,000 Hz | `sample_rate_16000` | up to 8 kHz |
+| 22,050 Hz | `sample_rate_22050` | up to 11 kHz |
+| 24,000 Hz | `sample_rate_24000` | up to 12 kHz |
+| 32,000 Hz | `sample_rate_32000` | up to 12 kHz |
+| 44,100 Hz | `sample_rate_44100` | up to 12 kHz |
+| 48,000 Hz | `sample_rate_48000` | up to 12 kHz |
+
+```python
+model = Interpreter("my_model_FP16.tflite")
+run = model.get_signature_runner("sample_rate_48000")
+scores = run(audio=chunk.reshape(1, -1, 1))["scores"]  # chunk: float32 at 48 kHz, any length
+```
+
+The runner sets the input length by itself. It returns the three outputs above by
+name; `stretch_starts` counts samples at the rate of the signature.
+
+Everything above 12 kHz is discarded at every rate. The model cannot detect the rate of
+its input: with the wrong signature it gives wrong scores and no error. Resample audio at
+any other rate to one of the six. An INT8 or ONNX file takes one rate, `sample_rate` in
+its config; [`convert --sample_rate`](conversion.md#sampling-rate) makes one for another.
+
 ## From chunks to detections
 
 Pool each class over the chunks of a recording with max, as in the

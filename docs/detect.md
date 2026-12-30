@@ -101,7 +101,11 @@ Microphone input is tested with a simulated device only.
 
 ## Limits
 
-- Audio at another sample rate is resampled to the model's 24 kHz.
+- An INT8 file takes one sampling rate, 24 kHz in a release; other audio is resampled to it.
+- An FP16 file takes [six rates](inference.md#sampling-rates). `detect` reads the rate of each
+  recording and uses that one, or resamples to the nearest. A wrong rate in the header of a
+  file gives wrong scores.
+- Everything above 12 kHz is discarded, whatever the rate of the recording.
 - A model of release 2.6 or later runs. For an older one use release 2.6 of the repository.
 
 ## From Python
@@ -116,3 +120,6 @@ for sample, window in detector.windows(audio):
     for d in detector.detect(window, start, start + detector.window):
         print(d.start, d.common_name, d.score)
 ```
+
+`detector.set_sample_rate(48000)` before reading the audio switches an FP16 file to the
+nearest rate it takes, and returns that rate.
