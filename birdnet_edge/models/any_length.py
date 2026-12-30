@@ -92,13 +92,16 @@ class StretchPooling(tf.keras.layers.Layer):
         super().__init__(name=name, dtype="float32", **kwargs)
         self.stretch, self.step, self.one_mean = int(stretch), int(step), int(one_mean)
 
-    def call(self, x):
-        """Average over the bands, then over every stretch of the time axis."""
-        width = tf.shape(x)[2]
+    def frame_weights(self, width):
+        """The share of every frame in every stretch, ``[stretches, width]``."""
         starts, size = stretch_frames(width, self.stretch, self.step, self.one_mean)
         frame = tf.range(width)[None, :]
         inside = tf.cast((frame >= starts[:, None]) & (frame < starts[:, None] + size), tf.float32)
-        pooled = tf.einsum("sw,bwc->bsc", inside / tf.cast(size, tf.float32), tf.reduce_mean(x, axis=1))
+        return inside / tf.cast(size, tf.float32)
+
+    def call(self, x):
+        """Average over the bands, then over every stretch of the time axis."""
+        pooled = tf.einsum("sw,bwc->bsc", self.frame_weights(tf.shape(x)[2]), tf.reduce_mean(x, axis=1))
         return tf.reshape(pooled, [-1, x.shape[-1]])
 
     def compute_output_shape(self, input_shape):

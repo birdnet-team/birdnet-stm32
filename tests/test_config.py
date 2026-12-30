@@ -46,7 +46,7 @@ class TestResolveDeployConfig:
     def test_defaults(self):
         """Without any source, defaults should be used."""
         cfg = resolve_deploy_config(config_path="/nonexistent")
-        assert cfg.model_path == "checkpoints/best_model_quantized.tflite"
+        assert cfg.model_path == "checkpoints/best_model_INT8_2.5s.tflite"
 
 
 CONFIG_2_6 = {

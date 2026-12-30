@@ -167,6 +167,9 @@ class TFLiteRunner:
             Model outputs [B, C] as float32.
         """
         x_batch = x_batch.astype(np.float32, copy=False)
+        signature = self.interpreter.get_input_details()[0]["shape_signature"]
+        if len(x_batch) > 1 and signature[0] == 1 and signature[1] == -1:  # an any-length file takes one input
+            return np.concatenate([self.predict(x[None]) for x in x_batch])
         self._ensure_shape(x_batch.shape)
         self.interpreter.set_tensor(self.input_index, x_batch)
         self.interpreter.invoke()

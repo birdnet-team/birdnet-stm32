@@ -48,14 +48,14 @@ def test_the_files_of_a_conversion(workspace):
     run("--data_path_train", "train")
     assert (path / "m.keras").read_bytes() == before
     new = {p.name for p in path.iterdir()} - had
-    ending = ("tflite", "logit.keras", "labels.txt", "model_config.json", "validation_data.npz")
-    assert new == {"m_quantized." + ending[0], *(f"m_quantized_{e}" for e in ending[1:])}
-    assert (path / "m_quantized_labels.txt").read_text().split() == CLASSES
-    assert json.loads((path / "m_quantized_model_config.json").read_text())["class_names"] == CLASSES
+    ending = ("labels.txt", "model_config.json", "validation_data.npz")
+    assert new == {"m_INT8_2.5s.tflite", "m_FP32.keras", *(f"m_INT8_2.5s_{e}" for e in ending)}
+    assert (path / "m_INT8_2.5s_labels.txt").read_text().split() == CLASSES
+    assert json.loads((path / "m_INT8_2.5s_model_config.json").read_text())["class_names"] == CLASSES
     x = audio(2.5, 2, seed=9)
-    logits = load_keras_model("m_quantized_logit.keras")(x, training=False).numpy()
+    logits = load_keras_model("m_FP32.keras")(x, training=False).numpy()
     np.testing.assert_allclose(1 / (1 + np.exp(-logits)), load_keras_model("m.keras")(x, training=False), atol=1e-5)
-    int8 = TFLiteRunner("m_quantized.tflite").predict(x)
+    int8 = TFLiteRunner("m_INT8_2.5s.tflite").predict(x)
     assert np.abs(1 / (1 + np.exp(-int8)) - 1 / (1 + np.exp(-logits))).max() < 0.1
 
 
@@ -65,11 +65,15 @@ def test_a_failed_gate_leaves_the_checkpoint_and_no_model(workspace):
     config = (path / "m_model_config.json").read_bytes()
     with pytest.raises(SystemExit, match="would write over"):
         run("--data_path_train", "train", "--output_path", "m.tflite")
+    (path / "m.keras").rename(path / "m_FP32.keras")
+    with pytest.raises(SystemExit, match="would write over m_FP32.keras"):
+        run("--data_path_train", "train", "--checkpoint_path", "m_FP32.keras")
+    (path / "m_FP32.keras").rename(path / "m.keras")
     assert (path / "m_model_config.json").read_bytes() == config
     with pytest.raises(RuntimeError, match="quality check failed: mean cosine"):
         run("--data_path_train", "train", "--output_path", "q.tflite", "--min_cosine_sim", "1.1")
     assert (path / "m.keras").read_bytes() == before
-    assert not list(path.glob("*.tflite")) and not list(path.glob("*logit*"))
+    assert not list(path.glob("*.tflite")) and not list(path.glob("*FP32*"))
 
 
 def test_calibration_audio_must_exist_or_be_random_on_purpose(workspace, monkeypatch):

@@ -7,7 +7,7 @@ import os
 import random
 import tempfile
 from collections import defaultdict
-from typing import Any
+from pathlib import Path
 
 import numpy as np
 import tensorflow as tf
@@ -15,6 +15,7 @@ from tqdm import tqdm
 
 from birdnet_edge.audio.activity import pick_random_samples
 from birdnet_edge.audio.io import peak_normalize
+from birdnet_edge.conversion.input_length import any_length_model, convert_any_length, fixed_length_model
 from birdnet_edge.conversion.pwl_split import SPLIT_YT, can_split, split_pwl
 from birdnet_edge.conversion.quantize import (
     ACTIVATION_RANGE_PERCENTILE,
@@ -38,14 +39,18 @@ from birdnet_edge.conversion.split import (
 from birdnet_edge.conversion.validate import (
     MIN_COSINE_MEAN,
     MIN_COSINE_P05,
-    cosine_similarity,
+    any_length_parity,
     gate_failures,
     parity_metrics,
     validate_models,
 )
 from birdnet_edge.data.dataset import load_file_paths_from_directory
+from birdnet_edge.detection import model_family, sibling
 from birdnet_edge.models.runners import ChainedTFLiteRunner, TFLiteRunner, load_keras_model
 from birdnet_edge.training.config import ModelConfig
+
+# Held-out samples per length that an any-length file is compared on.
+ANY_LENGTH_SAMPLES = 16
 
 random.seed(42)
 np.random.seed(42)
@@ -71,7 +76,17 @@ def get_args() -> argparse.Namespace:
             "the choice is written next to the model."
         ),
     )
-    parser.add_argument("--output_path", type=str, default="", help="Output .tflite path")
+    parser.add_argument(
+        "--output_path", type=str, default="", help="Output .tflite path (default: <checkpoint>_INT8_<length>s.tflite)"
+    )
+    parser.add_argument(
+        "--chunk_duration",
+        type=float,
+        help=(
+            "Input length of the INT8 model in seconds (default: the model's own). Same weights, calibrated and "
+            "compared with the float model at this length"
+        ),
+    )
     parser.add_argument("--data_path_train", type=str, default="", help="Training audio for calibration and validation")
     parser.add_argument(
         "--random_calibration",
@@ -100,6 +115,14 @@ def get_args() -> argparse.Namespace:
         help="Use per-tensor quantization instead of per-channel (default). Per-channel is more accurate.",
     )
     parser.add_argument(
+        "--single_output_step",
+        action="store_true",
+        help=(
+            "One INT8 output step for all classes, without the float multiplication after the dequantization. For "
+            "compilers that reject it"
+        ),
+    )
+    parser.add_argument(
         "--batch_validate",
         type=int,
         default=0,
@@ -110,10 +133,15 @@ def get_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--export_fp16",
+        action="store_true",
+        help="Also write <name>_FP16.tflite, which takes any input length and normalizes its input itself",
+    )
+    parser.add_argument(
         "--export_onnx",
         action="store_true",
         default=False,
-        help="Also export an ONNX model (requires tf2onnx).",
+        help="Also write <name>_FP32.onnx, with the same input (requires tf2onnx)",
     )
     parser.add_argument(
         "--split_head",
@@ -176,8 +204,69 @@ def _manifest_record(paths: list[str], root: str) -> dict:
     }
 
 
-def _export_and_validate_onnx(model, output_path: str, validation_gen) -> dict:
-    """Atomically export ONNX and require checker/runtime parity to pass."""
+# Largest difference to the Keras model that the any-length files may have at any length. FP16 weights are rounded, so
+# that file is judged on probabilities (2.6: 0.021); the ONNX export is exact up to float32 rounding.
+MAX_FP16_PROBABILITY_ERROR = 0.1
+MAX_ONNX_ERROR = 1e-3
+
+
+def _write_checked(path: str, write, runner, model, samples_at, logits: bool, key: str, limit: float) -> dict:
+    """Write an any-length model to ``path`` once it agrees with ``model`` at several lengths.
+
+    Args:
+        path: Output file.
+        write: Writes the model to the path it is given.
+        runner: Returns the prediction function of the file at a path.
+        model: The Keras model.
+        samples_at: Yields ``[audio]`` items of a length in seconds.
+        logits: Whether the models emit logits.
+        key: The statistic of :func:`any_length_parity` to judge.
+        limit: Its largest value.
+
+    Returns:
+        The differences per length and the file size.
+
+    Raises:
+        RuntimeError: A difference is above ``limit``.
+    """
+    suffix = os.path.splitext(path)[1]
+    with tempfile.NamedTemporaryFile(
+        prefix=".exporting-", suffix=suffix, dir=os.path.dirname(os.path.abspath(path)), delete=False
+    ) as handle:
+        temporary_path = handle.name
+    try:
+        write(temporary_path)
+        lengths = any_length_parity(model, runner(temporary_path), samples_at, logits)
+        for seconds, values in lengths.items():
+            print(f"  {seconds} s: largest difference {values[key]:.2e} over {values['samples']} samples")
+        worst = np.max([values[key] for values in lengths.values()])
+        if not worst <= limit:
+            raise RuntimeError(f"{os.path.basename(path)} differs from the Keras model: {key} {worst:.2e} > {limit:g}")
+        os.replace(temporary_path, path)
+    finally:
+        if os.path.exists(temporary_path):
+            os.unlink(temporary_path)
+    print(f"Any-length model saved to {path}")
+    return {"path": os.path.basename(path), "size_bytes": os.path.getsize(path), "parity": lengths}
+
+
+def _export_fp16(model, path: str, samples_at, logits: bool) -> dict:
+    """Write and check the any-length FP16 TFLite model."""
+
+    def write(temporary_path):
+        with open(temporary_path, "wb") as handle:
+            handle.write(convert_any_length(model))
+
+    def runner(temporary_path):
+        return TFLiteRunner(temporary_path).predict
+
+    return _write_checked(
+        path, write, runner, model, samples_at, logits, "max_probability_error", MAX_FP16_PROBABILITY_ERROR
+    )
+
+
+def _export_onnx(model, path: str, samples_at, logits: bool) -> dict:
+    """Write and check the any-length ONNX model."""
     try:
         import onnx
         import onnxruntime as ort
@@ -185,62 +274,28 @@ def _export_and_validate_onnx(model, output_path: str, validation_gen) -> dict:
     except ImportError as exc:
         raise RuntimeError("ONNX export requires tf2onnx, onnx, and onnxruntime") from exc
 
-    output_dir = os.path.dirname(os.path.abspath(output_path))
-    with tempfile.NamedTemporaryFile(
-        prefix=".exporting-onnx-",
-        suffix=".onnx",
-        dir=output_dir,
-        delete=False,
-    ) as handle:
-        temporary_path = handle.name
-    try:
-        signature = [tf.TensorSpec(model.input_shape, tf.float32, name="input")]
-        model.export(
-            temporary_path,
-            format="onnx",
-            input_signature=signature,
-            verbose=False,
-        )
-        onnx_model = onnx.load(temporary_path)
-        onnx.checker.check_model(onnx_model, full_check=True)
+    def write(temporary_path):
+        signature = [tf.TensorSpec((None, None, 1), tf.float32, name="input")]
+        any_length_model(model).export(temporary_path, format="onnx", input_signature=signature, verbose=False)
+        onnx.checker.check_model(onnx.load(temporary_path), full_check=True)
+
+    def runner(temporary_path):
         session = ort.InferenceSession(temporary_path, providers=["CPUExecutionProvider"])
-        input_name = session.get_inputs()[0].name
+        name = session.get_inputs()[0].name
+        return lambda x: session.run(None, {name: x})[0]
 
-        cosines: list[float] = []
-        maximum_errors: list[float] = []
-        squared_errors: list[float] = []
-        for item in validation_gen():
-            sample = np.asarray(item[0], dtype=np.float32)
-            model_inputs = [sample] if isinstance(model._inputs_struct, (list, tuple)) else sample  # noqa: SLF001
-            keras_output = np.asarray(model(model_inputs, training=False))
-            onnx_output = np.asarray(session.run(None, {input_name: sample})[0])
-            cosines.append(cosine_similarity(keras_output.ravel(), onnx_output.ravel()))
-            maximum_errors.append(float(np.max(np.abs(keras_output - onnx_output))))
-            squared_errors.append(float(np.mean((keras_output - onnx_output) ** 2)))
-            if len(cosines) >= 16:
-                break
-        if not cosines:
-            raise RuntimeError("ONNX validation generator yielded no samples")
+    return _write_checked(path, write, runner, model, samples_at, logits, "max_error", MAX_ONNX_ERROR)
 
-        report: dict[str, Any] = {
-            "checker_passed": True,
-            "runtime": "onnxruntime",
-            "validation_samples": len(cosines),
-            "cosine_mean": float(np.mean(cosines)),
-            "cosine_min": float(np.min(cosines)),
-            "max_abs_error": float(np.max(maximum_errors)),
-            "mse_mean": float(np.mean(squared_errors)),
-            "opset": max((item.version for item in onnx_model.opset_import), default=0),
-        }
-        if report["cosine_min"] < 0.9999 or report["max_abs_error"] > 1e-4:
-            raise RuntimeError(f"ONNX runtime parity failed: {report}")
-        os.replace(temporary_path, output_path)
-        temporary_path = ""
-        report["size_bytes"] = os.path.getsize(output_path)
-        return report
-    finally:
-        if temporary_path and os.path.exists(temporary_path):
-            os.unlink(temporary_path)
+
+def _save_contract(model_path: str, cfg: dict) -> None:
+    """Write the config and the labels of a converted model next to it."""
+    base = os.path.splitext(model_path)[0]
+    ModelConfig.from_dict(cfg).save(f"{base}_model_config.json")
+    print(f"Model config saved to {base}_model_config.json")
+    if cfg.get("class_names"):
+        with open(f"{base}_labels.txt", "w", encoding="utf-8") as handle:
+            handle.writelines(f"{name}\n" for name in cfg["class_names"])
+        print(f"Labels saved to {base}_labels.txt")
 
 
 def _convert_split_head(
@@ -571,40 +626,74 @@ def main():
 
     # Resolve config path
     if not args.model_config:
-        args.model_config = os.path.splitext(args.checkpoint_path)[0] + "_model_config.json"
+        args.model_config = str(sibling(args.checkpoint_path, "_model_config.json"))
     if not os.path.isfile(args.model_config):
         raise FileNotFoundError(f"Model config JSON not found: {args.model_config}")
     cfg = ModelConfig.load(args.model_config).to_dict()
 
+    own_length = args.chunk_duration is None or args.chunk_duration == cfg["chunk_duration"]
+    float_cfg = cfg
+    if not own_length:
+        cfg = {**cfg, "chunk_duration": args.chunk_duration}
+    checkpoint = Path(args.checkpoint_path)
     if not args.output_path:
-        args.output_path = os.path.splitext(args.checkpoint_path)[0] + "_quantized.tflite"
+        name = f"{model_family(checkpoint.stem)}_INT8_{cfg['chunk_duration']:g}s.tflite"
+        args.output_path = str(checkpoint.with_name(name))
     base = os.path.splitext(args.output_path)[0]
-    for source, written in ((args.checkpoint_path, "_logit.keras"), (args.model_config, "_model_config.json")):
-        if os.path.realpath(source) == os.path.realpath(base + written):
-            raise SystemExit(f"--output_path {args.output_path} would write over {source}: choose another name")
-    os.makedirs(os.path.dirname(os.path.abspath(args.output_path)), exist_ok=True)
+    family = os.path.join(os.path.dirname(base), model_family(os.path.basename(base)))
 
     # Load model
     model = load_keras_model(args.checkpoint_path)
     print(f"Loaded model from {args.checkpoint_path}")
+    head = model.layers[-1]
+    activation = getattr(getattr(head, "activation", None), "__name__", None)
+    emits_logits = activation == "linear" and cfg["output_activation"] == "logit"
+
+    written = [args.output_path, f"{base}_model_config.json"]
+    if args.output_activation == "logit" and own_length and not emits_logits:
+        written.append(f"{family}_FP32.keras")
+    if args.export_fp16:
+        written += [f"{family}_FP16.tflite", f"{family}_FP16_model_config.json"]
+    for source in (args.checkpoint_path, args.model_config):
+        if os.path.realpath(source) in map(os.path.realpath, written):
+            raise SystemExit(f"--output_path {args.output_path} would write over {source}: choose another name")
+    os.makedirs(os.path.dirname(os.path.abspath(args.output_path)), exist_ok=True)
 
     if args.output_activation == "logit":
         # Remove the final sigmoid so the model emits logits. Quantizing
         # probabilities puts every score on a 1/256 grid, which floors everything
         # below ~0.002 and ties the rest; logits keep their resolution.
-        head = model.layers[-1]
-        if getattr(head, "activation", None) is None or head.activation.__name__ != "sigmoid":
+        if activation != "sigmoid" and not emits_logits:
             raise ValueError(
                 f"--output_activation logit expects a sigmoid output layer, found "
-                f"{type(head).__name__} with activation {getattr(head, 'activation', None)}"
+                f"{type(head).__name__} with activation {activation}"
             )
         head.activation = tf.keras.activations.linear
-        cfg["output_activation"] = "logit"
+        cfg["output_activation"] = float_cfg["output_activation"] = "logit"
         print("Output activation: logit (the final sigmoid is left to the caller)")
+    elif emits_logits:
+        raise SystemExit("The checkpoint emits logits: convert it with --output_activation logit")
+
+    float_model = model
+    try:
+        model = fixed_length_model(float_model, cfg["chunk_duration"])
+    except ValueError as exc:
+        raise SystemExit(f"--chunk_duration {args.chunk_duration:g}: {exc}") from None
+    if not own_length:
+        cfg["spec_width"] = float_model.get_layer("audio_frontend").layout(model.inputs[0].shape[1])[2]
+        print(f"Input length of the INT8 model: {cfg['chunk_duration']:g} s")
+    if args.backbone_path:
+        samples = TFLiteRunner(args.backbone_path).interpreter.get_input_details()[0]["shape"][1]
+        if samples != model.inputs[0].shape[1]:
+            raise SystemExit(
+                f"--backbone_path takes {samples} samples, not {model.inputs[0].shape[1]}: pass its length as "
+                "--chunk_duration"
+            )
 
     # Only the deployed model's output step depends on it; the converted model's config does not carry it.
     class_logit_max = cfg.pop("class_logit_max") or None
-    if args.output_activation != "logit" or args.per_tensor:
+    float_cfg.pop("class_logit_max", None)
+    if args.output_activation != "logit" or args.per_tensor or args.single_output_step:
         class_logit_max = None
 
     # Build representative dataset generator
@@ -648,19 +737,27 @@ def main():
 
         def rep_data_gen_val():
             return representative_data_gen(val_paths_subset, cfg, num_samples=len(val_paths_subset))
+
+        def samples_at(seconds: float):
+            return representative_data_gen(
+                val_paths_subset, {**cfg, "chunk_duration": seconds}, num_samples=ANY_LENGTH_SAMPLES
+            )
     else:
         print("Calibrating and validating on random noise: the model is not fit for use.")
 
-        def rep_data_gen(num_samples: int | None = None):
-            count = args.num_samples if num_samples is None else num_samples
-            sr = int(cfg["sample_rate"])
-            cd = cfg["chunk_duration"]
-            T = int(sr * cd)
+        def noise(seconds: float, count: int):
             for _ in tqdm(range(count), desc="Random samples", unit="sample"):
-                yield [peak_normalize(np.random.randn(1, T).astype(np.float32))[..., None]]
+                samples = np.random.randn(1, int(int(cfg["sample_rate"]) * seconds)).astype(np.float32)
+                yield [peak_normalize(samples)[..., None]]
+
+        def rep_data_gen(num_samples: int | None = None):
+            return noise(cfg["chunk_duration"], args.num_samples if num_samples is None else num_samples)
 
         def rep_data_gen_val():
             return rep_data_gen(num_samples=args.validate_samples)
+
+        def samples_at(seconds: float):
+            return noise(seconds, ANY_LENGTH_SAMPLES)
 
     # Conversion is staged beside the destination and promoted atomically only
     # after every numerical quality gate passes.  A failed conversion must
@@ -672,6 +769,7 @@ def main():
         tmp_path = tmp_handle.name
     report: dict = {
         "output_path": args.output_path,
+        "chunk_duration": cfg["chunk_duration"],
         "quantization": "ptq",
         "activation_range_percentile": ACTIVATION_RANGE_PERCENTILE,
         "frontend_range_percentile": FRONTEND_RANGE_PERCENTILE,
@@ -732,26 +830,14 @@ def main():
         tmp_path = ""
         print(f"TFLite model validated and saved to {args.output_path}")
 
-        # Every artifact this command writes emits logits then: the TFLite model, the ONNX export and this checkpoint.
-        # A bundle whose .keras returned probabilities while its .tflite returned logits would need two contracts.
-        if args.output_activation == "logit":
-            logit_keras = os.path.splitext(args.output_path)[0] + "_logit.keras"
-            model.save(logit_keras)
-            print(f"Logit checkpoint saved to {logit_keras}")
+        # Every artifact this command writes emits logits then, the Keras model as well: a bundle whose .keras returned
+        # probabilities while its .tflite returned logits would need two contracts. It has the trained length.
+        if f"{family}_FP32.keras" in written:
+            float_model.save(f"{family}_FP32.keras")
+            print(f"Keras model with logits saved to {family}_FP32.keras")
 
-        # A config beside the model, so a bundle carries how it must be driven:
-        # the frontend, the input geometry, and whether it emits logits.
-        config_path = os.path.splitext(args.output_path)[0] + "_model_config.json"
-        ModelConfig.from_dict(cfg).save(config_path)
-        print(f"Model config saved to {config_path}")
-
-        # Save validation data
-        # Save labels only for a model that passed the gate.
-        if cfg.get("class_names"):
-            labels_path = os.path.splitext(args.output_path)[0] + "_labels.txt"
-            with open(labels_path, "w", encoding="utf-8") as handle:
-                handle.writelines(f"{name}\n" for name in cfg["class_names"])
-            print(f"Labels saved to {labels_path}")
+        # The config beside the model says how it must be driven: its input length and whether it emits logits.
+        _save_contract(args.output_path, cfg)
 
         validation_batches = [sample[0] for sample in rep_data_gen_val()]
         validation_data = np.concatenate(validation_batches, axis=0)
@@ -770,12 +856,13 @@ def main():
         elif args.backbone_path:
             report["split"] = _convert_head_only(model, cfg, args, rep_data_gen, rep_data_gen_val, class_logit_max)
 
-        # ONNX export
+        # The float files, for inputs of any length
+        logits = args.output_activation == "logit"
+        if args.export_fp16:
+            report["fp16"] = _export_fp16(float_model, f"{family}_FP16.tflite", samples_at, logits)
+            _save_contract(f"{family}_FP16.tflite", float_cfg)
         if args.export_onnx:
-            onnx_path = os.path.splitext(args.output_path)[0] + ".onnx"
-            report["onnx_validation"] = _export_and_validate_onnx(model, onnx_path, rep_data_gen_val)
-            report["onnx_path"] = onnx_path
-            print(f"ONNX model validated and saved to {onnx_path}")
+            report["onnx"] = _export_onnx(float_model, f"{family}_FP32.onnx", samples_at, logits)
 
         report["model_size_bytes"] = os.path.getsize(args.output_path)
         report["keras_size_bytes"] = os.path.getsize(args.checkpoint_path)

@@ -195,3 +195,42 @@ def validate_models(
         rep_data_gen,
         logits=logits,
     )
+
+
+ANY_LENGTH_SECONDS = (1.25, 2.5, 3.0, 5.0, 6.4, 10.0)
+
+
+def any_length_parity(
+    model: tf.keras.Model,
+    predict: Callable[[np.ndarray], np.ndarray],
+    samples_at: Callable[[float], Iterable[list[np.ndarray]]],
+    logits: bool,
+) -> dict[str, dict[str, float]]:
+    """Compare an any-length file with the network that training uses for every length.
+
+    Args:
+        model: The Keras model.
+        predict: Scores ``[1, classes]`` of an input ``[1, samples, 1]``.
+        samples_at: Yields ``[audio]`` items of a length in seconds, peak-normalized.
+        logits: Whether the models emit logits (else probabilities).
+
+    Returns:
+        Per length of ``ANY_LENGTH_SECONDS``: the number of samples and the largest difference of any class score, as
+        the models give it and as a probability.
+    """
+    from birdnet_edge.models.any_length import any_length_network
+
+    network = any_length_network(model)
+    results = {}
+    for seconds in ANY_LENGTH_SECONDS:
+        errors, count = np.zeros(2), 0
+        for (audio,) in samples_at(seconds):
+            want = np.asarray(network(audio, training=False)[0]).max(axis=0)
+            got = np.asarray(predict(0.25 * audio))[0]  # at another volume: the file normalizes by itself
+            as_probability = expit(got) - expit(want) if logits else got - want
+            errors = np.maximum(errors, [np.abs(got - want).max(), np.abs(as_probability).max()])
+            count += 1
+        if not count:
+            raise RuntimeError(f"No audio to compare the models on at {seconds:g} s")
+        results[f"{seconds:g}"] = {"samples": count, "max_error": errors[0], "max_probability_error": errors[1]}
+    return results

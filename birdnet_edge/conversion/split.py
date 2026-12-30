@@ -97,8 +97,9 @@ def split_model(model: tf.keras.Model) -> tuple[tf.keras.Model, tf.keras.Model]:
         name=f"{model.name}_backbone",
     )
 
+    # A backbone for an input above 3 s gives one embedding per stretch, a fixed number of rows.
     head_input = tf.keras.Input(
-        shape=tuple(embedding_layer.output.shape[1:]),
+        batch_shape=tuple(embedding_layer.output.shape),
         dtype=embedding_layer.output.dtype,
         name="embeddings",
     )

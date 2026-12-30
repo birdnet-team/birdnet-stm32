@@ -61,10 +61,9 @@ class _Envelope(layers.Layer):
 
     def call(self, inputs):
         f, g = self.frontend, self.frontend.geom
-        y = tf.reshape(inputs[:, : g.crop, :], [-1, 1, g.crop // g.fold, g.fold])
-        parts = [
-            f._exposure_clip(conv(y[:, :, i : i + g.stride * (g.frames - 1) + 1, :])) for i, conv in enumerate(f.fb)
-        ]
+        folds, frames, _ = f.layout(inputs.shape[1])
+        y = tf.reshape(inputs[:, : folds * g.fold, :], [-1, 1, folds, g.fold])
+        parts = [f._exposure_clip(conv(y[:, :, i : i + g.stride * (frames - 1) + 1, :])) for i, conv in enumerate(f.fb)]
         total = parts[0]
         for part in parts[1:]:
             total = f._exposure_clip(total + part)
@@ -152,7 +151,7 @@ def split_pwl(model: tf.keras.Model, yt: float = SPLIT_YT) -> tf.keras.Model:
         y_low = hinge_sum(x_low, "low", k0 / gain.reshape(k0.shape), low_shifts)
         y_high = hinge_sum(u, "high", k0, high_shifts)
         y = layers.Add(name="audio_frontend_split_sum")([y_low, y_high])
-        return _ToSpec(f.spec_width, name="audio_frontend_split_out")(y)
+        return _ToSpec(f.layout(inputs.shape[1])[2], name="audio_frontend_split_out")(y)
 
     # Replay the functional graph layer by layer on clones, the frontend swapped for its split.
     first = model.layers[0]

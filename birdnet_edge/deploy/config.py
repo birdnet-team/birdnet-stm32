@@ -125,7 +125,7 @@ def resolve_deploy_config(
     cfg = DeployConfig(
         x_cube_ai_path=_resolve("x_cube_ai_path", "X_CUBE_AI_PATH", "x_cube_ai_path"),
         model_path=_resolve(
-            "model_path", "BIRDNET_MODEL_PATH", "model_path", "checkpoints/best_model_quantized.tflite"
+            "model_path", "BIRDNET_MODEL_PATH", "model_path", "checkpoints/best_model_INT8_2.5s.tflite"
         ),
         output_dir=_resolve("output_dir", "", "output_dir", "validation/st_ai_output"),
         workspace_dir=_resolve("workspace_dir", "", "workspace_dir", "validation/st_ai_ws"),

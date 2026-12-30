@@ -347,6 +347,15 @@ class AudioFrontendLayer(layers.Layer):
         frames = (samples // self.geom.fold - self.geom.kernel) // self.geom.stride + 1
         return frames // FRAME_GROUP * FRAME_GROUP
 
+    def layout(self, samples):
+        """Folds, filterbank frames and output frames of an input of ``samples`` samples (an int or a tensor)."""
+        g = self.geom
+        if isinstance(samples, int) and samples == self._T:
+            return g.crop // g.fold, g.frames, self.spec_width
+        folds = samples // g.fold
+        # All filterbank frames: the smoother reads past the last one kept.
+        return folds, (folds - g.kernel) // g.stride + 1, self.frames_at(samples)
+
     def filterbank_convs(self) -> list[layers.Conv2D]:
         """Every convolution the filterbank is emitted as, in graph order."""
         return list(self.fb)
@@ -491,12 +500,7 @@ class AudioFrontendLayer(layers.Layer):
     def call(self, inputs, training=None):
         """Fold the waveform, run the filterbank, take the envelope and calibrate: ``[B, T, 1]`` to ``[B, mel, W, 1]``."""
         g = self.geom
-        if inputs.shape[1] == self._T:
-            folds, frames, width = g.crop // g.fold, g.frames, self.spec_width
-        else:
-            samples = tf.shape(inputs)[1]
-            folds, width = samples // g.fold, self.frames_at(samples)
-            frames = (folds - g.kernel) // g.stride + 1  # all of them: the smoother reads past the last one kept
+        folds, frames, width = self.layout(tf.shape(inputs)[1] if inputs.shape[1] is None else inputs.shape[1])
         # Reinterpret the waveform as `fold` interleaved channels. Free in NHWC
         # (same contiguous bytes), and it is what lets the convolution run at
         # stride 2, the only stride the NPU takes, while the effective hop

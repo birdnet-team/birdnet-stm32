@@ -244,6 +244,9 @@ def scale_output_per_class(tflite_model: bytes, class_logit_max: np.ndarray) -> 
         tflite_model: INT8 model that ends in FULLY_CONNECTED, DEQUANTIZE with a float32 logit output.
         class_logit_max: Highest logit per class on the training data.
 
+    A model for an input above 3 s has a REDUCE_MAX over its stretches between the two; the factors are positive, so
+    the maximum stays the same class by class.
+
     Raises:
         ValueError: The model does not end that way, or the number of classes differs.
     """
@@ -258,7 +261,7 @@ def scale_output_per_class(tflite_model: bytes, class_logit_max: np.ndarray) -> 
         entry = model.operatorCodes[op.opcodeIndex]
         return max(entry.builtinCode, entry.deprecatedBuiltinCode)
 
-    dense, dequantize = graph.operators[-2:]
+    dense, *maximum, dequantize = graph.operators[-3 if code(graph.operators[-2]) == builtin.REDUCE_MAX else -2 :]
     if (code(dense), code(dequantize)) != (builtin.FULLY_CONNECTED, builtin.DEQUANTIZE):
         raise ValueError("A scale per class needs a model that ends in FULLY_CONNECTED, DEQUANTIZE (a logit output)")
     top = np.maximum(OUTPUT_HEADROOM * np.asarray(class_logit_max, np.float64), OUTPUT_TOP_MIN)
@@ -272,9 +275,10 @@ def scale_output_per_class(tflite_model: bytes, class_logit_max: np.ndarray) -> 
         q = graph.tensors[index].quantization
         q.scale = (np.asarray(q.scale, np.float32) / factor).astype(np.float32)
     step = reference * (1.0 + OUTPUT_LOW) / 255.0
-    q = graph.tensors[dense.outputs[0]].quantization
-    q.scale = np.array([step], np.float32)
-    q.zeroPoint = np.array([round(-128 + OUTPUT_LOW * reference / step)], np.int64)
+    for op in (dense, *maximum):
+        q = graph.tensors[op.outputs[0]].quantization
+        q.scale = np.array([step], np.float32)
+        q.zeroPoint = np.array([round(-128 + OUTPUT_LOW * reference / step)], np.int64)
 
     def add_tensor(name: bytes, buffer: int) -> int:
         tensor = schema.TensorT()
