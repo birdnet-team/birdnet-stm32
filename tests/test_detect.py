@@ -330,6 +330,20 @@ def test_the_length_picks_the_model_of_a_release(tmp_path, precision, seconds, n
         detection.find_model(tmp_path)
 
 
+def test_files_for_another_rate_are_taken_only_without_one_for_the_trained_rate(tmp_path):
+    for file in ("INT8_3s.tflite", "INT8_3s_48kHz.tflite", "FP16.tflite", "FP16_22.05kHz.tflite", "labels.txt"):
+        (tmp_path / f"a_{file}").touch()
+    for file in ("a_model_config.json", "a_INT8_3s_48kHz_model_config.json"):
+        (tmp_path / file).touch()
+    for precision, seconds, name in (("auto", None, "INT8_3s"), ("int8", 3, "INT8_3s"), ("fp16", None, "FP16")):
+        assert detection.find_model(tmp_path, precision=precision, seconds=seconds).model.name == f"a_{name}.tflite"
+    (tmp_path / "a_INT8_3s.tflite").unlink()
+    files = detection.find_model(tmp_path, seconds=3)
+    assert (files.model.name, files.labels.name) == ("a_INT8_3s_48kHz.tflite", "a_labels.txt")
+    assert files.config.name == "a_INT8_3s_48kHz_model_config.json"
+    assert detection.model_family("a_FP16_22.05kHz") == "a"
+
+
 class TestEdgeBundle:
     """A bundle as released: INT8 for 3 s and 2.5 s, FP16 for any length."""
 
@@ -401,6 +415,39 @@ class TestEdgeBundle:
         files = detection.find_model(model=EDGE / "Tiny_INT8_3s.tflite", config=EDGE / "Tiny_model_config.json")
         with pytest.raises(ValueError, match="takes 3 s of audio, but Tiny_model_config.json says 2.5 s"):
             detection.Detector(files)
+
+    @pytest.mark.parametrize(
+        ("rate", "taken"), [(8000, 8000), (24000, 24000), (44100, 24000), (4000, 8000), (16000, 24000), (15999, 8000)]
+    )
+    def test_the_nearest_rate_of_the_file_is_taken(self, rate, taken):
+        detector = self.detector(precision="fp16")
+        assert (detector.sample_rate, detector.sample_rates) == (8000, (8000, 24000))
+        assert detector.set_sample_rate(rate) == detector.sample_rate == taken
+        assert detector.window_samples == 3 * taken
+
+    def test_a_file_for_one_rate_stays_at_it(self):
+        assert self.detector().set_sample_rate(24000) == 8000
+
+    def test_a_rate_of_the_file_gives_the_scores_of_the_resampled_recording(self):
+        audio = detection.read_audio(SIGNAL, 8000)[: 6 * 8000 - 100]
+        high = detection.fast_resample(audio, 8000, 24000)
+        detector = self.detector(6, "fp16")
+        want = detector.detect(audio, 0, 6, threshold=0)
+        starts = detector._interpreter.get_tensor(detector._outputs[2]) / 8000
+        detector.set_sample_rate(24000)
+        got = detector.detect(high, 0, 6, threshold=0)
+        assert [d.common_name for d in got] == [d.common_name for d in want]
+        np.testing.assert_allclose([d.score for d in got], [d.score for d in want], atol=0.05)
+        assert all(np.abs(starts - d.start).min() < 1e-3 and d.end - d.start == pytest.approx(2.5) for d in got)
+
+    def test_the_command_does_not_resample_a_rate_of_the_file(self, monkeypatch, tmp_path):
+        rates = []
+        resample = detection.fast_resample
+        monkeypatch.setattr(detection, "fast_resample", lambda x, *r: (rates.append(r), resample(x, *r))[1])
+        sf.write(tmp_path / "a.wav", detection.read_audio(SIGNAL, 48000), 48000)
+        rates.clear()
+        _run(monkeypatch, SIGNAL, tmp_path / "a.wav", "--bundle", EDGE, "--precision", "fp16")
+        assert rates == [(24000, 24000), (48000, 24000)]
 
     def test_the_overlap_grows_to_1_5_s(self):
         assert [self.detector(s).default_overlap for s in (2.5, 3, 5, 10)] == [1.25, 1.5, 1.5, 1.5]

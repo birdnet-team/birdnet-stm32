@@ -2,7 +2,7 @@
 
     python tests/fixtures/make_edge_bundle.py
 
-It has the files of a release: INT8 for 3 s and 2.5 s, FP16 for any length, one config per input length and the labels.
+It has the files of a release: INT8 for 3 s and 2.5 s, FP16 for any length at 8 and 24 kHz, one config per input length and the labels.
 """
 
 import json
@@ -18,9 +18,10 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 from test_builder import tiny_model  # noqa: E402
 
 from birdnet_edge.audio.io import peak_normalize  # noqa: E402
-from birdnet_edge.conversion.input_length import convert_any_length, fixed_length_model  # noqa: E402
+from birdnet_edge.conversion.input_length import fixed_length_model  # noqa: E402
 from birdnet_edge.conversion.pwl_split import split_pwl  # noqa: E402
 from birdnet_edge.conversion.quantize import convert_to_tflite  # noqa: E402
+from birdnet_edge.conversion.sampling_rate import convert_sampling_rates  # noqa: E402
 from birdnet_edge.training.config import ModelConfig  # noqa: E402
 
 RATE = 8000
@@ -66,7 +67,7 @@ def main() -> None:
     )
     config.save(folder / "Tiny_model_config.json")
     (folder / "Tiny_labels.txt").write_text("\n".join(LABELS) + "\n")
-    (folder / "Tiny_FP16.tflite").write_bytes(convert_any_length(model))
+    (folder / "Tiny_FP16.tflite").write_bytes(convert_sampling_rates(model, (RATE, 24000)))
     for seconds in (2.5, 3.0):
         samples = [[peak_normalize(recording(seconds, 100 + i))[None, :, None]] for i in range(32)]
         path = folder / f"Tiny_INT8_{seconds:g}s.tflite"

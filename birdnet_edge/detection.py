@@ -22,8 +22,12 @@ from birdnet_edge.training.config import ModelConfig
 
 RUNTIMES = ("ai_edge_litert.interpreter", "tflite_runtime.interpreter", "tensorflow.lite.python.interpreter")
 PRECISIONS = ("INT8", "FP16", "FP32")
+# Input length and sampling rate in a file name, after the precision.
+_ENDING = r"(_[0-9.]+s)?(_[0-9.]+kHz)?"
 # The input length of a release for all platforms, and of a file that takes any length.
 DEFAULT_SECONDS = 3.0
+# Name of the signature for one sampling rate, in a file that takes several.
+_SIGNATURE = "sample_rate_"
 # Shortest input of an any-length file: the models are not trained on less.
 MIN_SECONDS = 1.25
 
@@ -53,11 +57,21 @@ class ModelFiles:
 
 
 def model_family(stem: str) -> str:
-    """The basename that the files of one model share: ``stem`` without its precision and input length.
+    """The basename that the files of one model share: ``stem`` without precision, input length and sampling rate.
 
-    ``X_INT8_3s``, ``X_FP16``, ``X_INT8`` (up to 2.6) and ``X_quantized`` give ``X``.
+    ``X_INT8_3s``, ``X_INT8_3s_48kHz``, ``X_FP16``, ``X_INT8`` (up to 2.6) and ``X_quantized`` give ``X``.
     """
-    return re.sub(rf"_(quantized|({'|'.join(PRECISIONS)})(_[0-9.]+s)?)$", "", stem)
+    return re.sub(rf"_(quantized|({'|'.join(PRECISIONS)}){_ENDING})$", "", stem)
+
+
+def rate_token(sample_rate: int) -> str:
+    """The end of the name of a file for another sampling rate than the trained one: ``_44.1kHz``."""
+    return f"_{sample_rate / 1000:g}kHz"
+
+
+def signature_name(sample_rate: int) -> str:
+    """The signature of a TFLite file for input at ``sample_rate``: ``sample_rate_48000``."""
+    return f"{_SIGNATURE}{sample_rate}"
 
 
 def sibling(model: str | Path, suffix: str) -> Path:
@@ -76,12 +90,16 @@ def sibling(model: str | Path, suffix: str) -> Path:
 
 def _file_seconds(model: Path) -> float | None:
     """The input length in a file name, None without one."""
-    found = re.search(r"_([0-9.]+)s$", model.stem)
+    found = re.search(r"_([0-9.]+)s(_[0-9.]+kHz)?$", model.stem)
     return float(found[1]) if found else None
 
 
 def _pick(files: list[Path], token: str, seconds: float | None) -> Path | None:
-    """The file of one precision for an input length; without a length the INT8 one for 3 s, or the only one."""
+    """The file of one precision for an input length; without a length the INT8 one for 3 s, or the only one.
+
+    A file for another sampling rate than the trained one counts only where there is no other.
+    """
+    files = [f for f in files if not f.stem.endswith("kHz")] or files
     chosen = files
     if token == "INT8" and seconds is not None:
         # Whether a file without a length in its name (up to 2.6) fits is only known once it is open.
@@ -104,7 +122,7 @@ def _bundle_model(folder: Path, precision: str, seconds: float | None) -> tuple[
     if not folder.is_dir():
         raise FileNotFoundError(f"{folder} is not a folder")
     held = {
-        token: sorted(p for p in folder.glob(f"*_{token}*.tflite") if re.search(rf"_{token}(_[0-9.]+s)?$", p.stem))
+        token: sorted(p for p in folder.glob(f"*_{token}*.tflite") if re.search(rf"_{token}{_ENDING}$", p.stem))
         for token in PRECISIONS
     }
     wanted = ("INT8", "FP16") if precision == "auto" else (precision.upper(),)
@@ -219,7 +237,9 @@ class Detection:
 
 
 class Detector:
-    """A converted model, ready to score audio.
+    """A converted model, ready to score audio at :attr:`sample_rate`.
+
+    A file for several sampling rates starts at the trained one; :meth:`set_sample_rate` changes it.
 
     Args:
         files: Model, config and labels, from :func:`find_model`.
@@ -237,7 +257,7 @@ class Detector:
         self.config = ModelConfig.load(files.config)
         lines = files.labels.read_text(encoding="utf-8").splitlines()
         self.labels = [line.strip() for line in lines if line.strip()]
-        self.sample_rate = int(self.config.sample_rate)
+        self.sample_rate = self._own_rate = int(self.config.sample_rate)
         trained = float(self.config.chunk_duration)
 
         def size(length):
@@ -258,8 +278,6 @@ class Detector:
                 )
             if seconds is not None and samples != size(seconds):
                 raise ValueError(f"{files.model.name} takes {trained:g} s of audio, not {seconds:g} s")
-        self.window_samples = size(self.window)
-        self._stretch = size(trained)
         try:
             self._load(_interpreter(files.model, threads))
         except RuntimeError as exc:
@@ -269,12 +287,15 @@ class Detector:
                 f"XNNPACK cannot run {files.model.name}; using the built-in kernels", RuntimeWarning, stacklevel=2
             )
             self._load(_interpreter(files.model, threads, default_delegates=False))
+        self.sample_rates = tuple(sorted(self._signatures)) or (self.sample_rate,)
         outputs = self._interpreter.get_output_details()[0]["shape"][-1]
         if outputs != len(self.labels):
             raise ValueError(f"{files.labels} has {len(self.labels)} labels, the model {outputs} outputs")
 
     def _load(self, interpreter) -> None:
         """Allocate the tensors of an interpreter for the window length and take it."""
+        names = interpreter.get_signature_list() if self.any_length else {}
+        self._signatures = {int(n.removeprefix(_SIGNATURE)): n for n in names if n.startswith(_SIGNATURE)}
         self._input = interpreter.get_input_details()[0]["index"]
         if self.any_length:
             self._resize(interpreter, self.window_samples)
@@ -290,6 +311,20 @@ class Detector:
         self._size = samples
 
     @property
+    def window_samples(self) -> int:
+        """Length of the windows in samples at :attr:`sample_rate`."""
+        return int(self.sample_rate * self.window)
+
+    def set_sample_rate(self, sample_rate: int) -> int:
+        """Take audio at the rate of the file that is nearest to ``sample_rate`` from here on, and return it.
+
+        A file for one rate stays at it.
+        """
+        # Of two that are equally near, the higher one.
+        self.sample_rate = min(self.sample_rates, key=lambda rate: (abs(rate - sample_rate), -rate))
+        return self.sample_rate
+
+    @property
     def default_overlap(self) -> float:
         """Overlap of the windows in seconds: half a window, at most 1.5 s."""
         return min(self.window / 2, 1.5)
@@ -301,14 +336,27 @@ class Detector:
 
     def score_window(self, window: np.ndarray) -> np.ndarray:
         """Probability of every class in one window: ``window_samples`` samples, or any number for an any-length file."""
+        return self._scores(window)[0]
+
+    def _scores(self, window: np.ndarray) -> tuple[np.ndarray, list[np.ndarray]]:
+        """Probability of every class, and the outputs of the model."""
+        outputs = self._run(window)
+        output = outputs[0][0]
+        if self.config.output_activation == "logit":
+            return np.asarray(1.0 / (1.0 + np.exp(-output.astype(np.float64))), dtype=np.float32), outputs
+        return np.asarray(output, dtype=np.float32), outputs
+
+    def _run(self, window: np.ndarray) -> list[np.ndarray]:
+        """The outputs of the model for one window; of an any-length file scores, stretch scores, stretch starts."""
+        if self.sample_rate != self._own_rate:
+            run = self._interpreter.get_signature_runner(self._signatures[self.sample_rate])
+            outputs = run(audio=self.model_input(window)[None])
+            return [outputs[name] for name in ("scores", "stretch_scores", "stretch_starts")]
         if self.any_length and len(window) != self._size:
             self._resize(self._interpreter, len(window))
         self._interpreter.set_tensor(self._input, self.model_input(window)[None])
         self._interpreter.invoke()
-        output = self._interpreter.get_tensor(self._outputs[0])[0]
-        if self.config.output_activation == "logit":
-            return np.asarray(1.0 / (1.0 + np.exp(-output.astype(np.float64))), dtype=np.float32)
-        return np.asarray(output, dtype=np.float32)
+        return [self._interpreter.get_tensor(index) for index in self._outputs]
 
     def score(
         self, audio: np.ndarray | Iterable[np.ndarray], overlap: float | None = None
@@ -355,16 +403,16 @@ class Detector:
         ``start`` and ``end`` are the times of the window. An any-length file scores a window above 3 s in stretches;
         a detection then has the times of the stretch with its best score.
         """
-        scores = self.score_window(window)
+        scores, outputs = self._scores(window)
         order = np.argsort(-scores, kind="stable")[:top_k]
         found = [int(i) for i in order if scores[i] >= threshold]
         times = {i: (start, end) for i in found}
         if self.any_length and found:
-            stretches, first = (self._interpreter.get_tensor(index) for index in self._outputs[1:3])
+            stretches, first = outputs[1:3]
             if len(first) > 1:
                 for i in found:
                     begin = start + first[stretches[:, i].argmax()] / self.sample_rate
-                    times[i] = (begin, min(begin + self._stretch / self.sample_rate, end))
+                    times[i] = (begin, min(begin + self.config.chunk_duration, end))
         return [Detection(*times[i], *split_label(self.labels[i]), float(scores[i])) for i in found]
 
 

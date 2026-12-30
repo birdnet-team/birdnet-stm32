@@ -10,6 +10,7 @@ from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np
+import soundfile as sf
 
 from birdnet_edge.audio.io import fast_resample
 from birdnet_edge.detection import Detection, Detector, audio_blocks, find_model
@@ -81,6 +82,7 @@ def audio_files(paths: list[str]) -> list[Path]:
 
 def detect_file(detector: Detector, path: Path, args: argparse.Namespace) -> tuple[float, list[Detection]]:
     """Duration of a recording in seconds, and its detections in time order."""
+    detector.set_sample_rate(sf.info(str(path)).samplerate)
     read = 0  # samples so far: all of the file when a window reaches beyond its end
 
     def blocks():
@@ -104,6 +106,7 @@ def microphone_windows(sd, detector: Detector, device: str, overlap: float) -> I
     """
     chosen = int(device) if device.isdigit() else device or None
     rate = int(sd.query_devices(chosen, "input")["default_samplerate"])
+    detector.set_sample_rate(rate)
     size, step = int(rate * detector.window), int(rate * (detector.window - overlap))
     recorded = np.zeros(0, np.float32)
     position = 0

@@ -11,9 +11,11 @@ import zipfile
 import numpy as np
 import tensorflow as tf
 
+from birdnet_edge.detection import signature_name
 from birdnet_edge.models.frontend import AudioFrontendLayer
+from birdnet_edge.models.sampling_rate import ResampledFrontend
 
-_KERAS_CUSTOM_OBJECTS = {"AudioFrontendLayer": AudioFrontendLayer}
+_KERAS_CUSTOM_OBJECTS = {"AudioFrontendLayer": AudioFrontendLayer, "ResampledFrontend": ResampledFrontend}
 
 
 def load_keras_model(model_path: str) -> tf.keras.Model:
@@ -181,6 +183,18 @@ class TFLiteRunner:
         self.interpreter.set_tensor(self.input_index, x_batch)
         self.interpreter.invoke()
         return np.asarray(self.interpreter.get_tensor(self.output_index), dtype=np.float32)
+
+
+class SignatureRunner:
+    """The part of an any-length FP16 file for one of its sampling rates."""
+
+    def __init__(self, model_path: str, sample_rate: int):
+        self.interpreter = allocated_interpreter(model_path=model_path, num_threads=min(8, os.cpu_count() or 1))
+        self._run = self.interpreter.get_signature_runner(signature_name(sample_rate))
+
+    def predict(self, x_batch: np.ndarray) -> np.ndarray:
+        """Scores ``[B, C]`` of the inputs ``[B, samples, 1]``."""
+        return np.concatenate([self._run(audio=x[None])["scores"] for x in x_batch.astype(np.float32, copy=False)])
 
 
 class ChainedTFLiteRunner:
