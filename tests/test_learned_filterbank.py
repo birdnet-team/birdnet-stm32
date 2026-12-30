@@ -1,5 +1,6 @@
 """``train --learned_filterbank``: the training of the filters, and every step after it."""
 
+import importlib.util
 import json
 from types import SimpleNamespace
 
@@ -227,13 +228,16 @@ def test_the_trained_model_converts_like_any_other(trained):
 
     options = ["--data_path_train", path / "train", "--num_samples", 16, "--validate_samples", 8]
     options += ["--model_config", path / "m_model_config.json", "--output_path", path / "out" / "q_INT8_2.5s.tflite"]
-    trained.command(convert, "--checkpoint_path", checkpoint, *options, "--export_fp16", "--export_onnx")
+    onnx = all(importlib.util.find_spec(name) for name in ("tf2onnx", "onnx", "onnxruntime"))  # an optional extra
+    options += ["--export_fp16", *(["--export_onnx"] if onnx else [])]
+    trained.command(convert, "--checkpoint_path", checkpoint, *options)
     int8 = 1 / (1 + np.exp(-TFLiteRunner(str(path / "out" / "q_INT8_2.5s.tflite")).predict(x)))
     assert np.abs(int8 - scores).max() < 0.1
     fp16 = TFLiteRunner(str(next((path / "out").glob("*FP16.tflite")))).predict(x)
     fp16 = 1 / (1 + np.exp(-fp16)) if fp16.min() < 0 or fp16.max() > 1 else fp16
     np.testing.assert_allclose(fp16, scores, atol=5e-3)
-    assert next((path / "out").glob("*FP32.onnx"))  # convert compares it with the Keras model at six lengths
+    if onnx:
+        assert next((path / "out").glob("*FP32.onnx"))  # convert compares it with the Keras model at six lengths
     assert json.loads((path / "out" / "q_INT8_2.5s_model_config.json").read_text())["learned_filterbank"]
 
     cut = path / "out" / "cut.tflite"
