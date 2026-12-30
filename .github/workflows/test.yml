@@ -6,6 +6,7 @@ on:
     paths:
       - "birdnet_edge/**"
       - "tests/**"
+      - "reference/**"
       - "pyproject.toml"
       - ".github/workflows/test.yml"
   pull_request:
@@ -13,6 +14,7 @@ on:
     paths:
       - "birdnet_edge/**"
       - "tests/**"
+      - "reference/**"
       - "pyproject.toml"
   workflow_dispatch:
 
@@ -21,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.12"]
+        python-version: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
 
@@ -43,17 +45,28 @@ jobs:
         run: python -m pytest tests/ -v -m "integration" --tb=short
 
   base-install:
-    # `detect` runs without TensorFlow; the tests that build a model are skipped here.
+    # `detect` with ai-edge-litert and without TensorFlow, on the tiny bundle in tests/fixtures/edge_bundle. The tests
+    # that build a model are skipped here.
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
 
       - name: Install without extras
         run: pip install . pytest
 
       - name: Run the detect tests
         run: python -m pytest tests/test_detect.py -v --tb=short
+
+      - name: Run detect
+        run: |
+          python -c "import importlib.util as u; assert u.find_spec('tensorflow') is None"
+          for options in "" "--chunk_duration 2.5" "--chunk_duration 5"; do
+            python -m birdnet_edge detect reference/vectors/test_signal.wav --bundle tests/fixtures/edge_bundle $options
+          done

@@ -18,13 +18,13 @@ install-docs: ## Install docs extras only
 # ── Quality ────────────────────────────────────────────────────────────────────
 
 lint: ## Run ruff linter
-	ruff check birdnet_edge/ tests/
+	ruff check .
 
 format: ## Run ruff formatter
-	ruff format birdnet_edge/ tests/
+	ruff format .
 
 format-check: ## Check formatting without changing files
-	ruff format --check birdnet_edge/ tests/
+	ruff format --check .
 
 typecheck: ## Run mypy type checking
 	mypy birdnet_edge/
