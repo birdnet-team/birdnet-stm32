@@ -731,8 +731,6 @@ def get_args() -> argparse.Namespace:
 
         if args.distill_from:
             parser.error("--input_lengths cannot be combined with --distill_from")
-        if args.num_workers < 1:
-            parser.error("--input_lengths needs loader workers (--num_workers > 0)")
         try:
             args.input_lengths = parse_input_lengths(args.input_lengths)
         except ValueError as exc:

@@ -32,7 +32,14 @@ from typing import Any
 import numpy as np
 
 from birdnet_edge.data.species import NOISE_CLASSES
-from birdnet_edge.data.worker import _init_worker, _process_into, _process_length_into, arena_bytes, arena_columns
+from birdnet_edge.data.worker import (
+    InProcessWorker,
+    _init_worker,
+    _process_into,
+    _process_length_into,
+    arena_bytes,
+    arena_columns,
+)
 
 # How long the feeder waits for a worker result before it looks for freed cells again.
 _POOL_POLL_INTERVAL_S = 0.01
@@ -505,12 +512,13 @@ def sample_stream(
     reclaim: Callable[[], None] | None = None,
     seed: int | None = None,
     skip_files: int = 0,
+    arena: list[np.ndarray] | None = None,
 ) -> Iterator[int]:
     """Infinite stream of arena cells holding training chunks, shuffled through a reservoir.
 
     Each pass covers ``file_paths`` once, or a class-capped draw of them (``class_draw``, the
-    arguments of ``ClassCappedPasses``). Workers (or, without workers, this process) write each file's
-    chunks into cells taken from ``cells``; the consumer gives a cell back once it has read it.
+    arguments of ``ClassCappedPasses``). Workers (or, without workers, this process, into ``arena``) write each
+    file's chunks into cells taken from ``cells``; the consumer gives a cell back once it has read it.
     ``reclaim`` is called whenever the stream waits, to collect cells given back from elsewhere;
     ``inflight`` returns the current cap on files in flight (tuned online by the trainer);
     ``report`` receives loader events: ``failed_files`` and ``stalled_files``, each ``(count so far, last paths)``.
@@ -540,7 +548,7 @@ def sample_stream(
     if num_workers > 0:
         pool = _create_worker_pool(num_workers, worker_cfg)
     else:
-        _init_worker(worker_cfg)
+        in_process = InProcessWorker(worker_cfg, arena or [])
     done: queue.SimpleQueue = queue.SimpleQueue()  # (job id, cells written) from the pool's result thread
     errors: deque = deque(maxlen=1)  # the last exception a worker raised
     failures: deque = deque(maxlen=3)  # the last files without a chunk
@@ -620,9 +628,9 @@ def sample_stream(
                     taken = cells.take(max_chunks_per_file)
                     if plan:
                         plan.submitted(order[0], len(taken))
-                        settle(path, tries, taken, order, _process_length_into(path, taken, order))
+                        settle(path, tries, taken, order, in_process(_process_length_into, path, taken, order))
                         continue
-                    written = _process_into(path, taken) or 0
+                    written = in_process(_process_into, path, taken) or 0
                     if not written:
                         failed(path)
                     reservoir.extend(taken[:written])

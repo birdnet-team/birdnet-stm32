@@ -166,6 +166,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `convert` no longer writes over the checkpoint when `--output_path` has its name, and
   creates the output folder first. A mistyped `--data_path_train` is an error; it
   calibrated on noise and passed.
+- With `--num_workers 0`, training keeps its own chunks after the first validation. The
+  validation loader replaced its settings and its buffer, so every later epoch repeated
+  old chunks. `--input_lengths` works without workers.
 - `finetune-head` refuses an embedding cache of another model, teacher cache or label
   sidecar. It reused the embeddings of the first model in the same output folder.
 - The firmware's WAV reader accepts 16-bit PCM with one or two channels only and checks

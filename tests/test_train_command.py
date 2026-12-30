@@ -232,8 +232,13 @@ def check_batches(seen):
 
 
 @pytest.mark.skipif(ctypes.util.find_library("opus") is None, reason="libopus not installed")
-def test_a_run_with_every_loader_option_stops_and_resumes(full, monkeypatch, capsys):
-    folder, run = full
+@pytest.mark.parametrize("workers", [2, 0])
+def test_a_run_with_every_loader_option_stops_and_resumes(full, monkeypatch, capsys, workers):
+    folder, start = full
+
+    def run():
+        return start("--num_workers", workers)
+
     steps = 7  # 8 of "a", 8 of "b", 2 recordings of "c" three times and 4 of noise, in batches of 4
 
     def stop(callback, epoch, logs=None):

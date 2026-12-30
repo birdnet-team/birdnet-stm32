@@ -417,7 +417,7 @@ device. See
 | `--num_mels` | 128 | Number of frontend bands |
 | `--spec_width` | 448 | Frames per chunk |
 | `--chunk_duration` | 2.5 | Chunk duration (seconds) |
-| `--input_lengths` | the chunk duration | Input lengths and their shares of the batches, `seconds:share,...`; the shares sum to 1 (see [Input lengths](#input-lengths)). Not with `--distill_from` or `--num_workers 0` |
+| `--input_lengths` | the chunk duration | Input lengths and their shares of the batches, `seconds:share,...`; the shares sum to 1 (see [Input lengths](#input-lengths)). Not with `--distill_from` |
 | `--max_duration` | 60 | Max seconds to load per file |
 | `--embeddings_size` | 1280 | Embedding channels before the head |
 | `--backbone` | efficientnet_b0_n6 | `efficientnet_b0_n6` or `efficientnet_b0_n6w` (see [Model architecture](#model-architecture)) |

@@ -526,7 +526,6 @@ class TestOptions:
             ["--input_lengths", "2:0.5"],
             ["--input_lengths", "2:0.5,90:0.5"],
             ["--input_lengths", "2:1", "--qat"],
-            ["--input_lengths", "2:1", "--num_workers", "0"],
             ["--validation_3s", "--qat"],
         ],
     )

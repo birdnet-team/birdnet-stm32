@@ -27,7 +27,7 @@ from birdnet_edge.data.feeder import (  # noqa: F401  (ClassCappedPasses is re-e
     gather,
     sample_stream,
 )
-from birdnet_edge.data.worker import _init_worker, _process_file, set_arena
+from birdnet_edge.data.worker import _init_worker, _process_file
 
 
 def mixup_batch(
@@ -369,8 +369,7 @@ def load_dataset(
                 n_cells += reservoir_high  # chunks that wait for a batch of their length
             arena = [np.empty((n_cells, *shape), dtype) for shape, dtype in layout]
             cells = CellPool(n_cells)
-            set_arena(arena)
-            stream = sample_stream(**stream_kwargs, cells=cells, report=_report)
+            stream = sample_stream(**stream_kwargs, cells=cells, arena=arena, report=_report)
             try:
                 while True:
                     index = [next(stream) for _ in range(batch_size)]

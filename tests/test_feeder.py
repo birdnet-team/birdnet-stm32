@@ -214,6 +214,39 @@ def test_a_resumed_run_with_input_lengths_draws_the_same_files(tmp_path, monkeyp
     assert orders[1][:80] == orders[0][4 * 22 :][:80]
 
 
+@pytest.mark.parametrize("lengths", [False, True])
+def test_two_loaders_in_one_process_keep_their_own_settings(tmp_path, lengths):
+    """Without workers, training goes on with its own files, chunk length and arena while validation runs."""
+    from birdnet_edge.training.input_lengths import InputLength
+
+    paths = _numbered_files(tmp_path)
+    options = {"batch_size": 4, "num_workers": 0, "sample_rate": SR, "mixup_alpha": 0.0, "seed": 7}
+    more = {"class_draw": {"cap": 8}}  # 4 batches per pass, each pass with other files of the large class
+    if lengths:
+        more["input_lengths"] = [InputLength(1.0, SR, 1.0, [0.0])]
+
+    def files(validate):
+        random.seed(0)
+        training = iter(load_dataset(paths, ["large", "small"], chunk_duration=CD, **more, **options))
+        numbers = []
+        for step in range(20):
+            x, y = next(training)
+            assert x.shape == (4, SR, 1)
+            numbers.append([round(float(v) * 1000) for v in x[:, 1, 0]])
+            np.testing.assert_array_equal(y.numpy().argmax(axis=1), np.array(numbers[-1]) > 40)
+            if validate and step % 4 == 3:
+                validation = load_dataset(paths, ["small", "large", "other"], chunk_duration=CD / 2, **options)
+                for x, y in validation.take(4):
+                    assert x.shape == (4, SR // 2, 1) and y.shape == (4, 3)
+        return np.array(numbers).reshape(5, -1)
+
+    alone, beside = files(validate=False), files(validate=True)
+    if not lengths:  # the order within a pass depends on when validation draws from the shared random state
+        alone, beside = np.sort(alone, axis=1), np.sort(beside, axis=1)
+        assert set(alone.ravel()) == set(range(1, 49))
+    np.testing.assert_array_equal(beside, alone)
+
+
 def _first_draw(_):
     time.sleep(0.05)
     return os.getpid(), float(np.random.uniform())

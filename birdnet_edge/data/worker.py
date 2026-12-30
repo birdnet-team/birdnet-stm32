@@ -8,6 +8,7 @@ small single-threaded process instead of a fork of the TensorFlow trainer.
 import contextlib
 import multiprocessing
 import signal
+import threading
 from multiprocessing import shared_memory
 from pathlib import Path
 
@@ -59,10 +60,26 @@ def arena_bytes(n_cells: int, layout) -> int:
     )
 
 
-def set_arena(columns: list[np.ndarray]) -> None:
-    """Point ``_process_into`` at ``columns`` (the in-process loader's own arena)."""
-    global _arena  # noqa: PLW0603
-    _arena = columns
+class InProcessWorker:
+    """Runs the worker functions in this process, with the settings and the arena of one loader.
+
+    The settings are module globals, as a pool's worker serves one loader. In one process, the training and the
+    validation loader take turns and may run in two threads, so every call sets its own under a lock.
+    """
+
+    _lock = threading.Lock()
+
+    def __init__(self, cfg: dict, arena: list[np.ndarray]):
+        with self._lock:
+            _init_worker(cfg)
+            self._state = _worker_cfg, _teacher, _aux, arena
+
+    def __call__(self, function, *args):
+        """``function(*args)``, where ``function`` is :func:`_process_into` or :func:`_process_length_into`."""
+        global _worker_cfg, _teacher, _aux, _arena  # noqa: PLW0603
+        with self._lock:
+            _worker_cfg, _teacher, _aux, _arena = self._state
+            return function(*args)
 
 
 # A recording may be this much shorter than an input length (rounding of cuts and resampling).
@@ -118,8 +135,6 @@ def _init_worker(cfg: dict) -> None:
     """
     # Only set signal handler in actual child processes (not the main thread
     # fallback used by num_workers=0).
-    import threading
-
     if threading.current_thread() is threading.main_thread():
         with contextlib.suppress(ValueError):
             signal.signal(signal.SIGINT, signal.SIG_IGN)
