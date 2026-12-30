@@ -349,6 +349,9 @@ def train_model(
     print(f"LR schedule: {warmup_epochs:g} warmup epoch(s) -> cosine decay over {epochs} epochs.")
 
     opt = _build_optimizer(optimizer, lr_schedule, weight_decay, gradient_clip_norm)
+    learned = [v for layer in model.layers for v in getattr(layer, "spread_parameters", []) if v.trainable]
+    if learned:  # they are 0 at the mel spacing, so weight decay would pull the bands back to it
+        opt.exclude_from_weight_decay(var_list=learned)
 
     from birdnet_edge.training.embedding_gain import EmbeddingGainMonitor, cap_embedding_gain
 

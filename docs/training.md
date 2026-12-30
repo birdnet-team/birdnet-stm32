@@ -37,6 +37,7 @@ Training writes these files next to the checkpoint:
 | `my_model_last_optimizer.npz` | Optimizer state of the last epoch, for `--resume` |
 | `my_model_train_state.json` | Epoch counter for `--resume` |
 | `my_model_train_options.json` | All options of the run |
+| `my_model_filterbank.json` | Center and bandwidth of every band per epoch, with `--learned_filterbank` |
 
 ## Release pipeline
 
@@ -81,7 +82,7 @@ python -m birdnet_edge convert \
 ## Audio frontend
 
 The model takes the peak-normalized waveform and computes its spectrogram with a
-fixed Gabor filterbank. Learned are the smoothing, the band mix and the
+Gabor filterbank. Learned are the smoothing, the band mix and the
 compression, a piecewise-linear curve. The whole pipeline is one model; see
 [Audio Frontend](dev/audio-frontends.md).
 
@@ -89,6 +90,38 @@ compression, a piecewise-linear curve. The whole pipeline is one model; see
     A model for the STM32N6 needs a `--chunk_duration` with
     [fewer than 65,536 samples](platforms/stm32n6/limits.md#summary), about
     2.7 s at 24 kHz. 2.5 s is the tested setting.
+
+### Learned filterbank
+
+By default the filters stay as they are designed: Gabor pairs spaced on the mel
+scale from 150 Hz to the Nyquist frequency. `--learned_filterbank` trains where
+each filter sits and how wide it is.
+
+- The filters stay Gabor pairs of the same length. A model has the same
+  structure, size and cost with and without the option.
+- The bands keep their order and their range. The bandwidth of a band changes by
+  at most a factor of 3.
+- The run starts at the mel spacing. A band that moves takes the gain that belongs
+  to its new frequency.
+- Weight decay does not apply to the spread. It would pull the bands back to the
+  mel spacing.
+
+After every epoch the log has the number of bands per frequency range and how far
+the bands have moved, in units of the distance between neighboring mel bands:
+
+```text
+[filterbank] epoch=3 bands 0-500 Hz: 12, 500-1000 Hz: 16, 1000-2000 Hz: 25, 2000-4000 Hz: 30, 4000-8000 Hz: 31, 8000-12000 Hz: 14; moved by 3.07 bands (median), 7.26 at most
+```
+
+`<checkpoint>_filterbank.json` has the centers and bandwidths in Hz for the mel
+spacing (`mel`) and for every epoch (`epochs`).
+
+A checkpoint holds the trained filters as plain numbers next to the spread they were
+computed from. `evaluate`, `convert`, `equalize`, `finetune-head`, `--qat` and
+`--linear_probe` use the plain filters and do not change them. `--resume` needs the
+option again. With `--init_checkpoint` the option trains the spread of that model
+further, or starts it at the mel spacing if the model has none; without the option
+the filters stay as they are in the checkpoint.
 
 ## Model architecture
 
@@ -320,6 +353,7 @@ How it works:
 - Activation ranges are calibrated on the converter's calibration set
   (`--qat_calibration_samples`, default 1,024) and recalibrated after every
   epoch (`--qat_range_refresh`, on by default).
+- The filterbank does not train, also after `--learned_filterbank`.
 - Kernels are quantized per channel and activations per tensor, as in the
   converted model. BatchNorm layers are frozen.
 - A frozen copy of the starting checkpoint is the teacher. The loss adds a
@@ -438,6 +472,7 @@ device. See
 | `--distill_from` | None | A trained `.keras` model to distil from online: frozen, run on every training batch; float training only |
 | `--distill_weight` | 1.0 with `--distill_from` | Weight of the Bernoulli KL to the `--distill_from` model's class probabilities |
 | `--crop_policy` | teacher with `--teacher_cache`, else energy | How training chunks are chosen: `energy` or `teacher` (needs `--teacher_cache`) |
+| `--learned_filterbank` | False | Train the center frequency and the bandwidth of every filter of the frontend, from the mel spacing; see [Learned filterbank](#learned-filterbank) |
 | `--dropout` | 0.5 | Dropout rate before classifier head |
 | `--drop_connect` | 0.2 | Stochastic-depth rate of the EfficientNet backbones' last block, rising linearly from 0 at the first |
 | `--optimizer` | adam | `adam`, `sgd`, or `adamw` |

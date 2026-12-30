@@ -87,6 +87,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `train --non_bird_classes` writes. `select-classes` always keeps them. Without the
   mark it goes by the labels, where an animal with a common name of its own looks like a
   bird.
+- `train --learned_filterbank`: trains the center frequency and the bandwidth of every
+  filter of the frontend, from the mel spacing. The model has the same size and cost
+  as with fixed filters. The bands per frequency range are printed, and their centers
+  and bandwidths written to a JSON file, after every epoch. See
+  [Learned filterbank](docs/training.md#learned-filterbank).
 - `train --audio_rounding`: rounds a share of the training inputs to the 8-bit grid
   of the converted model's input, optionally with weak noise before the rounding.
 

@@ -39,6 +39,8 @@ class ModelConfig:
         b0_blocks: The backbone's stage table when it is not the backbone's own (expand,
             kernel, repeats, channels, first stride per stage); empty for the default table.
         dropout_rate: Dropout rate before classifier head.
+        learned_filterbank: Whether the frontend's filters have a learned frequency spread. The checkpoint holds
+            them as plain taps, so such a model is evaluated and converted like any other.
         num_classes: Number of output classes.
         class_names: Ordered list of class label strings.
         class_is_bird: Whether each class is a bird; ``select-classes`` always keeps the others. Empty when it
@@ -59,6 +61,7 @@ class ModelConfig:
     backbone: str = "efficientnet_b0_n6"
     b0_blocks: list[list[int]] = field(default_factory=list)
     dropout_rate: float = 0.5
+    learned_filterbank: bool = False
 
     # Classes
     num_classes: int = 0

@@ -338,6 +338,16 @@ def get_args() -> argparse.Namespace:
         ),
     )
 
+    parser.add_argument(
+        "--learned_filterbank",
+        action="store_true",
+        default=False,
+        help=(
+            "Train the center frequency and the bandwidth of every filter of the frontend, from the mel spacing. The "
+            "saved model has plain filters of the same size and cost. Float training only (default: fixed filters)"
+        ),
+    )
+
     # -- Augmentation ---------------------------------------------------------
     parser.add_argument("--no_spec_augment", action="store_true", default=False, help="Disable SpecAugment")
     parser.add_argument("--freq_mask_max", type=int, default=8, help="Max frequency mask width (bins)")
@@ -730,7 +740,7 @@ def get_args() -> argparse.Namespace:
     has_gpu = bool(tf.config.list_physical_devices("GPU"))
     args.mixed_precision = args.jit_compile = float_training and has_gpu
 
-    for name in ("input_lengths", "audio_rounding", "validation_3s"):
+    for name in ("input_lengths", "audio_rounding", "validation_3s", "learned_filterbank"):
         if getattr(args, name) and not float_training:
             parser.error(f"--{name} applies to float training only (not --qat or --linear_probe)")
     if args.input_lengths:
@@ -835,6 +845,12 @@ def main():
             args.resume = False
         else:
             initial_epoch = point.epoch
+            options_path = os.path.splitext(args.checkpoint_path)[0] + "_train_options.json"
+            if os.path.isfile(options_path):
+                with open(options_path) as f:
+                    learned = json.load(f).get("learned_filterbank", False)
+                if learned != args.learned_filterbank:
+                    raise SystemExit(f"The run was started {'with' if learned else 'without'} --learned_filterbank")
             print(f"[resume] The loader first draws, without reading, the files of {initial_epoch} finished epochs.")
     elif os.path.exists(args.checkpoint_path) or os.path.exists(last_path):
         raise SystemExit(
@@ -997,6 +1013,12 @@ def main():
 
     # Build model
     print("Building model...")
+    learned_filterbank = args.learned_filterbank
+    if args.init_checkpoint and not learned_filterbank:
+        from birdnet_edge.models.runners import has_learned_filterbank
+
+        # The filters of a checkpoint keep their learned spread, which then does not train further.
+        learned_filterbank = has_learned_filterbank(args.init_checkpoint)
     model = build_model(
         num_mels=args.num_mels,
         spec_width=args.spec_width,
@@ -1008,6 +1030,7 @@ def main():
         embeddings_size=args.embeddings_size,
         dropout_rate=args.dropout,
         drop_connect=args.drop_connect,
+        learned_filterbank=learned_filterbank,
     )
     # Per-layer MACs and N6 compatibility, rather than a plain Keras summary:
     # on this target the MAC budget and op support decide whether the model is
@@ -1052,6 +1075,7 @@ def main():
         class_names=classes,
         class_is_bird=is_bird,
         dropout_rate=args.dropout,
+        learned_filterbank=learned_filterbank,
     )
     if args.init_checkpoint:
         from birdnet_edge.models.runners import load_keras_model
@@ -1063,9 +1087,13 @@ def main():
                 raise SystemExit(
                     f"--init_checkpoint {key}={getattr(got, key)!r} but the flags say {getattr(want, key)!r}"
                 )
-        if start.count_params() != model.count_params():
+        # A learned spread that the checkpoint does not have starts at 0.
+        added = {} if got.learned_filterbank else {id(v): v.numpy() for v in want.spread_weights}
+        if start.count_params() + sum(v.size for v in added.values()) != model.count_params():
             raise SystemExit("--init_checkpoint does not match the architecture flags")
-        model.set_weights(start.get_weights())  # the built model has the dropout rates and the precision of this run
+        # The built model has the dropout rates and the precision of this run.
+        weights = iter(start.get_weights())
+        model.set_weights([added[id(v)] if id(v) in added else next(weights) for v in model.weights])
         print(f"Starting from {args.init_checkpoint} (epoch 0)")
     elif not args.resume:
         # The low exposure must span +-1 per band before training: the clamps
@@ -1103,6 +1131,12 @@ def main():
             batch_size=args.batch_size,
         )
     )
+
+    if args.learned_filterbank:
+        from birdnet_edge.training.filterbank_report import FilterbankReport
+
+        report_path = os.path.splitext(args.checkpoint_path)[0] + "_filterbank.json"
+        extra_callbacks.append(FilterbankReport(report_path, initial_epoch))
 
     if args.validation_3s:
         extra_callbacks.append(
@@ -1213,7 +1247,12 @@ def main():
             m.get_layer("audio_frontend").train_spec_augment = (args.freq_mask_max, args.time_mask_max)
             print(f"SpecAugment on the frontend output (freq <= {args.freq_mask_max}, time <= {args.time_mask_max})")
 
-    _arm_spec_augment(model)
+    def _prepare(m: tf.keras.Model) -> None:
+        _arm_spec_augment(m)
+        if args.learned_filterbank:
+            m.get_layer("audio_frontend").learn_filterbank()
+
+    _prepare(model)
 
     # Train
     print("Starting training...")
@@ -1233,7 +1272,7 @@ def main():
             gradient_clip_norm=args.grad_clip,
             embedding_gain_cap=args.embedding_gain_cap,
             resume=args.resume,
-            prepare_model=_arm_spec_augment,
+            prepare_model=_prepare,
             extra_callbacks=extra_callbacks,
             # A run from --init_checkpoint starts near a trained model: its first
             # epoch, still at warm-up learning rates, validates high, and the
