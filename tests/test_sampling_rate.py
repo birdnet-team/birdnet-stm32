@@ -68,6 +68,15 @@ class TestKerasModel:
         assert np.ptp(got, axis=0).max() > 0.1
 
     @pytest.mark.parametrize("rate", OTHER_RATES)
+    def test_a_model_with_another_hop(self, rate):
+        """464 samples, which is 426.3 at 22,050 Hz: the frames repeat after 10."""
+        m = model_at(spec_width=128, rate=RATE)
+        assert m.get_layer("audio_frontend").geom.hop == 464
+        x, resampled = pair(2.5, rate)
+        other = at_sampling_rate(m, rate)
+        np.testing.assert_allclose(other(x, training=False), m(resampled, training=False), atol=2e-3)
+
+    @pytest.mark.parametrize("rate", OTHER_RATES)
     def test_the_spectrogram_stays_in_time_over_10_s(self, model, rate):
         x, resampled = pair(10, rate, 1)
         frontend = at_sampling_rate(model, rate).get_layer("audio_frontend")

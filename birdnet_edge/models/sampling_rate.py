@@ -23,8 +23,9 @@ from scipy.signal import firwin
 
 from birdnet_edge.models.frontend import EXPOSURE_GAIN, AudioFrontendLayer
 
-# Most frames before the frame times are a whole number of samples again.
-MAX_GROUP = 5
+# Most frames before the frame times are a whole number of samples again. A hop is a multiple of 16 samples, so every
+# model for 24 kHz fits 16, 22.05, 32, 44.1 and 48 kHz within 10; the default hop of 128 samples needs at most 5.
+MAX_GROUP = 10
 # scipy.signal.resample_poly's filter: a Kaiser window over this many samples of the lower rate to each side.
 RESAMPLING_REACH = 10
 RESAMPLING_BETA = 5.0
@@ -81,7 +82,7 @@ class ResampledFrontend(AudioFrontendLayer):
         if hop.denominator > MAX_GROUP:
             raise ValueError(
                 f"The frames of a model for {self.sample_rate} Hz have no equivalent at {self.input_rate} Hz; use a "
-                "multiple of 75 or 125 Hz for a model trained at 24,000 Hz"
+                "multiple of 75 or 125 Hz for a model with the default sampling rate and frames"
             )
         # (first input sample, input samples) of every partial filterbank of every frame of a group.
         self._reach = [None] * count * hop.denominator
