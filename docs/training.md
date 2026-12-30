@@ -99,8 +99,8 @@ each filter sits and how wide it is.
 
 - The filters stay Gabor pairs of the same length. A model has the same
   structure, size and cost with and without the option.
-- The bands keep their order and their range. The bandwidth of a band changes by
-  at most a factor of 3.
+- The bands keep their order and their range. The bandwidth of a band stays
+  above what the filter length can resolve.
 - The run starts at the mel spacing. A band that moves takes the gain that belongs
   to its new frequency.
 - Weight decay does not apply to the spread. It would pull the bands back to the
