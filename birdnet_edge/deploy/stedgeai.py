@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 from birdnet_edge.deploy.config import DeployConfig
+from birdnet_edge.detection import input_samples
 
 # ANSI color helpers (disabled when stdout is not a terminal)
 _USE_COLOR = hasattr(sys.stdout, "isatty") and sys.stdout.isatty()
@@ -85,6 +86,29 @@ def neural_art_options(stedgeai_path: str) -> list[str]:
     if core_version(stedgeai_path) >= (4, 0, 0):
         options.append("--enable-epoch-controller")
     return options
+
+
+# The STM32N6 transfers the model's input with a 16-bit element count.
+MAX_INPUT_SAMPLES = 65_535
+
+
+def check_input_length(model_path: str) -> None:
+    """Refuse a model whose input the STM32N6 cannot take.
+
+    Raises:
+        SystemExit: The input has 65,536 samples or more, or no fixed length.
+    """
+    samples = input_samples(model_path)
+    if samples is None:
+        problem = "takes any input length, and the STM32N6 needs a fixed one"
+    elif samples > MAX_INPUT_SAMPLES:
+        problem = f"takes {samples:,} samples, and the STM32N6 takes fewer than 65,536"
+    else:
+        return
+    raise SystemExit(
+        f"Error: {os.path.basename(model_path)} {problem}. Use the _INT8_2.5s.tflite file of the model, or convert it "
+        "with --chunk_duration 2.5"
+    )
 
 
 def generate(cfg: DeployConfig, *, dry_run: bool = False):
@@ -198,6 +222,8 @@ def deploy_full(
             print(f"{_red('[deploy]')} N6 loader config not found: {cfg.n6_loader_config}")
             sys.exit(1)
 
+    if os.path.isfile(cfg.model_path):
+        check_input_length(cfg.model_path)
     generate(cfg, dry_run=dry_run)
     load_to_target(cfg, dry_run=dry_run)
 

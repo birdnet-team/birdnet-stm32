@@ -1,11 +1,13 @@
 """CLI entry point for standalone on-board inference tests."""
 
 import argparse
+import contextlib
 import importlib.util
 import os
 
 from birdnet_edge.deploy.board_test import BoardTestConfig, run_board_test
 from birdnet_edge.deploy.config import resolve_deploy_config
+from birdnet_edge.detection import sibling
 
 
 def get_args() -> argparse.Namespace:
@@ -27,7 +29,7 @@ def get_args() -> argparse.Namespace:
         "--model_config",
         type=str,
         default="",
-        help="Path to _model_config.json (required)",
+        help="Path to _model_config.json (default: the one next to the model)",
     )
     parser.add_argument("--labels", type=str, default="", help="Path to _labels.txt")
     parser.add_argument(
@@ -97,26 +99,14 @@ def main():
         cli_overrides["model_path"] = args.model_path
     deploy_cfg = resolve_deploy_config(cli_args=cli_overrides, config_path=args.config)
 
-    # Resolve model config path
-    model_config = args.model_config
-    if not model_config:
-        root, _ = os.path.splitext(deploy_cfg.model_path)
-        root = root.replace("_quantized", "")
-        candidate = root + "_model_config.json"
-        if os.path.isfile(candidate):
-            model_config = candidate
+    model_config, labels_path = args.model_config, args.labels
+    with contextlib.suppress(FileNotFoundError):
+        model_config = model_config or str(sibling(deploy_cfg.model_path, "_model_config.json"))
     if not model_config or not os.path.isfile(model_config):
         print("[ERROR] Model config not found. Supply --model_config path.")
         raise SystemExit(1)
-
-    # Resolve labels path
-    labels_path = args.labels
-    if not labels_path:
-        root, _ = os.path.splitext(deploy_cfg.model_path)
-        root = root.replace("_quantized", "")
-        candidate = root + "_labels.txt"
-        if os.path.isfile(candidate):
-            labels_path = candidate
+    with contextlib.suppress(FileNotFoundError):
+        labels_path = labels_path or str(sibling(deploy_cfg.model_path, "_labels.txt"))
 
     board_cfg = BoardTestConfig(
         deploy_cfg=deploy_cfg,

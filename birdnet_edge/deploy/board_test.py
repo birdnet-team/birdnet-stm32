@@ -34,7 +34,7 @@ import numpy as np
 import serial
 
 from birdnet_edge.deploy.config import DeployConfig
-from birdnet_edge.deploy.stedgeai import generate
+from birdnet_edge.deploy.stedgeai import check_input_length, generate
 
 log = logging.getLogger(__name__)
 
@@ -872,6 +872,7 @@ def run_board_test(cfg: BoardTestConfig) -> dict:
         print(f"[ERROR] n6_loader config not found: {deploy.n6_loader_config}")
         sys.exit(1)
 
+    check_input_length(deploy.model_path)
     model_cfg = load_model_config(cfg.model_config_path)
     labels = load_labels(cfg.labels_path) if cfg.labels_path else []
     num_classes = len(labels) if labels else model_cfg.get("num_classes", 1000)
