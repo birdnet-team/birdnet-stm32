@@ -171,7 +171,10 @@ The parser produces a dictionary:
     "total": 8,
     "errors": 0,
     "benchmark": {
-        "avg_read_ms": 72, "avg_prep_ms": 0, "avg_npu_ms": 13, "avg_total_ms": 85,
+        "avg_read_ms": 72,
+        "avg_prep_ms": 0,
+        "avg_npu_ms": 13,
+        "avg_total_ms": 85,
     },
 }
 ```

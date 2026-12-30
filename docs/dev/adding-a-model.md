@@ -59,10 +59,15 @@ from birdnet_edge.models.builder import build_model
 from birdnet_edge.models.profiler import profile_model, check_n6_compatibility
 
 model = build_model(
-    num_mels=128, spec_width=448, sample_rate=24000, chunk_duration=2.5,
-    embeddings_size=1280, num_classes=100, backbone="your_backbone",
+    num_mels=128,
+    spec_width=448,
+    sample_rate=24000,
+    chunk_duration=2.5,
+    embeddings_size=1280,
+    num_classes=100,
+    backbone="your_backbone",
 )
-profile_model(model)       # Per-layer MACs, params, activation memory
+profile_model(model)  # Per-layer MACs, params, activation memory
 check_n6_compatibility(model)  # Flags unsupported ops
 ```
 
