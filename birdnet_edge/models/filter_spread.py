@@ -16,6 +16,7 @@ With ``gaps`` and ``widths`` at 0 the filters are those of the fixed filterbank.
 
 from __future__ import annotations
 
+import math
 from typing import NamedTuple
 
 import numpy as np
@@ -24,8 +25,10 @@ import tensorflow as tf
 from birdnet_edge.audio.mel import mel_frequencies
 
 # Scale of the parameters. An Adam step moves a parameter by about the learning rate, so this is a factor on the
-# learning rate of the spread.
+# learning rate of the spread. It is part of what the parameters mean and the same for every model; a long run lowers
+# the learning rate instead (:func:`rate_factor`).
 STEP = 3.0
+STEP_RUN = 58_680  # training steps of the runs that STEP was set with
 WIDTH_RANGE = 2.0  # log of the largest change of a bandwidth's distance to the limit: a factor of 7.4
 RANGES_HZ = (0, 500, 1000, 2000, 4000, 8000)  # lower edges of the frequency ranges in the summary
 
@@ -35,6 +38,14 @@ class Spread(NamedTuple):
 
     centers: np.ndarray
     bandwidths: np.ndarray
+
+
+def rate_factor(steps: int) -> float:
+    """Factor on the learning rate of the spread in a run of ``steps`` training steps, at most 1.
+
+    The random part of the movement grows with the square root of the steps, so the factor falls with it.
+    """
+    return min(1.0, math.sqrt(STEP_RUN / max(1, steps)))
 
 
 class FilterSpread:

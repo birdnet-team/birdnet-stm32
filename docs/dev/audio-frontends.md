@@ -60,13 +60,18 @@ which gives the fixed filterbank within float32 rounding.
   (89.5 Hz for 256 taps at 24 kHz). `limit` is the bandwidth at a sigma of 1/4.5 of
   the kernel (67.1 Hz). No band reaches it: the distance to it changes by a factor
   between 1/7.4 and 7.4, so closely spaced bands go down to 70.2 Hz. A narrow band
-  keeps a gradient for its width, unlike with a hard limit.
+  keeps a gradient for its width, unlike with a hard limit. The gradient fades as the
+  parameter grows and is 0 in float32 from about ±6.
 - Every filter has unit energy times a gain. The gain is interpolated from
   `spread_gains` at the center of the band, without a gradient, so a band that moves
   stays near the level that the clamp at ±1 is set for.
 - The factor 3 on both parameters acts as a factor on their learning rate, because
-  the step of Adam does not depend on the size of the gradient. It was set for runs
-  of about 60,000 steps at a learning rate of 1.2e-3.
+  the step of Adam does not depend on the size of the gradient. It was set in runs
+  of 58,680 steps at a learning rate of 1.2e-3. The random part of the movement grows
+  with the square root of the steps, so a longer run trains the two parameters at
+  `sqrt(58,680 / steps)` times the learning rate, with the steps of all planned
+  epochs. This factor is in the optimizer: the parameters mean the same in every
+  checkpoint, and a run resumed with more epochs only takes smaller steps.
 
 `AudioFrontendLayer.learn_filterbank()` starts the training of the spread; `train`
 calls it after the filterbank is normalized. From then on every call computes the

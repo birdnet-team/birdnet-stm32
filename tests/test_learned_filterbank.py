@@ -70,6 +70,43 @@ def test_weight_decay_does_not_pull_the_bands_back(tmp_path, mixed_precision):
     assert np.abs(m.get_layer("pred").kernel.numpy()).sum() < 0.99 * np.abs(stem).sum()
 
 
+@pytest.mark.parametrize("optimizer", ["adam", "adamw", "sgd"])
+def test_a_long_run_moves_the_bands_in_smaller_steps(tmp_path, mixed_precision, monkeypatch, optimizer):
+    """A run of four times the steps of the reference halves the step of the spread and of nothing else."""
+    from birdnet_edge.models import filter_spread
+
+    assert filter_spread.rate_factor(7_000_000) == pytest.approx(0.09156, rel=1e-3)
+    assert filter_spread.rate_factor(58_680) == filter_spread.rate_factor(100) == 1.0
+
+    def one_step(reference):
+        monkeypatch.setattr(filter_spread, "STEP_RUN", reference)
+        m = frontend_model()
+        before = [v.numpy() for v in m.trainable_variables]
+        fit(
+            m,
+            tmp_path / f"{reference}.keras",
+            steps_per_epoch=1,
+            epochs=4,
+            extra_callbacks=[Stop()],
+            optimizer=optimizer,
+        )
+        spread = {id(v) for v in m.get_layer("audio_frontend").spread_parameters}
+        rest = [v.numpy() for v in m.trainable_variables if id(v) not in spread]
+        assert len(rest) == len(before)
+        return [v.numpy() for v in m.get_layer("audio_frontend").spread_parameters], rest
+
+    class Stop(tf.keras.callbacks.Callback):
+        def on_epoch_end(self, epoch, logs=None):
+            self.model.stop_training = True
+
+    (full, rest), (half, same) = one_step(4), one_step(1)
+    for a, b in zip(full, half, strict=True):
+        assert np.any(a)
+        np.testing.assert_allclose(b, a / 2, rtol=1e-3, atol=1e-7)
+    for a, b in zip(rest, same, strict=True):
+        np.testing.assert_allclose(a, b, atol=1e-6)
+
+
 @pytest.mark.parametrize("seconds", [1.5, 5])
 def test_it_trains_in_mixed_precision_with_xla_at_other_lengths(tmp_path, mixed_precision, seconds):
     m = frontend_model()

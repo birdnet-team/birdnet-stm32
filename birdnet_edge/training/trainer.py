@@ -11,6 +11,7 @@ from typing import NamedTuple
 import numpy as np
 import tensorflow as tf
 
+from birdnet_edge.models.filter_spread import rate_factor
 from birdnet_edge.training.masked_loss import ClippedAUC
 
 VALID_OPTIMIZERS = ("adam", "sgd", "adamw")
@@ -123,6 +124,21 @@ def _build_optimizer(
     if name == "adamw":
         return tf.keras.optimizers.AdamW(learning_rate=learning_rate, weight_decay=weight_decay, **clip_kw)
     raise ValueError(f"Invalid optimizer: '{name}'. Valid options: {VALID_OPTIMIZERS}")
+
+
+def _scale_learning_rate(optimizer: tf.keras.optimizers.Optimizer, variables: list, factor: float) -> None:
+    """Train ``variables`` at ``factor`` times the learning rate of the others.
+
+    It wraps the update of this optimizer object, so its class, its state and a saved model stay those of the plain
+    optimizer. Scaling the gradients would do nothing: the step of Adam does not depend on their size.
+    """
+    keys, update = {optimizer._var_key(v) for v in variables}, optimizer.update_step  # noqa: SLF001
+
+    def update_step(gradient, variable, learning_rate):
+        slow = optimizer._var_key(variable) in keys  # noqa: SLF001
+        update(gradient, variable, learning_rate * factor if slow else learning_rate)
+
+    optimizer.update_step = update_step
 
 
 def load_for_resume(checkpoint_path: str) -> tf.keras.Model:
@@ -352,6 +368,9 @@ def train_model(
     learned = [v for layer in model.layers for v in getattr(layer, "spread_parameters", []) if v.trainable]
     if learned:  # they are 0 at the mel spacing, so weight decay would pull the bands back to it
         opt.exclude_from_weight_decay(var_list=learned)
+        factor = rate_factor(epochs * steps_per_epoch)
+        _scale_learning_rate(opt, learned, factor)
+        print(f"Learned filterbank: {factor:.3g} times the learning rate over {epochs * steps_per_epoch:,} steps")
 
     from birdnet_edge.training.embedding_gain import EmbeddingGainMonitor, cap_embedding_gain
 

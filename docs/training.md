@@ -103,6 +103,8 @@ each filter sits and how wide it is.
   above what the filter length can resolve.
 - The run starts at the mel spacing. A band that moves takes the gain that belongs
   to its new frequency.
+- A run of more than 58,680 steps trains the spread at a lower learning rate, by the
+  square root of the ratio, so that the bands do not wander further in a longer run.
 - Weight decay does not apply to the spread. It would pull the bands back to the
   mel spacing.
 
