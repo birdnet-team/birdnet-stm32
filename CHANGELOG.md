@@ -177,6 +177,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The firmware skips a file when the SD card is not ready again 1 s after a read. It
   waited without a limit, so a card that was pulled out stopped the board. This change is
   untested on a board.
+- `board-test` removes the files it added to the ST project, also those of an earlier run
+  that was killed. The next run took them for files of the project.
 - `select-classes` keeps every output whose label repeats one name, such as
   `Cicada barbara_Cicada barbara`.
 

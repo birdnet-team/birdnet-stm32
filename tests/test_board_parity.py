@@ -8,12 +8,15 @@ import numpy as np
 import pytest
 
 from birdnet_edge.deploy.board_test import (
+    HAL_SD_COMMENTED,
     _backup,
     _restore,
     compare_board_host,
     firmware_top_k,
     load_truth,
     parse_serial_output,
+    patch_project,
+    restore_project,
 )
 
 LABELS = ["a", "b", "c", "d"]
@@ -130,6 +133,31 @@ def test_the_original_survives_a_killed_run(tmp_path):
         path.write_text("patched")
     _restore(backup)
     assert path.read_text() == "original" and not backup.exists()
+
+
+def test_a_run_after_a_killed_one_restores_the_whole_project(tmp_path):
+    """Files the board test adds, SD headers included, are gone after the next run; the project's own are as before."""
+    project = tmp_path / "project"
+    hal = project / "Drivers" / "STM32N6xx_HAL_Driver"
+    files = {
+        project / "Core" / "Src" / "main.c": "original",
+        project / "Core" / "Inc" / "app_config.h": "original",
+        project / "Core" / "Inc" / "stm32n6xx_hal_conf.h": HAL_SD_COMMENTED,
+        project / "armgcc" / "Makefile": "OBJECTS = $(C_SOURCES:.c=.o)\n",
+        hal / "Src" / "stm32n6xx_ll_sdmmc.c": "original",
+        hal / "Inc" / "stm32n6xx_ll_sdmmc.h": "original",
+        project / "Drivers" / "BSP" / "STM32N6570-DK" / "stm32n6570_discovery.c": "original",
+    }
+    for path, text in files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    model = {"sample_rate": 24000, "chunk_duration": 2.5, "num_mels": 128, "spec_width": 448}
+    for _ in range(3):  # the first two runs are killed before they restore the project
+        backups = patch_project(project, model, 4, LABELS)
+        assert (project / "Core" / "Src" / "wav_reader.c").exists() and (hal / "Inc" / "stm32n6xx_hal_sd.h").exists()
+        assert (hal / "Inc" / "stm32n6xx_ll_sdmmc.h").read_text() == "original"  # the HAL keeps its own header
+    restore_project(backups)
+    assert {p: p.read_text() for p in project.rglob("*") if p.is_file()} == files
 
 
 def test_load_truth_reads_the_sd_card_manifest(tmp_path):

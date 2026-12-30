@@ -165,26 +165,37 @@ def _resolve_project_path(cfg: DeployConfig) -> Path:
     return Path(n6cfg["project_path"])
 
 
-def _backup(path: Path) -> Path:
-    """Create a .bak copy of *path* if it exists.  Returns the backup path.
+def _added_marker(path: Path) -> Path:
+    """The empty file that says the board test added *path* to the project, so there is no original of it."""
+    return path.with_suffix(path.suffix + ".added")
 
-    A .bak file that is already there is the original from a run that was killed before it restored the project, and
-    *path* is a patched file: the backup stays.
+
+def _backup(path: Path) -> Path:
+    """Create a .bak copy of *path*, or an .added marker when it does not exist.  Returns the backup path.
+
+    A .bak file or a marker that is already there is from a run that was killed before it restored the project, and
+    *path* is a patched or an added file: both stay as they are.
     """
     bak = path.with_suffix(path.suffix + ".bak")
-    if path.exists() and not bak.exists():
-        shutil.copy2(path, bak)
+    if not bak.exists() and not _added_marker(path).exists():
+        if path.exists():
+            # Under another name first: a run killed during the copy must not leave half an original.
+            partial = path.with_suffix(path.suffix + ".partial")
+            shutil.copy2(path, partial)
+            partial.replace(bak)
+        else:
+            _added_marker(path).touch()
     return bak
 
 
 def _restore(bak: Path) -> None:
-    """Restore original from a .bak file and remove the backup."""
+    """Restore the original from its .bak file, or remove the file that the board test added."""
     orig = Path(str(bak).removesuffix(".bak"))
     if bak.exists():
         shutil.move(str(bak), str(orig))
-    elif orig.exists():
-        # New file we added — remove it.
-        orig.unlink()
+    elif _added_marker(orig).exists():
+        orig.unlink(missing_ok=True)
+        _added_marker(orig).unlink()
 
 
 def generated_network_name(network_c: Path) -> str:
@@ -279,7 +290,7 @@ def _patch_into(
         shutil.copy2(fw / "Drivers" / "HAL_SD" / name, dst)
     for name in ("stm32n6xx_hal_sd.h", "stm32n6xx_hal_sd_ex.h", "stm32n6xx_ll_sdmmc.h", "stm32n6xx_ll_dlyb.h"):
         dst = hal_inc / name
-        if dst.exists():
+        if dst.exists() and not _added_marker(dst).exists():
             # A HAL that ships the SD headers (ST Edge AI Core 4.0) keeps its own: they match its device
             # header (the delay block's registers were renamed), and ours would not compile against it.
             continue
@@ -394,8 +405,8 @@ def restore_project(backups: list[Path]) -> None:
     For each entry in *backups*:
     - If it is a directory (FatFs), remove it entirely.
     - If it is a ``.bak`` path and the .bak exists, move it back over the original.
-    - If it is a ``.bak`` path but no .bak was created (file was new), delete
-      the original that we copied in.
+    - If an ``.added`` marker stands in for the .bak (the file was new), delete
+      the file that we copied in.
     """
     for entry in reversed(backups):
         if entry.is_dir() and entry.suffix != ".bak":

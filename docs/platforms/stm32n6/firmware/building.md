@@ -113,7 +113,9 @@ It also:
 
 !!! warning "Every patched file is backed up"
     Before modifying any NPU_Validation file, the orchestrator creates a `.bak`
-    copy. After the run completes or fails, all backups are restored.
+    copy, or an empty `.added` file next to a file that the project does not
+    have. After the run completes or fails, the originals are restored and the
+    added files removed. After a killed run, the next one does it.
 
 #### 3. Build with ARM GCC
 
