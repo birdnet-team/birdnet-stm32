@@ -14,8 +14,8 @@ checkpoints/
 ├── {name}_history.csv                  # Training loss/metrics per epoch
 ├── {name}_curves.png                   # Training curves plot
 ├── {name}_train_state.json             # LR, epoch, optimizer state metadata
-├── {name}_quantized.tflite             # Quantized TFLite model
-└── {name}_quantized_validation_data.npz  # Validation I/O for on-device comparison
+├── {name}_INT8_2.5s.tflite             # Quantized TFLite model
+└── {name}_INT8_2.5s_validation_data.npz  # Validation I/O for on-device comparison
 ```
 
 The default name is `best_model`. Use `--checkpoint_path` to give each
@@ -42,7 +42,7 @@ Use `--benchmark` during evaluation to produce a structured JSON report:
 
 ```bash
 python -m birdnet_edge evaluate \
-  --model_path checkpoints/best_model_quantized.tflite \
+  --model_path checkpoints/best_model_INT8_2.5s.tflite \
   --model_config checkpoints/best_model_model_config.json \
   --data_path_test data/test --benchmark
 ```

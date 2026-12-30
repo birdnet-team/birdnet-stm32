@@ -12,12 +12,12 @@ pip install -e ".[dev]"  # needs CUDA-enabled TensorFlow
 # Defaults are the release recipe (raw frontend, 2.5 s, 512-d embedding)
 python -m birdnet_edge train --data_path_train data/train --max_samples 500
 
-# Convert to quantized TFLite (outputs _quantized.tflite + _validation_data.npz)
+# Convert to quantized TFLite (outputs _INT8_2.5s.tflite + _validation_data.npz)
 python -m birdnet_edge convert --checkpoint_path checkpoints/best_model.keras \
   --model_config checkpoints/best_model_model_config.json --data_path_train data/train
 
 # Evaluate (metrics: ROC-AUC, cmAP, F1)
-python -m birdnet_edge evaluate --model_path checkpoints/best_model_quantized.tflite \
+python -m birdnet_edge evaluate --model_path checkpoints/best_model_INT8_2.5s.tflite \
   --model_config checkpoints/best_model_model_config.json \
   --data_path_test data/test --pooling lme
 
@@ -49,7 +49,7 @@ python -m birdnet_edge board-test --config config.json
 ## Conventions
 
 - **Dataset layout**: `data/{train,test}/<species_name>/*.wav`. Special folder names (`noise`, `silence`, `background`, `other`) get all-zero label vectors.
-- **Checkpoint outputs**: `{name}.keras`, `{name}_model_config.json`, `{name}_labels.txt`, `{name}_history.csv`, `{name}_curves.png`, `{name}_train_state.json`, `{name}_quantized.tflite`, `{name}_quantized_validation_data.npz`.
+- **Checkpoint outputs**: `{name}.keras`, `{name}_model_config.json`, `{name}_labels.txt`, `{name}_history.csv`, `{name}_curves.png`, `{name}_train_state.json`, `{name}_INT8_2.5s.tflite`, `{name}_INT8_2.5s_validation_data.npz`.
 - **Public model names**: `BirdNET_Tiny_N6_<REGION>_<SPECIES_COUNT>_V<MAJOR.MINOR>`. The count excludes nuisance outputs. Release `.keras`, `.tflite`, and `.onnx` files share the exact basename; stage them under gitignored `release/<basename>/` only after validation passes.
 - **Model config**: `ModelConfig` dataclass in `birdnet_edge/training/config.py` — validated, JSON-serializable, reads the configs of release 2.6.
 - **Config files**: `config.json` (gcc/CubeIDE paths), `config_n6l.json` (N6 loader mappings). These are machine-local — don't hardcode paths.

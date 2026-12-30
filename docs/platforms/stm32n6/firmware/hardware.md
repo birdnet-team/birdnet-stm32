@@ -88,5 +88,5 @@ another SRAM bank.
 The exact sizes depend on the model and are reported by `stedgeai analyze`:
 
 ```bash
-stedgeai analyze --model checkpoints/best_model_quantized.tflite --target stm32n6
+stedgeai analyze --model checkpoints/best_model_INT8_2.5s.tflite --target stm32n6
 ```

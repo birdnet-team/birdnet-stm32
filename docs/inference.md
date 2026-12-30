@@ -22,9 +22,11 @@ Step 1 averages the channels and resamples with a polyphase filter, as in
 training. Any good band-limited resampler stays within the tolerances of the
 test vectors.
 
-Every constant comes from the bundle's `*_model_config.json`: `sample_rate`,
+Every constant comes from the model's `*_model_config.json`: `sample_rate`,
 `chunk_duration` and `output_activation`. Class order comes from
-`*_labels.txt`. Read them from the bundle; they can differ between bundles.
+`*_labels.txt`. Read them from the bundle; they can differ between bundles. A
+bundle with INT8 files of several input lengths has a config for each: the one
+with the name of the file, or else the one without precision and length.
 
 The model computes its spectrogram inside the network, so the caller only
 normalizes the waveform.
@@ -58,6 +60,39 @@ Check `output_activation` in the config:
 
 Thresholding logits is exact, since the sigmoid is monotonic: a threshold of
 0.5 becomes 0.0, and 0.25 becomes −1.0986.
+
+## Any-length files
+
+`_FP16.tflite` and `_FP32.onnx` as [`convert`](conversion.md#input-length) writes
+them take inputs of any length from about 1.25 s. They divide the input by its
+peak themselves, so step 3 is not needed; an input that is already normalized
+gives the same scores.
+
+The TFLite file takes one input at a time, `[1, samples, 1]` in float32. Set the
+length before the call:
+
+```python
+from ai_edge_litert.interpreter import Interpreter
+
+model = Interpreter("my_model_FP16.tflite")
+audio_in = model.get_input_details()[0]["index"]
+model.resize_tensor_input(audio_in, [1, len(chunk), 1])
+model.allocate_tensors()
+model.set_tensor(audio_in, chunk.reshape(1, -1, 1))
+model.invoke()
+scores, stretch_scores, stretch_starts = (model.get_tensor(d["index"]) for d in model.get_output_details())
+```
+
+| Output | Shape | Content |
+|---|---|---|
+| `scores` | `[1, classes]` | The result: the best score of every class |
+| `stretch_scores` | `[stretches, classes]` | The score of every class in every stretch |
+| `stretch_starts` | `[stretches]` | First sample of every stretch, INT32 |
+
+An input up to 3 s is one stretch. A longer one is scored in stretches of 2.5 s,
+about one every 1.2 s, the last one at the end. `scores` is all that is needed
+unless the time of a call within the chunk matters. The ONNX file has `scores`
+alone and takes batches.
 
 ## From chunks to detections
 

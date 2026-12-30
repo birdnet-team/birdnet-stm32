@@ -3,7 +3,8 @@
 `convert` turns a trained Keras model into an INT8 TFLite model by
 post-training quantization. Weights and activations are INT8; input and output
 stay float32. The file runs on a CPU as it is; the compilers of NPUs take it as
-their input (see [Platforms](platforms/index.md)).
+their input (see [Platforms](platforms/index.md)). On request, `convert` also
+writes float files that take [any input length](#input-length).
 
 ## Basic usage
 
@@ -18,14 +19,57 @@ This produces:
 
 | File | Content |
 |---|---|
-| `my_model_quantized.tflite` | Quantized TFLite model |
-| `my_model_quantized_logit.keras` | The Keras model without the final sigmoid; not with `--output_activation sigmoid` |
-| `my_model_quantized_labels.txt` | Ordered output labels |
-| `my_model_quantized_model_config.json` | Model config of the converted model |
-| `my_model_quantized_validation_data.npz` | Validation inputs for a comparison on a device |
+| `my_model_INT8_2.5s.tflite` | Quantized TFLite model |
+| `my_model_INT8_2.5s_labels.txt` | Ordered output labels |
+| `my_model_INT8_2.5s_model_config.json` | Model config of the converted model |
+| `my_model_INT8_2.5s_validation_data.npz` | Validation inputs for a comparison on a device |
+| `my_model_FP32.keras` | The Keras model without the final sigmoid; not with `--output_activation sigmoid` or another `--chunk_duration` |
+
+The name ends in the precision and the input length. `--output_path` sets
+another one.
 
 `--split_head` adds the [backbone and classifier](#backbone-and-classifier-split)
 files.
+
+## Input length
+
+The weights fit every input length. An INT8 file has one, because its activation
+ranges are calibrated for it:
+
+```bash
+# INT8 for 3 s, and FP16 and ONNX for any length
+python -m birdnet_edge convert \
+  --checkpoint_path checkpoints/my_model.keras \
+  --data_path_train data/train \
+  --chunk_duration 3 --export_fp16 --export_onnx
+```
+
+| File | Input | Output |
+|---|---|---|
+| `my_model_INT8_3s.tflite` | `[1, 72000, 1]`, peak-normalized | Scores `[1, classes]` |
+| `my_model_FP16.tflite` | `[1, samples, 1]`, any volume | Scores `[1, classes]`, scores per stretch, first sample of every stretch |
+| `my_model_FP32.onnx` | `[batch, samples, 1]`, any volume | Scores `[batch, classes]` |
+
+- `--chunk_duration` sets the length of the INT8 file (default: the length the
+  model was trained with). The file has its own calibration, its own
+  [parity check](#validation-metrics) and a config with its length. The split
+  files get the same length.
+- Up to 3 s, a file pools the whole input. Above, it pools stretches of 2.5 s and
+  returns the best score of each class, as in
+  [training](training.md#input-lengths).
+- `convert` does not check what a device takes. `deploy` and `board-test` refuse a
+  file that the STM32N6 cannot run.
+- The any-length files are written after they agree with the Keras model at 1.25,
+  2.5, 3, 5, 6.4 and 10 s: probabilities within 0.1 for FP16, outputs within 0.001
+  for ONNX. ONNX needs `pip install 'birdnet-edge[release]'`.
+- Any length needs a model whose frames fill its chunk, as the default 448 frames
+  fill 2.5 s at 24 kHz.
+
+[Input and Output Contract](inference.md#any-length-files) says how to call the
+any-length files.
+
+A released `_FP32.keras` converts the same way. Its config does not hold the
+values for an [output step per class](#output-step-per-class).
 
 ## How it works
 
@@ -92,13 +136,16 @@ again.
 | `--output_path` | *(inferred)* | Output `.tflite` path |
 | `--data_path_train` | *(required)* | Training audio for calibration and validation |
 | `--random_calibration` | off | Calibrate and validate on random noise instead, for tests of the toolchain; the report records it |
+| `--chunk_duration` | the model's | Input length of the INT8 file in seconds (see [Input length](#input-length)) |
 | `--num_samples` | 1024 | Number of representative samples |
 | `--validate_samples` | 256 | Samples for Keras vs. TFLite validation |
 | `--min_cosine_sim` | 0.85 | Fail if the mean cosine similarity of the probabilities is below this |
 | `--min_cosine_p05` | 0.40 | Fail if its fifth percentile is below this |
 | `--per_tensor` | off | Use per-tensor quantization instead of per-channel |
+| `--single_output_step` | off | One INT8 output step for all classes, without the float multiplication of the [output step per class](#output-step-per-class) |
 | `--batch_validate` | 0 | Run validation N times with different seeds, report worst-case |
-| `--export_onnx` | off | Export and validate ONNX (requires `tf2onnx`, `onnx`, and `onnxruntime`) |
+| `--export_fp16` | off | Also write `_FP16.tflite` for any input length |
+| `--export_onnx` | off | Also write `_FP32.onnx` for any input length (requires `tf2onnx`, `onnx`, and `onnxruntime`) |
 | `--split_head` | off | Also emit the backbone/classifier pair (see [Backbone and classifier split](#backbone-and-classifier-split)) |
 | `--backbone_path` | None | Convert only the head against this already-quantized backbone (see [Updating the head against a flashed backbone](#updating-the-head-against-a-flashed-backbone)); mutually exclusive with `--split_head` |
 | `--allow_backbone_mismatch` | off | Proceed when the checkpoint's backbone does not match `--backbone_path`; diagnostics only |
@@ -175,16 +222,11 @@ every class its own step: the final layer's weight scales are divided by a
 factor per class, and a float multiplication by the same factors follows the
 dequantization. The integer weights stay the same. The median step of 2.6 Raw is
 0.08 logits and the WABAD window AUPRC rises by 0.005. Some compilers reject the
-float multiplication; see [Coral](platforms/coral-ethos-u.md#coral-edge-tpu).
+float multiplication, for example that of the
+[Coral Edge TPU](platforms/coral-ethos-u.md#coral-edge-tpu);
+`--single_output_step` leaves it out.
 
 This applies to logit outputs. A config without the values gives one step.
-
-### ONNX export
-
-`--export_onnx` exports with the Keras 3 ONNX exporter. The ONNX checker runs,
-then 16 held-out samples must pass ONNX Runtime parity (`cosine_min >= 0.9999`
-and `max_abs_error <= 1e-4`). Install the tools with
-`pip install 'birdnet-edge[release]'`.
 
 ## Smaller models for a place or a species list
 
@@ -215,10 +257,10 @@ sent over the air"]
 
 | File | Content |
 |---|---|
-| `my_model_quantized_backbone.tflite` (+ `.gz`) | Audio to embeddings |
-| `my_model_quantized_backbone.tflite.fingerprint.json` | SHA-256 over the backbone's float weights |
-| `my_model_quantized_classifier.tflite` (+ `.gz`) | Embeddings to scores |
-| `my_model_quantized_classifier_labels.txt` | The head's label list |
+| `my_model_INT8_2.5s_backbone.tflite` (+ `.gz`) | Audio to embeddings |
+| `my_model_INT8_2.5s_backbone.tflite.fingerprint.json` | SHA-256 over the backbone's float weights |
+| `my_model_INT8_2.5s_classifier.tflite` (+ `.gz`) | Embeddings to scores |
+| `my_model_INT8_2.5s_classifier_labels.txt` | The head's label list |
 
 How it works:
 
@@ -229,6 +271,8 @@ How it works:
 - The chained pair (TFLite backbone into TFLite head) must pass the same cosine
   targets against the Keras model as the whole model. Both halves are written
   only after that check passes.
+- With an input above 3 s, the backbone gives one embedding per stretch and the
+  head returns the maximum.
 - `--split_head` roughly doubles the conversion time.
 
 The conversion report records `size_bytes`, `gzip_bytes` and `int8_sparsity`
@@ -254,7 +298,8 @@ python -m birdnet_edge convert \
 ```
 
 The backbone is not converted again, so it stays identical to the one on the
-device. Two files come out:
+device. A backbone for another input length than the model's needs that length as
+`--chunk_duration`. Two files come out:
 
 | File | Content |
 |---|---|
@@ -281,8 +326,8 @@ conversion report.
 
 ```bash
 python -m birdnet_edge evaluate \
-  --model_path checkpoints/my_model_quantized_backbone.tflite \
-  --classifier_path checkpoints/my_model_quantized_classifier.tflite \
+  --model_path checkpoints/my_model_INT8_2.5s_backbone.tflite \
+  --classifier_path checkpoints/my_model_INT8_2.5s_classifier.tflite \
   --model_config checkpoints/my_model_model_config.json \
   --data_path_test data/test
 ```

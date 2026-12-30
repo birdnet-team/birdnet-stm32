@@ -160,7 +160,7 @@ To deploy a different model on the same firmware:
    `app_config.h` and `app_labels.h` to match:
    ```bash
    python -m birdnet_edge board-test \
-     --model_path checkpoints/my_new_model_quantized.tflite \
+     --model_path checkpoints/my_new_model_INT8_2.5s.tflite \
      --model_config checkpoints/my_new_model_model_config.json \
      --labels checkpoints/my_new_model_labels.txt \
      --config config.json

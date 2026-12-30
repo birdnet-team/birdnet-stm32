@@ -2,37 +2,48 @@
 
 ## Model release names
 
-Public model families use this exact basename:
+A model from 2.7 on uses this basename:
 
-`BirdNET_Tiny_N6_<REGION>_<SPECIES_COUNT>_V<MAJOR.MINOR>`
+`BirdNET_Edge_<REGION>_<SPECIES_COUNT>_V<MAJOR.MINOR>`
+
+Its files are the basename, the precision and, for INT8, the input length:
+
+| File | For |
+|---|---|
+| `<basename>_INT8_3s.tflite` | All platforms, the default |
+| `<basename>_INT8_2.5s.tflite` | STM32N6 (fewer than 65,536 input samples) and Coral |
+| `<basename>_FP16.tflite` | Any input length from about 1.25 s |
+| `<basename>_FP32.keras`, `<basename>_FP32.onnx` | Retraining and conversion; ONNX Runtime, any input length |
 
 - Use an uppercase region code. The northeastern United States code is `USNE`;
   a model for birds worldwide is `GLOBAL`.
 - `SPECIES_COUNT` counts bird species only. Nuisance and background outputs stay
   in the label/config contract but do not change this number. From 1,000 bird
-  species on it is rounded to thousands with a `K` suffix: version 2.0 (1,007
-  birds) is `BirdNET_Tiny_N6_GLOBAL_1K_V2.0`, with the frontend token after the
-  version as in 1.3 to 1.9 (`..._V2.0_Raw`). The exact count is in the model card
-  and the config.
-- Version 1.0 of the 30-species USNE model is
-  `BirdNET_Tiny_N6_USNE_30_V1.0`.
-- Precision-bearing artifacts append exactly one uppercase precision token:
-  `_FP32`, `_FP16`, or `_INT8`. For example, the v1 files include
-  `BirdNET_Tiny_N6_USNE_30_V1.0_FP32.keras` and
-  `BirdNET_Tiny_N6_USNE_30_V1.0_INT8.tflite`. The token describes stored model
-  computation; the INT8 TFLite model still has float32 audio I/O.
-- Split deployment artifacts append `_backbone` or `_classifier` after the
-  precision token, such as `BirdNET_Tiny_N6_USNE_30_V1.0_INT8_backbone.tflite`
-  and `..._INT8_classifier.tflite`. The classifier's outputs follow the family's
-  `_labels.txt`.
-- From 1.6 on, a published bundle and its zip are lean: the model files, the
-  labels, the config, the model card and the two license files. Compressed
-  copies (`.gz`), the backbone fingerprint, the compiler report and the
-  classifier's own labels are still produced and validated, but stay in the
-  bundle's `_audit` record.
-- Shared sidecars append `_model_config.json` or `_labels.txt` to the family
-  basename. Precision-specific validation data and reports append the precision
-  before their descriptive suffix, such as `_INT8_validation_data.npz`.
+  species on it is rounded to thousands with a `K` suffix (`GLOBAL_3K`). The
+  exact count is in the model card and the config.
+- The precision token is exactly one of `_FP32`, `_FP16` and `_INT8`. It
+  describes the stored model computation; the INT8 TFLite model still has
+  float32 audio I/O.
+- The input length is in seconds without trailing zeros (`_3s`, `_2.5s`). A file
+  without it takes any length, except the `.keras` file, which has the trained
+  length. `convert` writes these names by itself.
+- Split deployment artifacts append `_backbone` or `_classifier` at the end, such
+  as `<basename>_INT8_2.5s_backbone.tflite`. The classifier's outputs follow the
+  family's `_labels.txt`.
+- `<basename>_labels.txt` and `<basename>_model_config.json` are shared. The
+  config has the trained length, 2.5 s, and serves every file without its own. An
+  INT8 file of another length has a config with its own name,
+  `<basename>_INT8_3s_model_config.json`.
+- Validation data and reports append the precision and the length before their
+  descriptive suffix, such as `_INT8_3s_validation_data.npz`.
+- A published bundle and its zip are lean: the model files, the labels, the
+  configs, the model card and the two license files. Compressed copies (`.gz`),
+  the backbone fingerprint, the compiler report and the classifier's own labels
+  are still produced and validated, but stay in the bundle's `_audit` record.
+- Models up to 2.6 keep their names:
+  `BirdNET_Tiny_N6_<REGION>_<SPECIES_COUNT>_V<MAJOR.MINOR>`, from 1.3 on with the
+  frontend token (`_Raw`, `_Hybrid`) after the version, and `_INT8` without a
+  length. `detect` and the reference script load both forms.
 - If quantization-aware training changes the deployable checkpoint, preserve
   the untouched pre-QAT checkpoint as `<basename>_original_FP32.keras` and use
   `<basename>_FP32.keras` for the checkpoint from which release exports were
@@ -44,7 +55,8 @@ Public model families use this exact basename:
 
 Do not publish an artifact that merely converted successfully. A release model
 must pass the configured Keras/TFLite parity gate, load in each advertised
-runtime, pass ONNX validation when ONNX is included, and compile for STM32N6.
+runtime, pass ONNX validation when ONNX is included, and its `_INT8_2.5s` file must
+compile for STM32N6.
 Record checksums and the validation reports in the staged release directory.
 Exclude raw training histories, temporary conversions, and raw logs from public
 bundles. Sanitize copied reports and manifests so they do not expose

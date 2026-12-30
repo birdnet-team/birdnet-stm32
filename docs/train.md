@@ -13,14 +13,14 @@ flowchart LR
 
 | Requirement | Version |
 |---|---|
-| Python | 3.12+ |
+| Python | 3.11+ |
 | TensorFlow | 2.21+, installed by the `train` extra (with CUDA for GPU training) |
 | OS | Ubuntu 22.04+ (other Linux distributions should work) |
 
 ```bash
 git clone https://github.com/birdnet-team/birdnet-stm32.git
 cd birdnet-stm32
-python3.12 -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[train]"
 ```
@@ -60,13 +60,13 @@ python -m birdnet_edge convert \
 
 # Evaluate
 python -m birdnet_edge evaluate \
-  --model_path checkpoints/best_model_quantized.tflite \
+  --model_path checkpoints/best_model_INT8_2.5s.tflite \
   --model_config checkpoints/best_model_model_config.json \
   --data_path_test data/test --pooling lme
 
 # Run it
 python -m birdnet_edge detect recording.wav \
-  --model_path checkpoints/best_model_quantized.tflite
+  --model_path checkpoints/best_model_INT8_2.5s.tflite
 ```
 
 | Step | Guide |

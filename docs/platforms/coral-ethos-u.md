@@ -33,12 +33,18 @@ because of the float scaling at the output. It accepts
 `_INT8_backbone.tflite`:
 
 ```bash
-edgetpu_compiler <bundle>_INT8_backbone.tflite
+edgetpu_compiler -a <bundle>_INT8_backbone.tflite
 ```
 
-105 of the 109 operations of the backbone run on the Edge TPU, and the weights
+`-a` allows several parts of the graph on the Edge TPU; without it, 108 of the 109
+operations stay on the CPU. With it, 105 run on the Edge TPU, and the weights
 fit into its memory. `_INT8_classifier.tflite` then runs on the CPU and takes
 the backbone's output, the embedding, as its input.
+
+A model [converted](../conversion.md#arguments) with `--single_output_step`
+compiles as one file: 106 of 110 operations run on the Edge TPU, and 1.6 MB of
+weights do not fit into its memory. The compiler fails with an internal error on
+files for 3 s, so convert for 2.5 s.
 
 On a PC, the chain of the two files differs from the single file by 0.044
 logits (root mean square). The largest difference in probability is 0.032, and

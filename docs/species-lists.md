@@ -3,7 +3,9 @@
 `select-classes` cuts a converted model down to part of its classes. The kept
 rows of the final layer are copied as they are, so every kept score is
 identical to the full model's. Nothing is retrained, and no training data is
-needed. The result runs with [`detect`](detect.md) and on every
+needed. It works on INT8 files of every input length, on the
+[any-length](conversion.md#input-length) `_FP16.tflite` and on the classifier half
+of a split model. The result runs with [`detect`](detect.md) and on every
 [platform](platforms/index.md) like the full model. The command needs the
 [`train` extra](train.md#install).
 
@@ -35,8 +37,8 @@ the `_FP32.tflite` file and the `_Labels.txt` file next to it.
 
 | Argument | Default | Description |
 |---|---|---|
-| `--model_path` | *(required)* | INT8 `.tflite` model, or the classifier half of a split one |
-| `--model_config` | *(required)* | The model's `_model_config.json` |
+| `--model_path` | *(required)* | `.tflite` model, INT8 or FP16, or the classifier half of a split one |
+| `--model_config` | *(required)* | The `_model_config.json` of this file |
 | `--output_path` | *(required)* | Output `.tflite`; config and labels are written next to it |
 | `--species_list` | None | Species to keep, one per line |
 | `--geomodel` | None | BirdNET+ Geomodel `.tflite`; needs `--location` |

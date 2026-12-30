@@ -62,6 +62,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   what is measured, compiled only and untested, memory use, and times on a PC for
   every model from 1.4 on in
   [Benchmarks](docs/benchmarks.md#cost-on-the-device).
+- `convert --chunk_duration` sets the input length of the INT8 model, with its own
+  calibration, parity check and config. Up to 3 s the model pools the whole input;
+  above, it returns the maximum over stretches of 2.5 s, as in training. See
+  [Input length](docs/conversion.md#input-length).
+- `convert --export_fp16` writes an FP16 TFLite model for any input length. It
+  normalizes the input itself and returns one list of scores, and also the scores and
+  the start of every stretch. See
+  [Any-length files](docs/inference.md#any-length-files).
+- `convert --single_output_step` leaves out the float multiplication after the output,
+  which the Edge TPU compiler rejects.
+- `detect --chunk_duration` picks the INT8 file of that length, or the FP16 file. In a
+  chunk above 3 s, the FP16 file gives the time of the stretch where a species scored
+  highest. `detect` prints which file it took and why.
+- `select-classes` works on INT8 models of every input length and on the any-length
+  FP16 model.
+- Python 3.11 is supported.
 - `train --input_lengths`: trains on several input lengths, one per batch. Inputs
   above 3 s are scored in 2.5 s stretches, each with the teacher target of its own
   position; the label of the recording counts in the stretch where the teacher hears
@@ -94,8 +110,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   itself). On logits the similarity is above 0.95 for any two recordings, so a model
   with a constant output passed. See
   [Validation metrics](docs/conversion.md#validation-metrics).
-- `convert` writes the Keras model without the final sigmoid to
-  `<output>_logit.keras`, after the validation, and needs `--data_path_train`.
+- `convert` names its files by precision and input length:
+  `<checkpoint>_INT8_2.5s.tflite` where it wrote `<checkpoint>_quantized.tflite`. The
+  Keras model without the final sigmoid is `<checkpoint>_FP32.keras`, written after the
+  validation. Files with the old names still run.
+- Models from 2.7 on are named `BirdNET_Edge_<REGION>_<COUNT>_V<X.Y>`, without the
+  frontend token.
+- The ONNX export takes any input length and normalizes its input itself. It is
+  compared with the Keras model at six lengths.
+- `convert` takes a Keras model that already emits logits, such as the `_FP32.keras`
+  file of a bundle.
+- `deploy` and `board-test` refuse a model with 65,536 input samples or more, or
+  without a fixed input length.
+- `convert` needs `--data_path_train`.
   `--random_calibration` calibrates on noise instead, for tests of the toolchain.
 - `train --qat` and `finetune-head` read the class cap, the class floor, the field
   table and the teacher options as `train` does; `finetune-head` has

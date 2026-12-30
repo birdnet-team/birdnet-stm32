@@ -9,13 +9,13 @@ detections over UART. Every release is tested on this board.
 
 ## Run a model on the board
 
-1. Clone the repository and install it with the `deploy` extra. Python 3.12 or
+1. Clone the repository and install it with the `deploy` extra. Python 3.11 or
    later is required.
 
     ```bash
     git clone https://github.com/birdnet-team/birdnet-stm32.git
     cd birdnet-stm32
-    python3.12 -m venv .venv
+    python3 -m venv .venv
     source .venv/bin/activate
     pip install -e ".[deploy]"
     ```

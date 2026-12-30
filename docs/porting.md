@@ -4,14 +4,15 @@ A device needs a runtime for one of the model files and the audio processing
 around it. [Input and Output Contract](inference.md) specifies that processing.
 This page has the code to start from and the test vectors to check a port with.
 
-[Platforms](platforms/index.md) lists what has been run or compiled so far.
+[Platforms](platforms/index.md) lists what has been run or compiled so far. For
+another input length, [convert](conversion.md#input-length) the `_FP32.keras` file.
 
 ## Which file to take
 
 | Target | File |
 |---|---|
 | CPU with TensorFlow Lite or LiteRT | `_INT8.tflite` |
-| NPU with a compiler for INT8 TFLite | `_INT8.tflite`; if the compiler rejects the float scaling at the output, `_INT8_backbone.tflite` with `_INT8_classifier.tflite` on the CPU |
+| NPU with a compiler for INT8 TFLite | `_INT8.tflite`; if the compiler rejects the float scaling at the output, `_INT8_backbone.tflite` with `_INT8_classifier.tflite` on the CPU, or a file [converted](conversion.md#arguments) with `--single_output_step` |
 | ONNX Runtime, or a compiler that quantizes by itself | `_FP32.onnx` |
 
 ## Reference code

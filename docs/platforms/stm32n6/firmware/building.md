@@ -7,7 +7,7 @@
 | [ST Edge AI Core](https://www.st.com/en/development-tools/stedgeai-core.html) | 4.1.0 (4.0.1, X-CUBE-AI 10.2 also work) | `stedgeai` CLI, `n6_loader.py`, LL_ATON runtime, NPU_Validation project |
 | [ARM GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads) | 14.3+ | `arm-none-eabi-gcc` cross-compiler |
 | [STM32CubeIDE](https://www.st.com/en/development-tools/stm32cubeide.html) | 1.19+ | Provides `STM32_Programmer_CLI` and GDB server |
-| Python | 3.12+ | Host-side orchestration (`board_test.py`) |
+| Python | 3.11+ | Host-side orchestration (`board_test.py`) |
 | pyserial | 3.5+ | UART capture during board-test |
 
 The board must be connected via USB (ST-LINK V3). The ST-LINK provides both the
@@ -51,7 +51,7 @@ steps:
 
 ```bash
 stedgeai generate \
-  --model checkpoints/best_model_quantized.tflite \
+  --model checkpoints/best_model_INT8_2.5s.tflite \
   --target stm32n6 \
   --st-neural-art \
   --enable-epoch-controller \
@@ -190,7 +190,7 @@ export NPU_VAL="$XCUBEAI/Projects/STM32N6570-DK/Applications/NPU_Validation"
 
 # 2. Generate network files
 $XCUBEAI/Utilities/linux/stedgeai generate \
-  --model checkpoints/best_model_quantized.tflite \
+  --model checkpoints/best_model_INT8_2.5s.tflite \
   --target stm32n6 --st-neural-art --enable-epoch-controller \
   --output "$NPU_VAL/Model"
 
@@ -237,7 +237,7 @@ it local.
   "compiler_type": "gcc",
   "cubeide_path": "/path/to/stm32cubeide",
   "x_cube_ai_path": "/path/to/STEdgeAI/4.1",
-  "model_path": "checkpoints/best_model_quantized.tflite",
+  "model_path": "checkpoints/best_model_INT8_2.5s.tflite",
   "output_dir": "validation/st_ai_output",
   "workspace_dir": "validation/st_ai_ws",
   "n6_loader_config": "config_n6l.json"

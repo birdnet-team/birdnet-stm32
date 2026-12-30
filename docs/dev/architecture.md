@@ -21,6 +21,7 @@ flowchart TD
 | Data pipeline | `birdnet_edge.data.dataset` | File discovery, upsampling, tf.data generation |
 | Training | `birdnet_edge.training.trainer` | Training loop, LR schedule, callbacks |
 | Conversion | `birdnet_edge.conversion.quantize` | PTQ, representative dataset, TFLite export |
+| Input lengths | `birdnet_edge.models.any_length`, `birdnet_edge.conversion.input_length` | Pooling by length for training and export, INT8 at a chosen length, any-length FP16 and ONNX |
 | Validation | `birdnet_edge.conversion.validate` | Keras vs. TFLite output comparison |
 | Evaluation | `birdnet_edge.evaluation` | Pooling, metrics (ROC-AUC, cmAP, F1), reporting |
 | Deployment | `birdnet_edge.deploy` | Config resolution, stedgeai/n6_loader wrappers |

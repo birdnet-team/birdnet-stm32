@@ -40,6 +40,7 @@ tests/
 ├── test_firmware_wav.py         # Firmware WAV reader, compiled for the host with sanitizers
 ├── test_frontend_design.py      # Filterbank split, band gains, tensor names
 ├── test_frontend_layer.py       # AudioFrontendLayer shapes and serialization
+├── test_input_length_exports.py # INT8 at a chosen length, any-length FP16 and ONNX
 ├── test_magnitude.py            # Magnitude curve
 ├── test_metrics.py              # ROC-AUC, cmAP, F1 computation
 ├── test_operational.py          # Device-facing INT8 release gate
@@ -91,6 +92,10 @@ tf = pytest.importorskip("tensorflow")
 ```
 
 This skips the test if TensorFlow is not installed.
+
+`tests/fixtures/edge_bundle` holds a tiny untrained model in the files of a release.
+`tests/test_detect.py` runs it with `ai-edge-litert` alone, as the `base-install` job
+does. `python tests/fixtures/make_edge_bundle.py` writes it again.
 
 ## Adding a new test
 

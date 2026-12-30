@@ -135,7 +135,7 @@ Run `stedgeai` from `Utilities/linux` of the install:
 
 ```bash
 ./stedgeai generate \
-  --model /path/to/checkpoints/my_model_quantized.tflite \
+  --model /path/to/checkpoints/my_model_INT8_2.5s.tflite \
   --target stm32n6 \
   --st-neural-art \
   --enable-epoch-controller \
@@ -181,7 +181,7 @@ Edit `config.json` with your machine-local paths:
   "compiler_type": "gcc",
   "cubeide_path": "/path/to/stm32cubeide",
   "x_cube_ai_path": "/path/to/STEdgeAI/4.1",
-  "model_path": "checkpoints/best_model_quantized.tflite",
+  "model_path": "checkpoints/best_model_INT8_2.5s.tflite",
   "output_dir": "validation/st_ai_output",
   "workspace_dir": "validation/st_ai_ws",
   "n6_loader_config": "config_n6l.json"
@@ -247,14 +247,14 @@ with additional options (e.g., `--valinput` for specific test data):
 
 ```bash
 /path/to/STEdgeAI/4.1/Utilities/linux/stedgeai validate \
-  --model checkpoints/my_model_quantized.tflite \
+  --model checkpoints/my_model_INT8_2.5s.tflite \
   --target stm32n6 \
   --mode target \
   --enable-epoch-controller \
   --desc serial:921600 \
   --output /path/to/birdnet-edge/validation/st_ai_output \
   --workspace /path/to/birdnet-edge/validation/st_ai_ws \
-  --valinput /path/to/checkpoints/my_model_quantized_validation_data.npz \
+  --valinput /path/to/checkpoints/my_model_INT8_2.5s_validation_data.npz \
   --classifier \
   --verbose
 ```

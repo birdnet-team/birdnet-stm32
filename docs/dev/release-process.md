@@ -22,28 +22,28 @@ releases use the short form `v<MAJOR.MINOR>`, such as `v2.1`.
 
 ## Model naming
 
-Public model families use:
+The names of the files, for models from 2.7 on and before, are in
+[AGENTS.md](https://github.com/birdnet-team/birdnet-stm32/blob/master/AGENTS.md#model-release-names).
 
-```text
-BirdNET_Tiny_N6_<REGION>_<SPECIES_COUNT>_V<MAJOR.MINOR>
+One trained checkpoint gives every file of a release:
+
+```bash
+NAME=release/BirdNET_Edge_GLOBAL_3K_V2.7/BirdNET_Edge_GLOBAL_3K_V2.7
+convert() { python -m birdnet_edge convert --checkpoint_path "$CHECKPOINT" \
+  --model_config "$CONFIG" --data_path_train "$TRAIN" "$@"; }
+
+convert --output_path ${NAME}_INT8_2.5s.tflite --export_fp16 --export_onnx   # also _FP32.keras
+convert --output_path ${NAME}_INT8_3s.tflite --chunk_duration 3
 ```
 
-- `BirdNET_Tiny_N6_USNE_60_V1.2` would be a version 1.2 model for the
-  northeastern United States covering 60 bird species.
-- The basename of a 2.x model ends in the frontend token `_Raw`.
-- From 1,000 bird species the count is rounded to thousands with a `K` suffix
-  (`GLOBAL_1K`: 1,007 species). The exact count is in the model card and the
-  config.
-- `SPECIES_COUNT` does not include nuisance or background outputs. They remain
-  in the ordered labels and the model config, so the output count is higher
-  than the name suggests.
+`convert` writes a config and labels for each TFLite file. In the bundle, rename the
+config and the labels of the 2.5 s file to `<basename>_model_config.json` and
+`<basename>_labels.txt`, keep the config of the 3 s file, and drop the others: they
+are identical.
 
-Every precision-bearing filename appends `_FP32`, `_FP16`, or `_INT8` to that
-family basename. The precision token describes stored model computation, not
-the external tensor type: a full-INT8 TFLite model with float32 audio I/O is
-still named `<basename>_INT8.tflite`. If a step after training changes the
-release checkpoint (head fine-tune, equalization, QAT), also keep the untouched
-trained checkpoint as `<basename>_original_FP32.keras`.
+If a step after training changes the release checkpoint (head fine-tune,
+equalization, QAT), also keep the untouched trained checkpoint as
+`<basename>_original_FP32.keras`.
 
 ## 1. Prepare the repository
 
@@ -53,7 +53,7 @@ run the complete checks:
 ```bash
 pytest -v --cov=birdnet_edge
 ruff check .
-ruff format --check birdnet_edge/ tests/
+ruff format --check .
 mkdocs build --strict
 python -m build
 ```
@@ -67,14 +67,17 @@ A converted file is not a validated model. The release gate requires all of
 the following:
 
 1. Load the deployable Keras checkpoint and run a smoke inference.
-2. Convert to full INT8 TFLite with float32 I/O and representative calibration.
-3. Pass the configured Keras/TFLite parity threshold on held-out examples.
+2. Convert to full INT8 TFLite with float32 I/O and representative calibration, for
+   3 s and for 2.5 s, and to FP16 for any length.
+3. Pass the configured Keras/TFLite parity threshold on held-out examples, each
+   file at its own input length.
 4. Evaluate float and INT8 models on the same frozen test set and report metric
    deltas. Threshold-free ROC-AUC and class-macro AP are the primary comparison;
    never optimize thresholds on the release test set.
 5. Export ONNX, run the ONNX checker, and smoke-test it in an ONNX runtime.
 6. Run `stedgeai analyze` or `stedgeai generate` for the STM32N6 target and
-   retain its compatibility/memory report. Release gates run on ST
+   retain its compatibility/memory report. Steps 6–8 take the `_INT8_2.5s` file.
+   Release gates run on ST
    Edge AI Core 4.1 with the epoch controller (see
    [Deployment](../platforms/stm32n6/deployment.md#step-1-install-st-edge-ai-core)); steps 6–8
    must all use the same core version, which the report header records.
@@ -135,10 +138,12 @@ The uploaded bundle contains exactly:
 |---|---|
 | `<basename>_FP32.keras` | Deployable FP32 Keras checkpoint used for exports |
 | `<basename>_original_FP32.keras` | Untouched trained checkpoint; only when a later step changed the release checkpoint |
-| `<basename>_INT8.tflite` | Validated full-INT8 model with float32 I/O |
-| `<basename>_INT8_backbone.tflite`, `<basename>_INT8_classifier.tflite` | The INT8 model split at the embedding, when exported split |
-| `<basename>_FP32.onnx` | Validated FP32 ONNX export |
-| `<basename>_model_config.json` | Input, architecture, and class contract |
+| `<basename>_INT8_3s.tflite`, `<basename>_INT8_2.5s.tflite` | Validated full-INT8 models with float32 I/O |
+| `<basename>_INT8_2.5s_backbone.tflite`, `<basename>_INT8_2.5s_classifier.tflite` | The INT8 model split at the embedding, when exported split |
+| `<basename>_FP16.tflite` | Validated FP16 model for any input length |
+| `<basename>_FP32.onnx` | Validated FP32 ONNX export for any input length |
+| `<basename>_model_config.json` | Input, architecture, and class contract at 2.5 s |
+| `<basename>_INT8_3s_model_config.json` | The same for the 3 s file |
 | `<basename>_labels.txt` | Ordered output labels |
 | `<basename>_model_card.md` | Contract, provenance, intended target, and file guide |
 | `LICENSE-MODELS.md` | Apache License 2.0 covering the model artifacts |

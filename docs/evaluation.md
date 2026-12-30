@@ -7,7 +7,7 @@ detections in a recording instead, use [`detect`](detect.md).
 
 ```bash
 python -m birdnet_edge evaluate \
-  --model_path checkpoints/my_model_quantized.tflite \
+  --model_path checkpoints/my_model_INT8_2.5s.tflite \
   --model_config checkpoints/my_model_model_config.json \
   --data_path_test data/test \
   --pooling lme
@@ -134,7 +134,7 @@ Higher values give more stable intervals and take longer.
 
 ```bash
 python -m birdnet_edge evaluate \
-  --model_path checkpoints/my_model_quantized.tflite \
+  --model_path checkpoints/my_model_INT8_2.5s.tflite \
   --model_config checkpoints/my_model_model_config.json \
   --data_path_test data/test \
   --species_report report/species_ap.csv \
@@ -151,7 +151,7 @@ against false acceptance rate (FAR) across thresholds.
 
 ```bash
 python -m birdnet_edge evaluate \
-  --model_path checkpoints/my_model_quantized.tflite \
+  --model_path checkpoints/my_model_INT8_2.5s.tflite \
   --model_config checkpoints/my_model_model_config.json \
   --data_path_test data/test \
   --det_curve --save_det_plot report/det_curve.png
@@ -182,7 +182,7 @@ per-species AP, the model config and the latency statistics:
 
 ```json
 {
-  "model_path": "checkpoints/my_model_quantized.tflite",
+  "model_path": "checkpoints/my_model_INT8_2.5s.tflite",
   "num_classes": 10,
   "num_files": 499,
   "metrics": {
@@ -212,7 +212,7 @@ To include latency stats in the benchmark, combine with `--benchmark_latency`:
 
 ```bash
 python -m birdnet_edge evaluate \
-  --model_path checkpoints/my_model_quantized.tflite \
+  --model_path checkpoints/my_model_INT8_2.5s.tflite \
   --model_config checkpoints/my_model_model_config.json \
   --data_path_test data/test --pooling lme \
   --benchmark report/benchmark.json --benchmark_latency \
@@ -230,7 +230,7 @@ python -m birdnet_edge evaluate \
 
 ```bash
 python -m birdnet_edge evaluate \
-  --model_path checkpoints/my_model_quantized.tflite \
+  --model_path checkpoints/my_model_INT8_2.5s.tflite \
   --model_config checkpoints/my_model_model_config.json \
   --data_path_test data/test --pooling lme \
   --report_html report/eval_report.html
@@ -276,7 +276,7 @@ All reporting options in one command:
 
 ```bash
 python -m birdnet_edge evaluate \
-  --model_path checkpoints/my_model_quantized.tflite \
+  --model_path checkpoints/my_model_INT8_2.5s.tflite \
   --model_config checkpoints/my_model_model_config.json \
   --data_path_test data/test \
   --pooling lme \

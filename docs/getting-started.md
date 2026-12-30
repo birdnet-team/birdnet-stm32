@@ -6,7 +6,7 @@ no TensorFlow are needed. Only Linux on a PC is
 
 ## 1. Install
 
-Python 3.12 or later is required.
+Python 3.11 or later is required.
 
 ```bash
 python3 -m venv .venv
@@ -35,6 +35,7 @@ python -m birdnet_edge detect recording.wav --bundle model/
 
 ```text
 Model: model/BirdNET_Tiny_N6_GLOBAL_3K_V2.6_Raw_INT8.tflite
+Chunks: 2.5 s (auto: INT8 is the default)
 
 recording.wav (60.0 s)
     start       end  score  species

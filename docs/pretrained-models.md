@@ -68,7 +68,7 @@ The exact output list is `_labels.txt`.
 | `<basename>_INT8.tflite` | The model to run on a device or a PC |
 | `<basename>_model_config.json` | Input, frontend and class contract |
 | `<basename>_labels.txt` | Ordered output labels |
-| `<basename>_FP32.keras` | Host inference, fine-tuning, re-conversion |
+| `<basename>_FP32.keras` | Host inference, fine-tuning, conversion for [another input length](conversion.md#input-length) |
 | `<basename>_original_FP32.keras` | The trained checkpoint before the post-training steps, for retraining |
 | `<basename>_FP32.onnx` | Host and interchange inference |
 | `<basename>_model_card.md` | Contract, provenance, measured accuracy and on-board timing |
