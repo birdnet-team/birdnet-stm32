@@ -31,13 +31,20 @@ def get_args() -> argparse.Namespace:
         "--precision",
         choices=("auto", "int8", "fp16", "fp32"),
         default="auto",
-        help="Which model of the bundle to run (default: auto, FP16 if the bundle has it, else INT8)",
+        help="Which model of the bundle to run (default: auto, INT8 unless the bundle has none for --chunk_duration)",
     )
     p.add_argument("--model_path", help="A .tflite model; wins over --bundle and --precision")
     p.add_argument("--model_config", help="Its _model_config.json (default: the one next to the model)")
     p.add_argument("--labels", help="Its _labels.txt (default: the one next to the model)")
     p.add_argument("--threshold", type=float, default=0.5, help="Lowest score to report, 0 to 1 (default: 0.5)")
-    p.add_argument("--overlap", type=float, help="Overlap of the chunks in seconds (default: half a chunk)")
+    p.add_argument(
+        "--chunk_duration",
+        type=float,
+        help="Length of the chunks in seconds: any with an FP16 model (default: 3), else the length of the model",
+    )
+    p.add_argument(
+        "--overlap", type=float, help="Overlap of the chunks in seconds (default: half a chunk, at most 1.5 s)"
+    )
     p.add_argument("--top_k", type=int, help="Report at most this many species per chunk")
     p.add_argument("--threads", type=int, default=min(4, os.cpu_count() or 1), help="CPU threads (default: up to 4)")
     p.add_argument("--save_csv", help="Also write the detections to this CSV file")
@@ -83,10 +90,10 @@ def detect_file(detector: Detector, path: Path, args: argparse.Namespace) -> tup
             yield block
 
     found: list[Detection] = []
-    for sample, scores in detector.score(blocks(), args.overlap):
+    for sample, window in detector.windows(blocks(), args.overlap):
         start = sample / detector.sample_rate
         end = min(start + detector.window, read / detector.sample_rate)
-        found += detector.detections(scores, start, end, args.threshold, args.top_k)
+        found += detector.detect(window, start, end, args.threshold, args.top_k)
     return read / detector.sample_rate, found
 
 
@@ -126,13 +133,12 @@ def listen(detector: Detector, args: argparse.Namespace, writer, output) -> None
     """Report the detections of a microphone until Ctrl+C."""
     import sounddevice
 
-    overlap = detector.window / 2 if args.overlap is None else args.overlap
+    overlap = detector.default_overlap if args.overlap is None else args.overlap
     print(f"Listening since {time.strftime('%Y-%m-%d %H:%M:%S')}, Ctrl+C to stop\n{HEADER}", flush=True)
     try:
         for start, window in microphone_windows(sounddevice, detector, args.microphone, overlap):
-            scores = detector.score_window(window)
             end = start + detector.window
-            report("microphone", detector.detections(scores, start, end, args.threshold, args.top_k), writer)
+            report("microphone", detector.detect(window, start, end, args.threshold, args.top_k), writer)
             if output:
                 output.flush()
     except KeyboardInterrupt:
@@ -167,14 +173,18 @@ def main() -> None:
     if not live and not files:
         raise SystemExit(f"Error: no audio files in {', '.join(args.audio)}")
     try:
-        model = find_model(args.bundle, args.model_path, args.model_config, args.labels, args.precision)
-        detector = Detector(model, args.threads)
+        model = find_model(
+            args.bundle, args.model_path, args.model_config, args.labels, args.precision, args.chunk_duration
+        )
+        detector = Detector(model, args.threads, args.chunk_duration)
     except (OSError, ValueError, RuntimeError) as exc:
         raise SystemExit(f"Error: {exc}") from None
     longest = detector.window - 0.1
     if args.overlap is not None and not 0 <= args.overlap <= longest:
         raise SystemExit(f"Error: --overlap is 0 to {longest:g} s for this model")
     print(f"Model: {model.model}", flush=True)
+    why = f" ({model.reason})" if model.reason else ""
+    print(f"Chunks: {detector.window:g} s{why}", flush=True)
 
     if args.save_csv:
         Path(args.save_csv).parent.mkdir(parents=True, exist_ok=True)

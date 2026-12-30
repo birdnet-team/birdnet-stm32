@@ -24,6 +24,7 @@ import tensorflow as tf
 from matplotlib.patches import FancyBboxPatch
 
 from birdnet_edge.audio.io import load_audio_window, peak_normalize
+from birdnet_edge.detection import find_model, sibling
 from birdnet_edge.models.runners import TFLiteRunner, load_keras_model
 
 BLUE, INK, MUTED, FLOAT, INT = "#2a78d6", "#0b0b0b", "#52514e", "#fbe6c4", "#d9e8fb"
@@ -44,14 +45,15 @@ def get_args() -> argparse.Namespace:
 
 def tensors(args: argparse.Namespace) -> dict:
     """Run one window through the model and collect what the figure shows."""
-    config = json.loads(next(args.bundle.glob("*_model_config.json")).read_text(encoding="utf-8"))
+    int8 = find_model(args.bundle, precision="int8", seconds=2.5).model
+    keras_model = next(p for p in args.bundle.glob("*_FP32.keras") if "original" not in p.name)
+    config = json.loads(sibling(keras_model, "_model_config.json").read_text(encoding="utf-8"))
     rate, seconds = config["sample_rate"], config["chunk_duration"]
     audio = load_audio_window(str(args.audio), sample_rate=rate, max_duration=None, chunk_duration=seconds)
     first = int(args.start * rate)
     window = peak_normalize(audio[first : first + int(rate * seconds)]).astype(np.float32)
     batch = window.reshape(1, -1, 1)
-    int8 = next(p for p in args.bundle.glob("*_INT8.tflite"))
-    model = load_keras_model(str(next(p for p in args.bundle.glob("*_FP32.keras") if "original" not in p.name)))
+    model = load_keras_model(str(keras_model))
     names = ("audio_frontend", "top_act", "gap")
     frontend, features, embedding = tf.keras.Model(model.input, [model.get_layer(n).output for n in names])(batch)
     stages = [model.get_layer("stem_conv").output.shape]

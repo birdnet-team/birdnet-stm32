@@ -21,7 +21,7 @@ Check a re-implementation, stage by stage, against the committed test vectors:
 The pipeline, and where each step runs on the STM32N6:
 
     1. read + resample to the model's rate, mono   host; the device records 24 kHz PCM16
-    2. cut into windows (2.5 s, 1.25 s hop)         firmware
+    2. cut into windows of the model's length       firmware
     3. divide each window by its peak               firmware
     4. run the model on each window                 NPU
     5. sigmoid, if the bundle emits logits          firmware (or threshold the logits)
@@ -36,6 +36,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from math import gcd
 from pathlib import Path
 
@@ -134,14 +135,26 @@ def model_input(window: np.ndarray) -> np.ndarray:
 
 
 def load_bundle(bundle: Path):
-    """The full INT8 model, its config and its labels from a bundle directory.
+    """The full INT8 model, its config and its labels from a bundle directory or for one ``.tflite`` file of it.
 
-    A bundle also ships the model split into ``_INT8_backbone`` and
-    ``_INT8_classifier``; chaining them computes the same thing.
+    A bundle holds one INT8 file per input length, ``_INT8_3s`` and ``_INT8_2.5s`` (``_INT8`` up to 2.6); the
+    directory stands for the 3 s one. The config of a file has its name, or that of the bundle without precision and
+    length. A bundle may also ship the model split into ``_backbone`` and ``_classifier``; chaining them computes the
+    same thing.
     """
-    tflite = next(p for p in sorted(bundle.glob("*_INT8.tflite")))
-    config = json.loads(next(bundle.glob("*_model_config.json")).read_text())
-    labels_file = next(p for p in sorted(bundle.glob("*_labels.txt")) if "_classifier_" not in p.name)
+    tflite = bundle
+    if bundle.is_dir():
+        files = [
+            p for end in ("_INT8.tflite", "_INT8_3s.tflite", "_INT8_*s.tflite") for p in sorted(bundle.glob(f"*{end}"))
+        ]
+        tflite = files[0]
+    family = re.sub(r"_INT8(_[0-9.]+s)?$", "", tflite.stem)
+
+    def beside(suffix: str) -> Path:
+        return next(p for p in (tflite.with_name(stem + suffix) for stem in (tflite.stem, family)) if p.is_file())
+
+    config = json.loads(beside("_model_config.json").read_text())
+    labels_file = beside("_labels.txt")
     labels = [line.strip() for line in labels_file.read_text().splitlines() if line.strip()]
     interpreter = Interpreter(model_path=str(tflite))
     interpreter.allocate_tensors()
@@ -185,7 +198,7 @@ def run(bundle: Path, audio_path: Path, explain: bool = False) -> dict:
     interpreter, config, labels, model_name = load_bundle(bundle)
     sample_rate = int(config["sample_rate"])
     window_s = float(config["chunk_duration"])
-    hop_s = window_s / 2.0  # the deployment hop: 1.25 s for 2.5 s windows
+    hop_s = window_s / 2.0  # 1.25 s for 2.5 s windows
 
     audio = read_audio(audio_path, sample_rate)
     cut = windows(audio, sample_rate, window_s, hop_s)
@@ -393,7 +406,9 @@ def output_step(bundle: Path) -> float:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--bundle", type=Path, help="Directory of an unpacked model bundle")
+    parser.add_argument(
+        "--bundle", type=Path, help="Directory of an unpacked model bundle, or one of its INT8 .tflite files"
+    )
     parser.add_argument("--audio", type=Path, default=TEST_SIGNAL, help="Recording (default: the test signal)")
     parser.add_argument("--threshold", type=float, default=0.5)
     parser.add_argument("--top", type=int, default=5)

@@ -19,12 +19,13 @@ from birdnet_edge.cli import detect
 
 ROOT = Path(__file__).resolve().parent.parent
 SIGNAL = ROOT / "reference" / "vectors" / "test_signal.wav"
+# A bundle with the files of a release, written by tests/fixtures/make_edge_bundle.py. Its tests need no TensorFlow.
+EDGE = ROOT / "tests" / "fixtures" / "edge_bundle"
 LABELS = ["Parus major_Great Tit", "Engine_Engine", "Turdus merula_Eurasian Blackbird"]
 
 
 @pytest.fixture(scope="module")
 def reference():
-    pytest.importorskip("tensorflow", reason="TensorFlow required to build the test model")
     spec = importlib.util.spec_from_file_location("reference", ROOT / "reference" / "birdnet_edge_reference.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -184,11 +185,11 @@ def test_the_precision_picks_the_model_of_a_bundle(tmp_path):
     for name in ("a_INT8.tflite", "a_INT8_backbone.tflite", "a_model_config.json", "a_labels.txt"):
         (tmp_path / name).touch()
     assert detection.find_model(tmp_path).model.name == "a_INT8.tflite"
-    with pytest.raises(FileNotFoundError, match="it has INT8"):
+    with pytest.raises(FileNotFoundError, match="it has a_INT8.tflite"):
         detection.find_model(tmp_path, precision="fp32")
     for name in ("a_FP16.tflite", "a_FP32.tflite"):
         (tmp_path / name).touch()
-    for precision, token in {"auto": "FP16", "int8": "INT8", "fp16": "FP16", "fp32": "FP32"}.items():
+    for precision, token in {"auto": "INT8", "int8": "INT8", "fp16": "FP16", "fp32": "FP32"}.items():
         files = detection.find_model(tmp_path, precision=precision)
         assert (files.model.name, files.config.name) == (f"a_{token}.tflite", "a_model_config.json")
 
@@ -198,8 +199,8 @@ def test_the_command_prints_the_model_it_runs(bundle, tmp_path, monkeypatch, cap
     shutil.copytree(bundle, folder)
     shutil.copy(folder / "Tiny_INT8.tflite", folder / "Tiny_FP16.tflite")
     for options, name in (
-        ([], "Tiny_FP16.tflite"),
-        (["--precision", "int8"], "Tiny_INT8.tflite"),
+        ([], "Tiny_INT8.tflite"),
+        (["--precision", "fp16"], "Tiny_FP16.tflite"),
         (["--precision", "fp16", "--model_path", folder / "Tiny_INT8.tflite"], "Tiny_INT8.tflite"),
     ):
         _run(monkeypatch, SIGNAL, "--bundle", folder, *options)
@@ -301,3 +302,105 @@ def test_a_long_recording_is_read_in_blocks(bundle, tmp_path, monkeypatch):
     duration, found = detect.detect_file(detector, tmp_path / "long.wav", args)
     assert duration == 200 and len(found) == 80 and found[-1].end == 200
     assert len(held) == 4 and max(held) < 61 * 48000
+
+
+@pytest.mark.parametrize(
+    ("precision", "seconds", "name", "reason"),
+    [
+        ("auto", None, "a_INT8_3s", "INT8 is the default"),
+        ("auto", 2.5, "a_INT8_2.5s", "INT8 model for this length"),
+        ("auto", 5, "a_FP16", "no INT8 model for this length"),
+        ("int8", None, "a_INT8_3s", ""),
+        ("fp16", 3, "a_FP16", ""),
+    ],
+)
+def test_the_length_picks_the_model_of_a_release(tmp_path, precision, seconds, name, reason):
+    for file in ("INT8_3s.tflite", "INT8_2.5s.tflite", "INT8_2.5s_backbone.tflite", "FP16.tflite", "labels.txt"):
+        (tmp_path / f"a_{file}").touch()
+    for file in ("a_model_config.json", "a_INT8_3s_model_config.json"):
+        (tmp_path / file).touch()
+    files = detection.find_model(tmp_path, precision=precision, seconds=seconds)
+    assert files.model.name == f"{name}.tflite" and files.labels.name == "a_labels.txt"
+    assert files.config.name == ("a_INT8_3s_model_config.json" if name == "a_INT8_3s" else "a_model_config.json")
+    assert reason in files.reason and bool(reason) == bool(files.reason)
+    with pytest.raises(FileNotFoundError, match="no INT8 .tflite model for 5 s"):
+        detection.find_model(tmp_path, precision="int8", seconds=5)
+    (tmp_path / "a_INT8_3s.tflite").rename(tmp_path / "a_INT8_5s.tflite")
+    with pytest.raises(ValueError, match="2 INT8 models .*--chunk_duration"):
+        detection.find_model(tmp_path)
+
+
+class TestEdgeBundle:
+    """A bundle as released: INT8 for 3 s and 2.5 s, FP16 for any length."""
+
+    @staticmethod
+    def detector(seconds=None, precision="auto"):
+        return detection.Detector(detection.find_model(EDGE, precision=precision, seconds=seconds), 1, seconds)
+
+    @pytest.mark.parametrize("name", ["", "Tiny_INT8_3s.tflite", "Tiny_INT8_2.5s.tflite"])
+    def test_scores_match_the_reference(self, reference, name):
+        expected = reference.run(EDGE / name, SIGNAL)
+        detector = self.detector(2.5 if "2.5" in name else None)
+        assert expected["model"] == ("Tiny_INT8_2.5s.tflite" if "2.5" in name else "Tiny_INT8_3s.tflite")
+        scores = np.stack([s for _, s in detector.score(detection.read_audio(SIGNAL, 8000))])
+        np.testing.assert_array_equal(scores, expected["probabilities"])
+        assert np.ptp(scores, axis=0).max() > 0.2
+
+    def test_the_command_runs_every_file(self, monkeypatch, capsys, tmp_path):
+        for options, name, seconds in (
+            ([], "INT8_3s", 3),
+            (["--chunk_duration", 2.5], "INT8_2.5s", 2.5),
+            (["--precision", "fp16"], "FP16", 3),
+            (["--chunk_duration", 5], "FP16", 2.5),
+        ):
+            table = tmp_path / "found.csv"
+            _run(monkeypatch, SIGNAL, "--bundle", EDGE, "--threshold", 0, "--save_csv", table, *options)
+            assert f"Model: {EDGE / f'Tiny_{name}.tflite'}" in capsys.readouterr().out
+            rows = list(csv.DictReader(table.open(encoding="utf-8")))
+            assert rows and {round(float(r["end"]) - float(r["start"]), 3) for r in rows} == {seconds}
+
+    def test_a_long_chunk_gives_the_time_of_the_best_stretch(self):
+        """Of every class by itself; the volume does not matter."""
+        rng = np.random.default_rng(2)
+        audio = np.sin(np.cumsum(np.repeat(rng.uniform(0.2, 2.5, 24), 2000))) * np.repeat(rng.uniform(0, 1, 24), 2000)
+        audio = audio.astype(np.float32)
+        long = self.detector(6)
+        found = {d.common_name: d for d in long.detect(0.1 * audio, 10.0, 16.0, threshold=0)}
+        assert len(found) == 3 and all(d.end - d.start == pytest.approx(2.5) for d in found.values())
+        np.testing.assert_allclose(long.score_window(audio), long.score_window(0.1 * audio), atol=1e-3)
+        stretches, first = (long._interpreter.get_tensor(i) for i in long._outputs[1:3])
+        assert first[0] == 0 and first[-1] <= len(audio) - 20000 and len(stretches) == len(first) > 2
+        for name, d in found.items():
+            column = [detection.split_label(x)[1] for x in LABELS].index(name)
+            assert d.start == pytest.approx(10 + first[stretches[:, column].argmax()] / 8000)
+        assert len({d.start for d in found.values()}) > 1
+
+    def test_a_short_recording_is_not_padded(self):
+        audio = detection.read_audio(SIGNAL, 8000)
+        ((start, window),) = self.detector(10).windows(audio)
+        assert start == 0 and len(window) == len(audio)
+        ((_, window),) = self.detector(10).windows(audio[:4000])
+        assert len(window) == 1.25 * 8000
+        ((_, window),) = self.detector(3).windows(audio[:4000])
+        assert len(window) == 3 * 8000
+        one = self.detector(10)
+        np.testing.assert_array_equal(one.score_window(audio), self.detector(6).score_window(audio))
+
+    @pytest.mark.parametrize(
+        ("name", "seconds", "message"),
+        [
+            ("Tiny_INT8_3s.tflite", 2.5, "takes 3 s of audio, not 2.5 s"),
+            ("Tiny_FP16.tflite", 1, "shortest input .* is 1.25 s"),
+        ],
+    )
+    def test_a_length_the_file_does_not_take_is_refused(self, name, seconds, message):
+        with pytest.raises(ValueError, match=message):
+            detection.Detector(detection.find_model(model=EDGE / name), 1, seconds)
+
+    def test_the_config_of_another_length_is_refused(self):
+        files = detection.find_model(model=EDGE / "Tiny_INT8_3s.tflite", config=EDGE / "Tiny_model_config.json")
+        with pytest.raises(ValueError, match="takes 3 s of audio, but Tiny_model_config.json says 2.5 s"):
+            detection.Detector(files)
+
+    def test_the_overlap_grows_to_1_5_s(self):
+        assert [self.detector(s).default_overlap for s in (2.5, 3, 5, 10)] == [1.25, 1.5, 1.5, 1.5]
