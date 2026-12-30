@@ -49,19 +49,17 @@ With `train --learned_filterbank` the layer has three more weights, for *M* band
 | Weight | Shape | Meaning |
 |---|---|---|
 | `spread_gaps` | M + 1 | Distances between neighboring centers: `softmax(log(mel distances) + 3 · gaps)` of the range |
-| `spread_widths` | M | Bandwidth: `limit + (base − limit) · exp(2 · tanh(3 · widths / 2))` |
+| `spread_widths` | M | Factor on the bandwidth: `exp(1.1 · tanh(3 · widths / 1.1))`, from 1/3 to 3 |
 | `spread_gains` | M | Gain of the normalized filterbank at every mel center, not trained |
 
 `models/filter_spread.py` computes the taps from them. The first two start at 0,
 which gives the fixed filterbank within float32 rounding.
 
-- `base` is the bandwidth of the fixed filterbank: half the distance between the
-  neighbors, and at least that of a Gaussian with a sigma of a sixth of the kernel
-  (89.5 Hz for 256 taps at 24 kHz). `limit` is the bandwidth at a sigma of 1/4.5 of
-  the kernel (67.1 Hz). No band reaches it: the distance to it changes by a factor
-  between 1/7.4 and 7.4, so closely spaced bands go down to 70.2 Hz. A narrow band
-  keeps a gradient for its width, unlike with a hard limit. The gradient fades as the
-  parameter grows and is 0 in float32 from about ±6.
+- The bandwidth before the factor follows the rule of the fixed filterbank: half the
+  distance between the neighbors, and at least the bandwidth of a Gaussian with a
+  sigma of a sixth of the kernel. With the factor, sigma is at most 1/4.5 of the
+  kernel (57 of 256 taps). A band at that limit gets no gradient for its bandwidth:
+  most narrow bands end there and stay there.
 - Every filter has unit energy times a gain. The gain is interpolated from
   `spread_gains` at the center of the band, without a gradient, so a band that moves
   stays near the level that the clamp at ±1 is set for.

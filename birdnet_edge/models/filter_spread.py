@@ -4,10 +4,9 @@ Every filter stays a Gabor pair. Trained are where the filters sit and how wide 
 
 - The distances between neighboring centers are ``softmax(log(mel distances) + STEP * gaps)`` of the range between the
   lowest and the highest frequency. The centers keep their order and stay in the range for any value of ``gaps``.
-- The bandwidth of a band is ``limit + (base - limit) * exp(2 * tanh(STEP * width / 2))``. ``base`` is the bandwidth of
-  the fixed filterbank at its center spacing: half the distance between its neighbors, and at least that of a Gaussian
-  with a sigma of ``kernel / 6`` taps. ``limit`` is the bandwidth at a sigma of ``kernel / 4.5`` taps, which no band
-  reaches, so a narrow band keeps a gradient.
+- The bandwidth of a band is that of the fixed filterbank at its center spacing (half the distance between its
+  neighbors, and at least what the kernel resolves at ``kernel / 6`` taps of sigma) times
+  ``exp(1.1 * tanh(STEP * width / 1.1))``, a factor between 1/3 and 3. Sigma is at most ``kernel / 4.5`` taps.
 - A filter has unit energy times a gain. The gain is a fixed function of the center frequency, measured once on the
   normalized fixed filterbank, so a band that moves stays near the same level under the clamp. It has no gradient.
 
@@ -29,7 +28,7 @@ from birdnet_edge.audio.mel import mel_frequencies
 # the learning rate instead (:func:`rate_factor`).
 STEP = 3.0
 STEP_RUN = 58_680  # training steps of the runs that STEP was set with
-WIDTH_RANGE = 2.0  # log of the largest change of a bandwidth's distance to the limit: a factor of 7.4
+WIDTH_LIMIT = 1.1  # log of the largest change of a bandwidth: a factor of 3
 RANGES_HZ = (0, 500, 1000, 2000, 4000, 8000)  # lower edges of the frequency ranges in the summary
 
 
@@ -71,10 +70,10 @@ class FilterSpread:
         distances = (self.fmax - self.fmin) * tf.nn.softmax(start + STEP * tf.convert_to_tensor(gaps))
         edges = tf.concat([[0.0], tf.cumsum(distances)], 0) + self.fmin
         spacing = (edges[2:] - edges[:-2]) / 2.0
-        limit, narrowest = (self.sample_rate * k / (2 * np.pi * self.kernel) for k in (4.5, 6))
-        factor = tf.exp(WIDTH_RANGE * tf.tanh(STEP * tf.convert_to_tensor(widths) / WIDTH_RANGE))
-        bandwidths = limit + (tf.maximum(spacing, narrowest) - limit) * factor
-        return edges[1:-1], self.sample_rate / (2 * np.pi * bandwidths)
+        narrowest = self.sample_rate * 6 / (2 * np.pi * self.kernel)
+        factor = tf.exp(WIDTH_LIMIT * tf.tanh(STEP * tf.convert_to_tensor(widths) / WIDTH_LIMIT))
+        bandwidths = tf.maximum(spacing, narrowest) * factor
+        return edges[1:-1], tf.minimum(self.sample_rate / (2 * np.pi * bandwidths), self.kernel / 4.5)
 
     def _gains_at(self, centers, gains):
         """``gains``, given at the mel centers, interpolated at ``centers``; constant outside the mel centers."""
