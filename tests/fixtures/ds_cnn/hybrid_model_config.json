@@ -1,0 +1,36 @@
+{
+  "sample_rate": 24000,
+  "num_mels": 16,
+  "spec_width": 384,
+  "fft_length": 512,
+  "chunk_duration": 2.5,
+  "hop_length": 156,
+  "audio_frontend": "hybrid",
+  "mag_scale": "pwl",
+  "input_compression": "sqrt",
+  "raw_magnitude": "alpha_max",
+  "raw_overlap": 2,
+  "raw_bank": "pair",
+  "raw_exposure_gain": 1.0,
+  "raw_exposure_mode": "channels",
+  "output_activation": "sigmoid",
+  "embeddings_size": 16,
+  "alpha": 0.25,
+  "depth_multiplier": 1,
+  "head_pooling": "gap",
+  "dw_kernel_size": 5,
+  "stage_widths": [
+    32,
+    64,
+    64,
+    64
+  ],
+  "dropout_rate": 0.5,
+  "frontend_trainable": false,
+  "num_classes": 3,
+  "class_names": [
+    "a",
+    "b",
+    "c"
+  ]
+}
