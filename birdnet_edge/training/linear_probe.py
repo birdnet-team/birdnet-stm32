@@ -43,6 +43,7 @@ def run_linear_probe(args: argparse.Namespace) -> None:
     if not os.path.isfile(cfg_path):
         raise FileNotFoundError(f"Model config not found: {cfg_path}. Train a full model first.")
     old_cfg = ModelConfig.load(cfg_path)
+    old_cfg.require_waveform("The linear probe")
 
     # Load pretrained model
     print(f"[linear-probe] Loading pretrained model from {args.checkpoint_path}")

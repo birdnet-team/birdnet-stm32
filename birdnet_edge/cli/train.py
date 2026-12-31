@@ -1082,6 +1082,10 @@ def main():
 
         start = load_keras_model(args.init_checkpoint)
         got, want = start.get_layer("audio_frontend"), model.get_layer("audio_frontend")
+        if not isinstance(got, type(want)):
+            raise SystemExit(
+                "--init_checkpoint is a hybrid model, which this version runs and converts but does not train"
+            )
         for key in ("mel_bins", "spec_width", "sample_rate", "chunk_duration"):
             if getattr(got, key) != getattr(want, key):
                 raise SystemExit(

@@ -568,6 +568,7 @@ def run_qat(args: argparse.Namespace) -> None:
     if not os.path.isfile(cfg_path):
         raise FileNotFoundError(f"Model config not found: {cfg_path}")
     cfg = ModelConfig.load(cfg_path)
+    cfg.require_waveform("Quantization-aware training")
 
     classes = load_classes_file(args.classes_file) if args.classes_file else list(cfg.class_names)
     if not classes:

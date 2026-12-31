@@ -90,6 +90,7 @@ def main() -> None:
     if not os.path.isfile(args.model_config):
         raise FileNotFoundError(f"Model config JSON not found: {args.model_config}")
     cfg = ModelConfig.load(args.model_config)
+    cfg.require_waveform("finetune-head")
     classes = cfg.class_names
     out = Path(args.output_path)
     out.parent.mkdir(parents=True, exist_ok=True)

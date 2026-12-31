@@ -53,7 +53,9 @@ def main():
         raise FileNotFoundError(f"Model config JSON not found: {args.model_config}")
     if args.gain_samples + CHECK_SAMPLES > args.num_samples:
         raise SystemExit(f"--num_samples must be at least --gain_samples + {CHECK_SAMPLES}")
-    cfg = ModelConfig.load(args.model_config).to_dict()
+    config = ModelConfig.load(args.model_config)
+    config.require_waveform("equalize")
+    cfg = config.to_dict()
 
     file_paths = calibration_source(args.data_path_train, cfg.get("class_names") or None)
     paths = stratified_sample_paths(file_paths, args.num_samples, seed=42)
