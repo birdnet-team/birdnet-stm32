@@ -29,7 +29,7 @@ bundle with INT8 files of several input lengths has a config for each: the one
 with the name of the file, or else the one without precision and length.
 
 The model computes its spectrogram inside the network, so the caller only
-normalizes the waveform.
+normalizes the waveform. The one exception is a [hybrid model](#hybrid-models).
 
 ## Chunks
 
@@ -45,6 +45,26 @@ seconds of audio give chunks starting at 0, 1.25, 2.5 and 3.5 s.
 
 Divide each chunk by its own largest absolute sample, `x / (max|x| + 1e-6)`.
 Normalize per chunk, not per file.
+
+## Hybrid models
+
+2.0 Hybrid takes a spectrogram instead of the normalized waveform. Its config says
+`"audio_frontend": "hybrid"` and gives `fft_length` (512) and `spec_width` (384
+frames). In place of step 3, for each chunk:
+
+1. The hop is the length of the chunk divided by `spec_width`, rounded down: 156
+   samples.
+2. Put 256 zeros on both sides of the chunk. Frame `t` is the 512 samples from
+   `156 t` on.
+3. Multiply each frame by the periodic Hann window, `0.5 - 0.5 cos(2πn / 512)`.
+4. Take the magnitudes of its Fourier transform, without scaling, for the bins 0 to
+   255. The bin at 12 kHz is dropped.
+5. Take the square root of every value.
+6. Scale the chunk to 0 to 1: `(S - min) / (max - min + 1e-10)`.
+
+The input tensor is `[1, 256, 384, 1]`: bins, then frames. The peak normalization is
+not needed. `hybrid_input()` in `reference/birdnet_edge_reference.py` is this
+computation, and `firmware/Src/audio_stft.c` has it in C.
 
 ## Model output
 

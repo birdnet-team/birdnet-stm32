@@ -37,6 +37,7 @@ tests/
 ├── test_detect.py               # detect: scores, table, CSV, microphone, light install
 ├── test_builder.py              # Model builder and N6-B0 backbones
 ├── test_eval_reports.py         # Evaluation reporting (species AP, DET, HTML, benchmark)
+├── test_firmware_stft.py        # Firmware spectrogram of hybrid models against the host
 ├── test_firmware_wav.py         # Firmware WAV reader, compiled for the host with sanitizers
 ├── test_frontend_design.py      # Filterbank split, band gains, tensor names
 ├── test_frontend_layer.py       # AudioFrontendLayer shapes and serialization
@@ -49,6 +50,7 @@ tests/
 ├── test_pooling.py              # avg/max/lme pooling
 ├── test_qat.py                  # Quantization-aware training
 ├── test_quantization_sim.py     # Quantization simulation utilities
+├── test_released_models.py      # Scores of the released 2.x models; needs their bundles in BIRDNET_BUNDLES or release/
 ├── test_runners.py              # Evaluation runner pipeline
 ├── test_split.py                # Backbone/classifier split and chained inference
 ├── test_threshold_opt.py        # Threshold optimization

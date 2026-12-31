@@ -19,7 +19,6 @@ A complete run produces output in this order:
 [INIT] Configuring NPU...
 
 === BirdNET Edge SD Card Inference ===
-[INFO] Frontend: raw (waveform → NPU)
 [INFO] Sample rate: 24000 Hz, chunk: 2.500s (60000 samples), classes: 25
 [INIT] Initialising NPU network...
 [OK] NPU input:  "..."  240000 bytes
@@ -84,7 +83,7 @@ Parsed sample rate, bit depth, channels, and total samples.
 Per-file timing in milliseconds (1 ms resolution from `HAL_GetTick()`):
 
 - `read` — SD card I/O (FatFs `f_read` + PCM16→float32 conversion)
-- `prep` — CPU time of the peak normalization
+- `prep` — CPU time of the peak normalization, or of the spectrogram of a hybrid model
 - `npu` — NPU inference (including cache flush/invalidate and memcpy)
 - `total` — sum of the above
 

@@ -20,35 +20,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The scripts `train.py`, `convert.py` and `test.py` in the repository root are
   removed. Use `python -m birdnet_edge train`, `convert` and `evaluate`.
 
-- **One frontend and one network family.** The model takes the peak-normalized
-  waveform and computes its spectrogram itself, and the backbone is N6-B0
-  (`efficientnet_b0_n6`) or its wide variant (`efficientnet_b0_n6w`). Models with
-  the `hybrid` or `librosa` frontend, the DS-CNN backbone, a one-exposure or
-  `pair` filterbank, the `alpha_max` envelope, a channel split of the
-  filterbank or channel attention need release 2.6 of the repository. `train`
-  lost `--audio_frontend`, `--fft_length`, `--mag_scale`, `--input_compression`,
+- **`train` has one frontend and one network family.** The model takes the
+  peak-normalized waveform and computes its spectrogram itself, and the backbone is
+  N6-B0 (`efficientnet_b0_n6`) or its wide variant (`efficientnet_b0_n6w`). To train
+  a model with another frontend or network, use release 2.6 of the repository.
+- **Every released 2.x model runs, 1.x models are not supported.** `detect`,
+  `evaluate`, `convert`, `select-classes`, `deploy`, `board-test` and the reference
+  script take 2.0 to 2.6, with the scores of release 2.6. That includes 2.0 Hybrid,
+  whose input is a spectrogram, and the DS-CNN network of 2.0 and 2.1. See
+  [What runs with this version](docs/pretrained-models.md#what-runs-with-this-version).
+  Not for hybrid models: other input lengths and sampling rates, `finetune-head`,
+  `equalize` and `train`. Models with the `librosa` frontend, a one-exposure or `pair`
+  filterbank, the `alpha_max` envelope, a channel split of the filterbank or channel
+  attention are refused with a message that names release 2.6.
+- `train` lost `--audio_frontend`, `--fft_length`, `--mag_scale`, `--input_compression`,
   `--alpha`, `--depth_multiplier`, `--dw_kernel_size`, `--stage_widths`,
   `--attention_stages` and `--raw_exposure_gain`. The frontend has no options and
   its design is fixed: `|re| + |im|` envelope, fused bank of two exposures at
   gain 16, tap split, piecewise-linear magnitude curve.
 - The model config has the fields `sample_rate`, `num_mels`, `spec_width`,
   `chunk_duration`, `output_activation`, `embeddings_size`, `backbone`,
-  `b0_blocks`, `dropout_rate` and the class fields. The configs and checkpoints
-  of 2.6 load; a config or a checkpoint with another design is refused with a
-  message that names release 2.6. Converted models no longer record
-  `audio_frontend`, `fft_length`, `mag_scale`, `input_compression`, `alpha`,
-  `stage_widths` and the other fixed fields.
+  `b0_blocks`, `dropout_rate` and the class fields. Converted models no longer record
+  `mag_scale`, `alpha`, `stage_widths` and the other fixed fields; `audio_frontend`,
+  `fft_length` and `input_compression` are in the config of a hybrid model only.
 - Python: `birdnet_edge.models.dscnn.build_dscnn_model` is
   `birdnet_edge.models.builder.build_model`; `birdnet_edge.audio.stft`,
   `birdnet_edge.audio.spectrogram` and `birdnet_edge.models.blocks` are removed,
   and `equalize_raw_frontend` is `equalize_frontend`. `equalize --stages` has no
   `fb` stage: the bank is normalized in training.
-- The firmware has no STFT, mel filterbank or CMSIS-DSP; it peak-normalizes the
-  waveform and runs the NPU. The `[BENCH]` line reports `prep` (the
-  normalization) where it reported `stft`, and the `board-test` JSON has
-  `prep_ms` and `avg_prep_ms`. This change is untested on a board.
+- The firmware has no mel filterbank, and its STFT with CMSIS-DSP is built for a
+  hybrid model only. The `[BENCH]` line reports `prep` (the peak normalization, or the
+  spectrogram of a hybrid model) where it reported `stft`, and the `board-test` JSON has
+  `prep_ms` and `avg_prep_ms`.
 - `reference/c` holds the windows and the peak normalization only. The
-  reference vectors of the hybrid bundles and of 1.5 and 1.6 Raw (one exposure)
+  reference vectors of the 1.x Hybrid bundles and of 1.5 and 1.6 Raw (one exposure)
   are removed.
 - The `librosa` test dependency is removed. The pages Spectrogram Input and
   Adding a Frontend are removed; Audio Frontends describes the one frontend.

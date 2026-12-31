@@ -67,6 +67,7 @@ sequence (see [Building & Flashing — Init Sequence](building.md#init-sequence)
 | Buffer | Size | Alignment | Notes |
 |---|---|---|---|
 | `audio_buf` | `CHUNK_SAMPLES × 4` bytes | 32 B (DCache line) | e.g. 72,000 × 4 = 288 KB @ 24 kHz × 3 s |
+| `spec_buf` | `256 × APP_SPEC_WIDTH × 4` bytes | 32 B | Hybrid models only: 384 KB for 2.0 Hybrid |
 | `file_list` | `SD_MAX_FILES × SD_MAX_PATH` bytes | .bss | 512 × 128 = 64 KB |
 | `scores` | `NUM_CLASSES × 4` bytes | .bss | Static, so a large class count does not overflow the stack |
 

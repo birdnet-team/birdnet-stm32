@@ -34,6 +34,7 @@ For each `.wav` file on the SD card:
 
 1. **Read**: parse the RIFF/WAVE header and load the first chunk as float32.
 2. **Peak normalization**: divide the waveform by its largest absolute sample. The model computes its spectrogram itself, with a Gabor filterbank on the NPU.
+   For a [hybrid model](../../../pretrained-models.md#hybrid-models), the firmware computes the spectrogram on the Cortex-M55 instead.
 3. **NPU inference**: copy the waveform to the NPU input, run the model and read the class scores.
 4. **Output**: print the top-K classes and the timing over UART.
 
@@ -43,10 +44,11 @@ Per 2.5 s chunk at the default 400 MHz clock profile, without the SD card read.
 [Benchmarks](../../../benchmarks.md#cost-on-the-device) lists every released
 model.
 
-| Stage | 2.6 Raw | Notes |
-|---|---:|---|
-| NPU inference | 69 ms | Model-dependent; includes the filterbank |
-| **Total** | **69 ms** | |
+| Stage | 2.6 Raw | 2.0 Hybrid | Notes |
+|---|---:|---:|---|
+| Spectrogram (Cortex-M55) | - | 33 ms | Hybrid models only |
+| NPU inference | 69 ms | 20 ms | Model-dependent; includes the filterbank |
+| **Total** | **69 ms** | **53 ms** | |
 
 The SD card read depends on the card and the file length. A recorder
 that streams from its microphone does not pay it.
@@ -58,15 +60,18 @@ firmware/
 ├── Src/
 │   ├── main.c           # Board init + processing loop
 │   ├── wav_reader.c     # RIFF/WAVE parser, PCM16→float32
+│   ├── audio_stft.c     # Spectrogram of a hybrid model
 │   └── sd_handler.c     # BSP SD + FatFs mount/scan/write
 ├── Inc/
 │   ├── app_config.h     # Audio params (patched at deploy time)
 │   ├── app_labels.h     # Class names (auto-generated)
 │   ├── wav_reader.h
+│   ├── audio_stft.h
 │   └── sd_handler.h
 ├── Drivers/
 │   ├── HAL_SD/          # HAL SD card driver sources
 │   ├── FatFs/           # FatFs R0.15 filesystem
+│   ├── CMSIS-DSP/       # Fourier transform for audio_stft.c
 │   └── stm32n6570_discovery_sd.*  # BSP SD driver
 └── README.md            # Pointer to this section
 ```

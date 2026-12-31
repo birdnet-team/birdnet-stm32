@@ -66,6 +66,8 @@ python -m birdnet_edge convert \
   ONNX needs `pip install 'birdnet-edge[release]'`.
 - Any length needs a model whose frames fill its chunk, as the default 448 frames
   fill 2.5 s at 24 kHz.
+- A [hybrid model](pretrained-models.md#hybrid-models) has one length and one sampling
+  rate. Its FP16 and ONNX files take the same input as its INT8 file.
 
 [Input and Output Contract](inference.md#any-length-files) says how to call the
 any-length files.

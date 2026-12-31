@@ -21,9 +21,8 @@ Which one to use:
 - **2.4 Raw** is the smallest global raw model.
 - **2.3 Raw** finds slightly more calls at a threshold of 0.5 on the 1,007
   species, at a higher compute cost.
-- **2.0 Hybrid** is the fastest global model on a PC. It takes a spectrogram
-  computed outside the model, and `detect`, `evaluate` and the firmware of this
-  version do not run it: use release 2.6 of the repository.
+- **2.0 Hybrid** is the fastest global model on a PC. Its input is a
+  [spectrogram](#hybrid-models), which costs time on a microcontroller.
 - **1.9 Raw** covers 90 species of the northeastern United States.
 
 Notes for 2.6 Raw:
@@ -34,6 +33,33 @@ Notes for 2.6 Raw:
 
 The [changelog](https://github.com/birdnet-team/birdnet-stm32/blob/master/CHANGELOG.md)
 describes every release.
+
+## What runs with this version
+
+| Model | `detect`, `evaluate`, `select-classes` | `convert` from the `.keras` file | STM32N6 |
+|---|---|---|---|
+| 2.0 to 2.6 Raw | yes | INT8, FP16 and ONNX, any [length](conversion.md#input-length) and [rate](conversion.md#sampling-rate) | yes |
+| 2.6 regional | yes | no `.keras` file | yes |
+| 2.0 Hybrid | yes | INT8, FP16 and ONNX for 2.5 s at 24 kHz | yes |
+| 1.x | not supported | not supported | not supported |
+
+The scores are those of release 2.6 of the repository. For a 1.x model, and to
+train a model with the network of 2.0 and 2.1 or with the hybrid input, use that
+release.
+
+### Hybrid models
+
+A raw model takes audio and computes its spectrogram itself. A hybrid model takes
+a spectrogram: the program or the device computes a Fourier transform before each
+run. The config of a hybrid model says `"audio_frontend": "hybrid"`.
+
+- `detect`, `evaluate`, `convert` and the firmware compute the spectrogram. Nothing
+  changes in how you call them. Your own program has to compute it as in
+  [Hybrid models](inference.md#hybrid-models).
+- The input is always 2.5 s at 24 kHz. `--chunk_duration` and `--sample_rate` do not
+  apply.
+- `finetune-head`, `equalize` and `train`, with and without `--qat`, do not take
+  hybrid models.
 
 ## Regional models
 

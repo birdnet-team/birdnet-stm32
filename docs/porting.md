@@ -29,7 +29,8 @@ directory holds:
   the windows and the peak normalization in portable C.
 - [`vectors/`](https://github.com/birdnet-team/birdnet-stm32/tree/master/reference/vectors):
   a synthetic test recording and the value of every intermediate stage on it,
-  for each released bundle with the two-exposure frontend (1.7 and later).
+  for each released raw bundle from 1.7 on and for 2.0 Hybrid. The C code has no
+  hybrid input; `firmware/Src/audio_stft.c` has it, for CMSIS-DSP.
 
 ```bash
 # Run a bundle on a recording; --explain prints each stage's shape and range

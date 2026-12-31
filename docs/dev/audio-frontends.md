@@ -4,7 +4,8 @@
 every model. It takes the peak-normalized waveform `[B, samples, 1]` and
 returns a spectrogram `[B, mel_bins, spec_width, 1]` for the backbone, so the
 whole pipeline is one model and nothing but the peak normalization runs
-outside it.
+outside it. `HybridFrontend` in `birdnet_edge.models.hybrid` takes its place in 2.0
+Hybrid, which this version [runs but does not train](../pretrained-models.md#hybrid-models).
 
 ```mermaid
 flowchart LR

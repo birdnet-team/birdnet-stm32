@@ -106,7 +106,8 @@ Microphone input is tested with a simulated device only.
   recording and uses that one, or resamples to the nearest. A wrong rate in the header of a
   file gives wrong scores.
 - Everything above 12 kHz is discarded, whatever the rate of the recording.
-- A model of release 2.6 or later runs. For an older one use release 2.6 of the repository.
+- Models from 2.0 on run ([table](pretrained-models.md#what-runs-with-this-version)). For
+  a 1.x model use release 2.6 of the repository.
 
 ## From Python
 

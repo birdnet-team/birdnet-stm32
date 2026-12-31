@@ -47,7 +47,7 @@ length and the class count and refuses to run on a mismatch.
 ≥ `APP_SCORE_THRESHOLD`.
 
 **Benchmark timing** — `HAL_GetTick()` (1 ms resolution) wraps each stage:
-read, prep (the peak normalization), NPU. Per-file `[BENCH]` lines and an aggregate summary at the end.
+read, prep (the peak normalization, or the spectrogram of a hybrid model), NPU. Per-file `[BENCH]` lines and an aggregate summary at the end.
 
 ### Functions
 
@@ -116,6 +116,27 @@ typedef struct {
 - **No resampling** — sample rate must match `APP_SAMPLE_RATE`.
 - **First chunk only** — reads from the start of the file, not seeking to
   arbitrary positions.
+
+---
+
+## `audio_stft.c` — Spectrogram of a Hybrid Model
+
+**Location:** `firmware/Src/audio_stft.c`
+
+Built for [hybrid models](../../../pretrained-models.md#hybrid-models) only, together
+with the subset of [CMSIS-DSP](https://github.com/ARM-software/CMSIS-DSP) in
+`firmware/Drivers/CMSIS-DSP`. The firmware of any other model is the same with and
+without these files in the repository.
+
+| Function | Purpose |
+|---|---|
+| `stft_magnitude()` | Magnitudes of the Hann-windowed frames, `[256, 384]` for 2.0 Hybrid |
+| `spec_sqrt_normalize()` | Square root, then scaling to 0 to 1 over the chunk |
+
+[Input and Output Contract](../../../inference.md#hybrid-models) has the arithmetic.
+`tests/test_firmware_stft.py` compares the C code with the host. The code and its
+tables take about 9 KB of `AXISRAM1_S`, the buffers 398 KB, of which the spectrogram
+has 384 KB.
 
 ---
 

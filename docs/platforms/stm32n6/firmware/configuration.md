@@ -33,6 +33,7 @@ The `board-test` command calls the same generator automatically.
 | `APP_NUM_CLASSES` | `10` | Number of output classes. **Must match** the model's output dimension. |
 | `APP_TOP_K` | `5` | Number of top predictions printed per file. |
 | `APP_SCORE_THRESHOLD` | `0.01` | Minimum score (0–1) to include in output. Below this, predictions are suppressed. |
+| `APP_HYBRID`, `APP_SPEC_WIDTH` | `1`, `384` | [Hybrid models](../../../pretrained-models.md#hybrid-models) only: the firmware computes a spectrogram with this many frames. |
 | `APP_AUDIO_DIR` | `"audio"` | SD card subdirectory to scan for WAV files. |
 
 ### Board Support Defines
