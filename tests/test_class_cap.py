@@ -114,11 +114,11 @@ def test_floor_repeats_small_classes_up_to_the_floor():
     assert set(f for f in p if "/mid/" in f) == set(paths({"mid": 4}))
 
 
-def test_floor_repeats_a_file_at_most_three_times():
-    passes = ClassCappedPasses(paths({"big": 10, "tiny": 1}), cap=8, floor=6, rng=random.Random(0))
+def test_floor_repeats_a_file_at_most_six_times():
+    passes = ClassCappedPasses(paths({"big": 10, "tiny": 1}), cap=8, floor=8, rng=random.Random(0))
     p = passes.next_pass()
-    assert per_class(p)["tiny"] == 3
-    assert max(Counter(p).values()) == 3
+    assert per_class(p)["tiny"] == 6
+    assert max(Counter(p).values()) == 6
 
 
 def test_floor_leaves_noise_folders_alone():

@@ -484,7 +484,7 @@ def get_args() -> argparse.Namespace:
         default=0,
         help=(
             "With --class_cap_per_epoch: a class that draws fewer files than this in an epoch repeats them "
-            "(newly cropped and augmented) up to this many draws, at most 3 times its own count (default 0 = off)."
+            "(newly cropped and augmented) up to this many draws, at most 6 times its own count (default 0 = off)."
         ),
     )
     parser.add_argument(

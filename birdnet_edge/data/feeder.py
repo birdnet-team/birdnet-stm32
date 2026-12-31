@@ -47,7 +47,7 @@ _POOL_POLL_INTERVAL_S = 0.01
 # Batches the feeder may have handed to the trainer and not yet got back (a raw batch of 32 is ~8 MB).
 _BATCHES_AHEAD = 8
 # A class below the per-epoch floor repeats its drawn files at most this many times in one pass.
-FLOOR_MAX_REPEAT = 3
+FLOOR_MAX_REPEAT = 6
 # Other files of its class tried in place of a recording that is too short for every input length.
 _REPLACE_TRIES = 3
 # Passes over the files without one recording long enough for the next batch before training stops with an error.

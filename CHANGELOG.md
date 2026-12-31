@@ -131,6 +131,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `--class_floor_per_epoch` repeats the files of a small class up to 6 times per
+  epoch, not 3. Species with few training files gain, the others keep their scores.
 - The documentation has sections for using a model, for training one and for each
   platform. The pages on deployment and firmware are under
   [`docs/platforms/stm32n6/`](docs/platforms/stm32n6/index.md); their old

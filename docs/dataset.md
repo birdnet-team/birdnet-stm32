@@ -41,7 +41,7 @@ model, pick a subset of species, for example those of one region.
 3. Balances each epoch: at most `--class_cap_per_epoch` (default 3,000) files
    per class, a different subset each epoch. With `--class_floor_per_epoch`, a
    class below the floor repeats its files, newly cropped, up to the floor and
-   at most 3 times its own count.
+   at most 6 times its own count.
 4. Loads up to `--max_duration` (default 60 seconds) of each file and cuts
    chunks of `--chunk_duration` (default 2.5 seconds).
 5. Peak-normalizes each chunk, which is the model input.
