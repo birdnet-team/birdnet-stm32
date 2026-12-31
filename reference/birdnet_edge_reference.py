@@ -23,12 +23,15 @@ The pipeline, and where each step runs on the STM32N6:
     1. read + resample to the model's rate, mono   host; the device records 24 kHz PCM16
     2. cut into windows of the model's length       firmware
     3. divide each window by its peak               firmware
+       (hybrid models: compute its spectrogram)
     4. run the model on each window                 NPU
     5. sigmoid, if the bundle emits logits          firmware (or threshold the logits)
     6. pool windows per file (max), threshold       firmware
 
 The model computes its own spectrogram inside the network, with a filterbank that
-runs on the NPU, so all it needs is the normalized waveform.
+runs on the NPU, so all it needs is the normalized waveform. The exception is
+2.0 Hybrid, whose config says ``"audio_frontend": "hybrid"``: it takes a
+spectrogram, step 3b.
 """
 
 from __future__ import annotations
@@ -124,9 +127,52 @@ def peak_normalize(window: np.ndarray) -> np.ndarray:
     return window / (np.max(np.abs(window)) + 1e-6)
 
 
-def model_input(window: np.ndarray) -> np.ndarray:
-    """One window as the model's input tensor, without the batch axis: ``[samples, 1]``."""
-    return peak_normalize(window)[:, None].astype(np.float32)
+# ---------------------------------------------------------------------------
+# Step 3b: model input of a hybrid model
+# ---------------------------------------------------------------------------
+
+
+def magnitude_stft(window: np.ndarray, fft_length: int, frames: int) -> np.ndarray:
+    """Magnitudes of a short-time Fourier transform, ``[fft_length // 2, frames]``.
+
+    1. The hop follows from the number of frames: ``samples // frames`` (2.5 s at
+       24 kHz into 384 frames: 156 samples).
+    2. Centered frames: with ``fft_length // 2`` zeros on both sides of the
+       window, frame ``i`` covers the samples ``[i * hop, i * hop + fft_length)``.
+    3. Multiply by the periodic Hann window (divided by ``fft_length``, not by
+       ``fft_length - 1``), take the real FFT without scaling, and keep ``|X[k]|``
+       for ``k = 0 .. fft_length / 2 - 1``. The Nyquist bin is dropped.
+    """
+    hop = len(window) // frames
+    hann = (0.5 - 0.5 * np.cos(2.0 * np.pi * np.arange(fft_length) / fft_length)).astype(np.float32)
+    padded = np.pad(window, fft_length // 2)
+    spectrum = np.zeros((fft_length // 2, frames), dtype=np.float32)
+    for i in range(frames):
+        spectrum[:, i] = np.abs(np.fft.rfft(padded[i * hop : i * hop + fft_length] * hann))[: fft_length // 2]
+    return spectrum
+
+
+def hybrid_input(window: np.ndarray, fft_length: int, frames: int) -> np.ndarray:
+    """Square root of the magnitudes, then ``(S - min) / (max - min + 1e-10)`` over the window.
+
+    The last step removes the recording gain, so the window is not divided by its
+    peak first (it would change nothing).
+    """
+    spectrum = np.sqrt(magnitude_stft(window, fft_length, frames))
+    low, high = float(spectrum.min()), float(spectrum.max())
+    return ((spectrum - low) / (high - low + 1e-10)).astype(np.float32)
+
+
+def model_input(window: np.ndarray, config: dict) -> np.ndarray:
+    """One window as the model's input tensor, without the batch axis.
+
+    ``[samples, 1]``, or ``[bins, frames, 1]`` for a hybrid model.
+    """
+    if config.get("audio_frontend", "raw") == "raw":
+        return peak_normalize(window)[:, None].astype(np.float32)
+    if (config["audio_frontend"], config.get("input_compression")) != ("hybrid", "sqrt"):
+        raise ValueError("this model has an input that only release 2.6 of the repository describes")
+    return hybrid_input(window, int(config["fft_length"]), int(config["spec_width"]))[:, :, None]
 
 
 # ---------------------------------------------------------------------------
@@ -202,7 +248,7 @@ def run(bundle: Path, audio_path: Path, explain: bool = False) -> dict:
 
     audio = read_audio(audio_path, sample_rate)
     cut = windows(audio, sample_rate, window_s, hop_s)
-    inputs = np.stack([model_input(w) for w in cut])
+    inputs = np.stack([model_input(w, config) for w in cut])
     outputs = predict(interpreter, inputs)
     probabilities = to_probabilities(outputs, config)
     pooled = pool(probabilities)
@@ -288,6 +334,7 @@ def write_vectors(bundle: Path, audio_path: Path, out: Path) -> None:
                 "chunk_duration",
                 "spec_width",
                 "output_activation",
+                *(("audio_frontend", "fft_length", "input_compression") if "audio_frontend" in r["config"] else ()),
             )
         },
         "audio_samples": _summary(r["audio"]),
