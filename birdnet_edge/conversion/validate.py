@@ -212,7 +212,8 @@ def any_length_parity(
     Args:
         model: The Keras model.
         predict: Scores ``[1, classes]`` of an input ``[1, samples, 1]``.
-        samples_at: Yields ``[audio]`` items of a length in seconds, peak-normalized.
+        samples_at: Yields ``[audio]`` items of a length in seconds, peak-normalized. For a hybrid model, which has
+            one length, its spectrograms.
         logits: Whether the models emit logits (else probabilities).
         lengths: Input lengths in seconds.
 
@@ -222,13 +223,15 @@ def any_length_parity(
     """
     from birdnet_edge.models.any_length import any_length_network
 
-    network = any_length_network(model)
+    hybrid = len(model.inputs[0].shape) == 4
+    network = (lambda x, training: [model(x, training=training)]) if hybrid else any_length_network(model)
     results = {}
     for seconds in lengths:
         errors, count = np.zeros(2), 0
         for (audio,) in samples_at(seconds):
             want = np.asarray(network(audio, training=False)[0]).max(axis=0)
-            got = np.asarray(predict(0.25 * audio))[0]  # at another volume: the file normalizes by itself
+            # At another volume: the file normalizes by itself.
+            got = np.asarray(predict(audio if hybrid else 0.25 * audio))[0]
             as_probability = expit(got) - expit(want) if logits else got - want
             errors = np.maximum(errors, [np.abs(got - want).max(), np.abs(as_probability).max()])
             count += 1

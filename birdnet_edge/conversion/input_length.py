@@ -157,6 +157,14 @@ def any_length_model(model: tf.keras.Model, batch: int | None = None) -> tf.kera
     return tf.keras.Model(audio, tf.keras.layers.GlobalMaxPooling1D()(by_input([rows, audio])), name=model.name)
 
 
+def convert_fp16(model: tf.keras.Model) -> bytes:
+    """An FP16 TFLite model with the input and the output of ``model``: the FP16 file of a hybrid model."""
+    converter = tf.lite.TFLiteConverter.from_keras_model(model)
+    converter.optimizations = [tf.lite.Optimize.DEFAULT]
+    converter.target_spec.supported_types = [tf.float16]
+    return bytes(converter.convert())
+
+
 # Outputs of the any-length TFLite file, in this order.
 OUTPUTS = ("scores", "stretch_scores", "stretch_starts")
 

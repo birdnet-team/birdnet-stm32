@@ -15,8 +15,9 @@ import tensorflow as tf
 from tqdm import tqdm
 
 from birdnet_edge.audio.activity import pick_random_samples
+from birdnet_edge.audio.hybrid import hybrid_input, is_hybrid
 from birdnet_edge.audio.io import peak_normalize
-from birdnet_edge.conversion.input_length import any_length_model, convert_any_length, fixed_length_model
+from birdnet_edge.conversion.input_length import any_length_model, convert_any_length, convert_fp16, fixed_length_model
 from birdnet_edge.conversion.pwl_split import SPLIT_YT, can_split, split_pwl
 from birdnet_edge.conversion.quantize import (
     ACTIVATION_RANGE_PERCENTILE,
@@ -151,7 +152,8 @@ def get_args() -> argparse.Namespace:
         action="store_true",
         help=(
             "Also write <name>_FP16.tflite, which takes any input length and normalizes its input itself. It has a "
-            f"signature for each of {', '.join(f'{rate:,}' for rate in SAMPLING_RATES)} Hz"
+            f"signature for each of {', '.join(f'{rate:,}' for rate in SAMPLING_RATES)} Hz. That of a hybrid model takes "
+            "the input of the INT8 model"
         ),
     )
     parser.add_argument(
@@ -228,7 +230,7 @@ MAX_ONNX_ERROR = 1e-3
 
 
 def _write_checked(path: str, write, checks: dict, logits: bool, key: str, limit: float) -> dict:
-    """Write an any-length model to ``path`` once it agrees with its Keras model at several lengths.
+    """Write a float model to ``path`` once it agrees with its Keras model at several lengths.
 
     Args:
         path: Output file.
@@ -266,12 +268,22 @@ def _write_checked(path: str, write, checks: dict, logits: bool, key: str, limit
     finally:
         if os.path.exists(temporary_path):
             os.unlink(temporary_path)
-    print(f"Any-length model saved to {path}")
+    print(f"Float model saved to {path}")
     first, *others = parity
     report = {"path": os.path.basename(path), "size_bytes": os.path.getsize(path), "parity": parity[first]}
     if others:
         report["parity_at_other_rates"] = {rate: parity[rate] for rate in others}
     return report
+
+
+def _export_hybrid_fp16(model, path: str, samples_at, logits: bool, cfg: dict) -> dict:
+    """Write and check the FP16 TFLite model of a hybrid model, which has one input length and one sampling rate."""
+
+    def write(temporary_path):
+        Path(temporary_path).write_bytes(convert_fp16(model))
+
+    checks = {cfg["sample_rate"]: (model, lambda p: TFLiteRunner(p).predict, samples_at, (cfg["chunk_duration"],))}
+    return _write_checked(path, write, checks, logits, "max_probability_error", MAX_FP16_PROBABILITY_ERROR)
 
 
 def _export_fp16(model, path: str, samples_at, logits: bool, rates: tuple[int, ...]) -> dict:
@@ -292,8 +304,8 @@ def _export_fp16(model, path: str, samples_at, logits: bool, rates: tuple[int, .
     return _write_checked(path, write, checks, logits, "max_probability_error", MAX_FP16_PROBABILITY_ERROR)
 
 
-def _export_onnx(model, path: str, samples_at, logits: bool) -> dict:
-    """Write and check the any-length ONNX model."""
+def _export_onnx(model, path: str, samples_at, logits: bool, cfg: dict) -> dict:
+    """Write and check the ONNX model: for any input length, or with the spectrogram of a hybrid model as its input."""
     try:
         import onnx
         import onnxruntime as ort
@@ -302,8 +314,10 @@ def _export_onnx(model, path: str, samples_at, logits: bool) -> dict:
         raise RuntimeError("ONNX export requires tf2onnx, onnx, and onnxruntime") from exc
 
     def write(temporary_path):
-        signature = [tf.TensorSpec((None, None, 1), tf.float32, name="input")]
-        any_length_model(model).export(temporary_path, format="onnx", input_signature=signature, verbose=False)
+        shape = tuple(model.inputs[0].shape) if is_hybrid(cfg) else (None, None, 1)
+        exported = model if is_hybrid(cfg) else any_length_model(model)
+        signature = [tf.TensorSpec(shape, tf.float32, name="input")]
+        exported.export(temporary_path, format="onnx", input_signature=signature, verbose=False)
         onnx.checker.check_model(onnx.load(temporary_path), full_check=True)
 
     def runner(temporary_path):
@@ -311,7 +325,8 @@ def _export_onnx(model, path: str, samples_at, logits: bool) -> dict:
         name = session.get_inputs()[0].name
         return lambda x: session.run(None, {name: x})[0]
 
-    checks = {model.get_layer("audio_frontend").input_rate: (model, runner, samples_at, ANY_LENGTH_SECONDS)}
+    lengths = (cfg["chunk_duration"],) if is_hybrid(cfg) else ANY_LENGTH_SECONDS
+    checks = {cfg["sample_rate"]: (model, runner, samples_at, lengths)}
     return _write_checked(path, write, checks, logits, "max_error", MAX_ONNX_ERROR)
 
 
@@ -661,6 +676,12 @@ def main():
 
     own_length = args.chunk_duration is None or args.chunk_duration == cfg["chunk_duration"]
     own_rate = args.sample_rate is None or args.sample_rate == cfg["sample_rate"]
+    hybrid = is_hybrid(cfg)
+    if hybrid and not (own_length and own_rate):
+        raise SystemExit(
+            f"--chunk_duration and --sample_rate do not apply to a hybrid model: it takes spectrograms of "
+            f"{cfg['chunk_duration']:g} s of audio at {cfg['sample_rate']} Hz"
+        )
     # The FP16 file takes the common rates, unless one is asked for or the model is trained at another one.
     fp16_rates = SAMPLING_RATES if args.sample_rate is None and cfg["sample_rate"] in SAMPLING_RATES else ()
     rate_ending = "" if own_rate else rate_token(args.sample_rate)
@@ -710,13 +731,13 @@ def main():
         raise SystemExit("The checkpoint emits logits: convert it with --output_activation logit")
 
     try:
-        float_model = at_sampling_rate(model, cfg["sample_rate"])
+        float_model = model if hybrid else at_sampling_rate(model, cfg["sample_rate"])
     except ValueError as exc:
         raise SystemExit(f"--sample_rate {args.sample_rate}: {exc}") from None
     if not own_rate:
         print(f"Sampling rate of the input: {cfg['sample_rate']} Hz")
     try:
-        model = fixed_length_model(float_model, cfg["chunk_duration"])
+        model = float_model if hybrid else fixed_length_model(float_model, cfg["chunk_duration"])
     except ValueError as exc:
         raise SystemExit(f"--chunk_duration {args.chunk_duration:g}: {exc}") from None
     if not own_length:
@@ -794,6 +815,9 @@ def main():
         def noise(seconds: float, count: int, sample_rate: int = cfg["sample_rate"]):
             for _ in tqdm(range(count), desc="Random samples", unit="sample"):
                 samples = np.random.randn(1, int(sample_rate * seconds)).astype(np.float32)
+                if hybrid:
+                    yield [hybrid_input(samples[0], cfg["spec_width"])[None]]
+                    continue
                 yield [peak_normalize(samples)[..., None]]
 
         def rep_data_gen(num_samples: int | None = None):
@@ -906,10 +930,16 @@ def main():
         # The float files, for inputs of any length
         logits = args.output_activation == "logit"
         if args.export_fp16:
-            report["fp16"] = _export_fp16(float_model, f"{fp16}.tflite", samples_at, logits, fp16_rates)
+            report["fp16"] = (
+                _export_hybrid_fp16(float_model, f"{fp16}.tflite", samples_at, logits, float_cfg)
+                if hybrid
+                else _export_fp16(float_model, f"{fp16}.tflite", samples_at, logits, fp16_rates)
+            )
             _save_contract(f"{fp16}.tflite", float_cfg)
         if args.export_onnx:
-            report["onnx"] = _export_onnx(float_model, f"{family}_FP32{rate_ending}.onnx", samples_at, logits)
+            report["onnx"] = _export_onnx(
+                float_model, f"{family}_FP32{rate_ending}.onnx", samples_at, logits, float_cfg
+            )
 
         report["model_size_bytes"] = os.path.getsize(args.output_path)
         report["keras_size_bytes"] = os.path.getsize(args.checkpoint_path)
