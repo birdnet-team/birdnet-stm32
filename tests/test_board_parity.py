@@ -152,8 +152,9 @@ def test_a_run_after_a_killed_one_restores_the_whole_project(tmp_path):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
     model = {"sample_rate": 24000, "chunk_duration": 2.5, "num_mels": 128, "spec_width": 448}
-    for _ in range(3):  # the first two runs are killed before they restore the project
-        backups = patch_project(project, model, 4, LABELS)
+    hybrid = {**model, "audio_frontend": "hybrid", "fft_length": 512, "input_compression": "sqrt"}
+    for config in (model, hybrid, model):  # the first two runs are killed before they restore the project
+        backups = patch_project(project, config, 4, LABELS)
         assert (project / "Core" / "Src" / "wav_reader.c").exists() and (hal / "Inc" / "stm32n6xx_hal_sd.h").exists()
         assert (hal / "Inc" / "stm32n6xx_ll_sdmmc.h").read_text() == "original"  # the HAL keeps its own header
     restore_project(backups)

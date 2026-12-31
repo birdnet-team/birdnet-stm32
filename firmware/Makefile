@@ -78,6 +78,13 @@ C_SOURCES += Drivers/stm32n6570_discovery_sd.c
 FATFS_PATH = FatFs
 C_SOURCES += Src/wav_reader.c
 C_SOURCES += Src/sd_handler.c
+# The spectrogram of a hybrid model, with the CMSIS-DSP functions it needs. "make configure" writes APP_HYBRID.
+CMSIS_DSP = Drivers/CMSIS-DSP
+HYBRID := $(shell grep -s "define APP_HYBRID" Inc/app_config.h)
+ifneq ($(HYBRID),)
+C_SOURCES += Src/audio_stft.c
+C_SOURCES += $(wildcard $(CMSIS_DSP)/Source/*/*.c)
+endif
 C_SOURCES += Drivers/$(FATFS_PATH)/ff.c
 C_SOURCES += Drivers/$(FATFS_PATH)/diskio.c
 C_SOURCES += Drivers/$(FATFS_PATH)/ff_gen_drv.c
@@ -112,6 +119,10 @@ C_DEFS = -DSTM32N657xx -DUSE_HAL_DRIVER -DCORE_CM55 -DSECURE=1 -DCPU_IN_SECURE_S
 C_DEFS += -DAPP_NN_NAME=$(APP_NN_NAME)
 
 C_INCLUDES += -IInc -I. -I$(dir $(NETWORK_C)) -IDrivers/FatFs -IConfig -IDrivers
+ifneq ($(HYBRID),)
+C_DEFS += -DARM_MATH_HELIUM
+C_INCLUDES += -I$(CMSIS_DSP)/Include -I$(CMSIS_DSP)/PrivateInclude
+endif
 C_INCLUDES += -I$(CMSIS_PATH)/Core/Include
 C_INCLUDES += -I$(CMSIS_PATH)/Device/ST/STM32N6xx/Include
 C_INCLUDES += -I$(CMSIS_PATH)/Device/ST/STM32N6xx/Include/Templates

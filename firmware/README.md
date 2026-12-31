@@ -6,7 +6,8 @@ prints the detections over UART.
 
 - `Src/`, `Inc/`: application sources and board support from ST's NPU_Validation
   project; `app_config.h` and `app_labels.h` are generated.
-- `Drivers/`: HAL SD driver, BSP SD driver, FatFs.
+- `Drivers/`: HAL SD driver, BSP SD driver, FatFs, and the part of CMSIS-DSP that
+  the spectrogram of a hybrid model needs.
 - `gen_app_config.py`, `Makefile`: header generator and compilation check;
   `THIRD_PARTY_LICENSES.md` lists the vendored components.
 

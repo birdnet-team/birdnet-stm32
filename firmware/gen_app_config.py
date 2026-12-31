@@ -24,8 +24,18 @@ def generate_app_config_h(model_cfg: dict, num_classes: int) -> str:
     sr = int(model_cfg["sample_rate"])
     chunk = model_cfg["chunk_duration"]
     chunk_samples = int(sr * chunk)
-    if model_cfg.get("audio_frontend", "raw") != "raw":
-        raise ValueError("The firmware runs models with the raw frontend only")
+    # A hybrid model takes a spectrogram, which the firmware computes with the constants of audio_stft.c.
+    hybrid = ""
+    if (frontend := model_cfg.get("audio_frontend", "raw")) == "hybrid":
+        if (model_cfg["fft_length"], model_cfg["input_compression"]) != (512, "sqrt"):
+            raise ValueError("The firmware runs hybrid models with an FFT length of 512 and the sqrt compression only")
+        hybrid = f"""
+/* --- Spectrogram input of a hybrid model ----------------------------------- */
+#define APP_HYBRID            1
+#define APP_SPEC_WIDTH        {int(model_cfg["spec_width"])}
+"""
+    elif frontend != "raw":
+        raise ValueError(f"The firmware does not run models with the {frontend} frontend")
 
     # Logit models: quantizing probabilities puts every score on the INT8 1/256 grid.
     # The sigmoid is one expf per class on the M55, so the firmware applies it and
@@ -88,7 +98,7 @@ def generate_app_config_h(model_cfg: dict, num_classes: int) -> str:
 #define APP_CHUNK_DURATION    {chunk_literal}
 #define APP_CHUNK_SAMPLES     {chunk_samples}
 #define APP_NUM_CLASSES       {num_classes}
-
+{hybrid}
 /* --- SD card paths -------------------------------------------------------- */
 #define APP_AUDIO_DIR         "audio"
 #define APP_RESULTS_FILE      "results.txt"

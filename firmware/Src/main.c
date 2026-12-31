@@ -3,7 +3,8 @@
  *
  * Main loop: init board → mount SD → scan audio/ → for each WAV: read the
  * first chunk, peak-normalize it on the Cortex-M55 and run the NPU. The model
- * computes its own spectrogram.
+ * computes its own spectrogram. A build for a hybrid model (APP_HYBRID) computes
+ * the spectrogram on the Cortex-M55 instead (audio_stft.c).
  *
  * Uses the NPU_Validation init infrastructure (misc_toolbox,
  * system_clock_config, npu_cache, mcu_cache) and adds BSP SD + FatFs on top.
@@ -57,6 +58,9 @@ NN_DECLARE(APP_NN_NAME);
 #include "app_labels.h"
 #include "wav_reader.h"
 #include "sd_handler.h"
+#ifdef APP_HYBRID
+#include "audio_stft.h"
+#endif
 
 /* Clock config (from NPU_Validation) */
 extern void SystemClock_Config_ResetClocks(void);
@@ -82,7 +86,13 @@ int __io_putchar(int ch)
 static float audio_buf[APP_CHUNK_SAMPLES]
     __attribute__((aligned(32)));
 
+#ifdef APP_HYBRID
+/* The spectrogram of a hybrid model: [rows, frames]. */
+static float spec_buf[STFT_ROWS * APP_SPEC_WIDTH]
+    __attribute__((aligned(32)));
+#else
 /* The waveform is fed to the NPU as it is: no extra buffer. */
+#endif
 
 /* ---- NPU inference ------------------------------------------------------- */
 
@@ -97,8 +107,12 @@ static float audio_buf[APP_CHUNK_SAMPLES]
  * returns the same near-constant scores for every file. This ordering (stage
  * input, reset instance, run epochs) matches ST's own NPU_Validation wrapper.
  */
-/* Floats the NPU takes: the waveform. */
+/* Floats the NPU takes: the spectrogram of a hybrid model, or the waveform. */
+#ifdef APP_HYBRID
+#define APP_INPUT_FLOATS  (STFT_ROWS * APP_SPEC_WIDTH)
+#else
 #define APP_INPUT_FLOATS  (APP_CHUNK_SAMPLES)
+#endif
 
 static bool run_inference(const float *spect, float *output)
 {
@@ -423,10 +437,17 @@ int main(void)
 
         /* Reproduce the training-time normalization, then feed the waveform. */
         t0 = HAL_GetTick();
+#ifdef APP_HYBRID
+        stft_magnitude(audio_buf, APP_CHUNK_SAMPLES, APP_CHUNK_SAMPLES / APP_SPEC_WIDTH,
+                       APP_SPEC_WIDTH, spec_buf);
+        spec_sqrt_normalize(spec_buf, APP_INPUT_FLOATS);
+        const float *npu_input = spec_buf;
+#else
         peak_normalize(audio_buf, APP_CHUNK_SAMPLES);
+        const float *npu_input = audio_buf;
+#endif
         uint32_t prep_ms = HAL_GetTick() - t0;
         total_prep_ms += prep_ms;
-        const float *npu_input = audio_buf;
 #ifdef APP_DEBUG_IO
         {
             /* Signature of the tensor actually handed to the NPU, so a host run

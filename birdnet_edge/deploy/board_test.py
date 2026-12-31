@@ -3,8 +3,8 @@
 Full on-device pipeline — nothing is precomputed on the host:
 1. Deploy model: stedgeai generate → patch NPU_Validation project → n6_loader
    build + flash.
-2. Firmware on board: read WAV from SD card → peak normalization → NPU
-   inference → UART results.
+2. Firmware on board: read WAV from SD card → peak normalization, or the
+   spectrogram of a hybrid model → NPU inference → UART results.
 3. This script captures UART output and parses per-file predictions.
 4. Optionally, the same .tflite runs on the host over local copies of the SD
    card's WAV files, through the host's own evaluation preprocessing, and each
@@ -33,8 +33,10 @@ from pathlib import Path
 import numpy as np
 import serial
 
+from birdnet_edge.audio.hybrid import is_hybrid
 from birdnet_edge.deploy.config import DeployConfig
 from birdnet_edge.deploy.stedgeai import check_input_length, generate
+from birdnet_edge.training.config import ModelConfig
 
 log = logging.getLogger(__name__)
 
@@ -106,12 +108,15 @@ def load_model_config(config_path: str) -> dict:
 
     Returns:
         Dict with model configuration.
+
+    Raises:
+        ValueError: The config describes a model that this version does not run.
     """
     with open(config_path) as f:
         config = json.load(f)
     if not isinstance(config, dict):
         raise ValueError(f"Model configuration must be a JSON object: {config_path}")
-    return config
+    return ModelConfig.from_dict(config).to_dict()
 
 
 def load_labels(labels_path: str) -> list[str]:
@@ -310,6 +315,19 @@ def _patch_into(
         if p.is_file():
             shutil.copy2(p, fatfs_dst / p.name)
 
+    # --- 5b. The spectrogram of a hybrid model and the CMSIS-DSP subset it needs
+    #  For any other model the paths are only recorded, so that the cleanup removes what a killed run left.
+    hybrid = is_hybrid(model_cfg)
+    for source, dst in ((fw / "Src" / "audio_stft.c", core_src), (fw / "Inc" / "audio_stft.h", core_inc)):
+        dst = dst / source.name
+        backups.append(_backup(dst) if hybrid else dst.with_suffix(dst.suffix + ".bak"))
+        if hybrid:
+            shutil.copy2(source, dst)
+    dsp_dst = project / CMSIS_DSP_DIR
+    backups.append(dsp_dst)  # entire dir, removed on cleanup
+    if hybrid:
+        shutil.copytree(fw / "Drivers" / "CMSIS-DSP", dsp_dst, dirs_exist_ok=True)
+
     # --- 6. Generate app_config.h from model_config.json ------------------
     #  Replaces the NPU_Validation app_config.h with a generated version
     #  that includes both the board support defines and our audio/inference
@@ -326,7 +344,7 @@ def _patch_into(
 
     # --- 8. Patch Makefile — add our sources and include paths -------------
     backups.append(_backup(makefile))
-    _patch_makefile(makefile, nn_name)
+    _patch_makefile(makefile, nn_name, hybrid)
 
     log.info("Project patched (%d backups created)", len(backups))
 
@@ -341,7 +359,26 @@ def _patch_app_config(path: Path, model_cfg: dict, num_classes: int) -> None:
 MAKEFILE_END_SENTINEL = "# --- end BirdNET Edge additions ---"
 
 
-def _patch_makefile(path: Path, nn_name: str = "Default") -> None:
+# Where patch_project puts firmware/Drivers/CMSIS-DSP inside the project.
+CMSIS_DSP_DIR = "CMSIS_DSP"
+
+
+def _hybrid_makefile_block(sources_var: str) -> str:
+    """Makefile lines that build the spectrogram of a hybrid model with Helium."""
+    root = f"$(PROJECT_PATH)/{CMSIS_DSP_DIR}"
+    folder = _firmware_dir() / "Drivers" / "CMSIS-DSP"
+    lines = [f"{sources_var} += $(CORE_PATH)/Src/audio_stft.c"]
+    lines += [f"{sources_var} += {root}/{p.relative_to(folder)}" for p in sorted(folder.glob("Source/*/*.c"))]
+    lines += [
+        f"C_INCLUDES += -I{root}/Include -I{root}/PrivateInclude",
+        "C_DEFS += -DARM_MATH_HELIUM",
+        # CMSIS-DSP's Helium code relies on implicit vector conversions under GCC.
+        "CFLAGS_OTHERS += -flax-vector-conversions",
+    ]
+    return "".join(line + "\n" for line in lines)
+
+
+def _patch_makefile(path: Path, nn_name: str = "Default", hybrid: bool = False) -> None:
     """Insert BirdNET sources before the OBJECTS definition in the Makefile."""
     text = path.read_text()
     # Strip any leftover patch block (e.g. from a corrupted .bak restore).
@@ -379,7 +416,7 @@ DRIVER_SOURCES += $(DK_DRIVER_PATH)/stm32n6570_discovery_sd.c
 {src} += $(FATFS_PATH)/sd_diskio.c
 C_INCLUDES += -I$(FATFS_PATH)
 C_DEFS += -DAPP_NN_NAME={nn_name}
-{MAKEFILE_END_SENTINEL}
+{_hybrid_makefile_block(src) if hybrid else ""}{MAKEFILE_END_SENTINEL}
 """
     # Insert before the object lists so their substitutions (and 4.0's per-file rules) see our sources.
     marker = "APP_OBJ =" if per_file_rules else "OBJECTS = $(C_SOURCES:"

@@ -70,12 +70,6 @@ def test_generated_firmware_takes_the_waveform_length():
     assert "FFT" not in config and "FRONTEND" not in config
 
 
-def test_firmware_refuses_a_model_with_another_frontend():
-    generator = _load_gen_app_config()
-    with pytest.raises(ValueError, match="raw frontend"):
-        generator.generate_app_config_h(_cfg(audio_frontend="hybrid"), num_classes=25)
-
-
 def test_firmware_makefile_links_external_memory_drivers():
     """Every BSP function called during startup must have its implementation linked."""
     makefile = (Path(__file__).parents[1] / "firmware" / "Makefile").read_text()
