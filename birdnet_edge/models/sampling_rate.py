@@ -16,6 +16,7 @@ resampling is ``audio.io.fast_resample``, that of the training.
 from __future__ import annotations
 
 from fractions import Fraction
+from typing import Any
 
 import numpy as np
 import tensorflow as tf
@@ -65,7 +66,7 @@ class ResampledFrontend(AudioFrontendLayer):
         ValueError: The frame times at this rate do not repeat within ``MAX_GROUP`` frames.
     """
 
-    def __init__(self, input_rate: int, **kwargs):
+    def __init__(self, input_rate: int, **kwargs: Any):
         self._input_rate = int(input_rate)
         super().__init__(**kwargs)
 

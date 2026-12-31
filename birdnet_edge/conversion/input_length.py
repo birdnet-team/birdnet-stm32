@@ -86,7 +86,7 @@ class StretchStarts(tf.keras.layers.Layer):
         return tf.keras.KerasTensor((None,), dtype="int32")
 
 
-def copy_onto(model: tf.keras.Model, audio, replaced: dict[str, tf.keras.layers.Layer] | None = None):
+def copy_onto(model: tf.keras.Model, audio, replaced: dict[str, tf.keras.layers.Layer] | None = None) -> tuple:
     """Copies of the layers of ``model``, with its weights, applied to ``audio``.
 
     ``replaced`` has the layers to take instead of a copy, by the name of the layer; they keep their own weights.

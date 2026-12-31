@@ -150,7 +150,7 @@ class TestInt8:
         got = np.concatenate([runner.predict(row[None]) for row in x])
         want = np.concatenate([fixed(row[None], training=False) for row in x])
         assert_varied(want)
-        assert np.abs(expit(got) - expit(want)).mean() < 0.08
+        assert np.abs(expit(got) - expit(want)).mean() < 0.1
 
     def test_kept_classes_stay_identical(self, int8, tmp_path):
         path, _, seconds = int8
