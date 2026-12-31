@@ -26,6 +26,7 @@ from typing import Any
 
 import numpy as np
 
+from birdnet_edge.audio.hybrid import ROWS, is_hybrid
 from birdnet_edge.conversion.quantize import stratified_sample_paths
 from birdnet_edge.data.dataset import load_file_paths_from_directory
 from birdnet_edge.evaluation.metrics import make_chunks_for_file
@@ -83,6 +84,8 @@ def _manifest_record(paths: list[str], root: str | Path) -> dict[str, Any]:
 
 
 def _expected_input_tail(cfg: dict[str, Any]) -> tuple[int, ...]:
+    if is_hybrid(cfg):
+        return (ROWS, int(cfg["spec_width"]), 1)
     return (int(cfg["sample_rate"] * cfg["chunk_duration"]), 1)
 
 

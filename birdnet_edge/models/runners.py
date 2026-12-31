@@ -12,10 +12,10 @@ import numpy as np
 import tensorflow as tf
 
 from birdnet_edge.detection import signature_name
-from birdnet_edge.models.frontend import AudioFrontendLayer
+from birdnet_edge.models.hybrid import SavedFrontend
 from birdnet_edge.models.sampling_rate import ResampledFrontend
 
-_KERAS_CUSTOM_OBJECTS = {"AudioFrontendLayer": AudioFrontendLayer, "ResampledFrontend": ResampledFrontend}
+_KERAS_CUSTOM_OBJECTS = {"AudioFrontendLayer": SavedFrontend, "ResampledFrontend": ResampledFrontend}
 
 
 def load_keras_model(model_path: str) -> tf.keras.Model:

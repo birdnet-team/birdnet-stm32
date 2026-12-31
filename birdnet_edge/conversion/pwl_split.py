@@ -35,6 +35,8 @@ import numpy as np
 import tensorflow as tf
 from tensorflow.keras import layers
 
+from birdnet_edge.models.frontend import AudioFrontendLayer
+
 # Smallest split point. The low path is scaled by 6 / xT; for a band whose compressor output starts above ``yt`` a
 # smaller floor makes that gain so large that the INT8 rescaling factor passes 256 and XNNPACK rejects the model.
 SPLIT_XT_MIN = 1e-2
@@ -43,10 +45,12 @@ _X_MAX = 64.0  # band magnitudes searched for the split point (2.2's N6-B0: max 
 
 
 def can_split(model: tf.keras.Model) -> bool:
-    """Whether the model's 3-hinge PWL has positive shifts, which the rewrite needs."""
+    """Whether the model takes the waveform and its 3-hinge PWL has positive shifts, which the rewrite needs."""
     try:
         frontend = model.get_layer("audio_frontend")
     except ValueError:
+        return False
+    if not isinstance(frontend, AudioFrontendLayer):
         return False
     pwl = frontend.mag_layer
     return all(float(np.min(s.get_weights()[0])) > 0 for s in pwl._pwl_shift_dws)

@@ -13,6 +13,7 @@ import numpy as np
 import tensorflow as tf
 from tqdm import tqdm
 
+from birdnet_edge.audio.hybrid import hybrid_input, is_hybrid
 from birdnet_edge.audio.io import load_audio_file, peak_normalize
 from birdnet_edge.models.runners import allocated_interpreter
 
@@ -81,7 +82,7 @@ def representative_data_gen(
 
     Args:
         file_paths: Audio file paths to sample from.
-        cfg: Model config dict (sample_rate, chunk_duration; max_duration optional).
+        cfg: Model config dict (sample_rate, chunk_duration; spec_width for a hybrid model; max_duration optional).
         num_samples: Maximum number of samples to draw.
         snr_threshold: Minimum RMS energy for a chunk to be included (0 to disable).
 
@@ -124,6 +125,9 @@ def representative_data_gen(
             # Skip near-silent chunks
             rms = np.sqrt(np.mean(x**2))
             if snr_threshold > 0 and rms < snr_threshold:
+                continue
+            if is_hybrid(cfg):
+                yield [hybrid_input(x, int(cfg["spec_width"]))[None]]
                 continue
             x = peak_normalize(x)
             x = x.astype(np.float32)[None, :, None]

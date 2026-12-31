@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+from birdnet_edge.audio.hybrid import ROWS, hybrid_input
 from birdnet_edge.audio.io import chunk_start_samples, fast_resample, peak_normalize
 from birdnet_edge.training.config import ModelConfig
 
@@ -263,7 +264,12 @@ class Detector:
         def size(length):
             return int(self.sample_rate * length)
 
+        self.hybrid = self.config.audio_frontend == "hybrid"
         samples = input_samples(files.model)
+        if self.hybrid:
+            if _input_shape(files.model) != (ROWS, self.config.spec_width, 1):
+                raise ValueError(f"{files.model.name} does not take the spectrogram that {files.config.name} describes")
+            samples = size(trained)
         self.any_length = samples is None
         if self.any_length:
             self.window = DEFAULT_SECONDS if seconds is None else float(seconds)
@@ -331,6 +337,8 @@ class Detector:
 
     def model_input(self, window: np.ndarray) -> np.ndarray:
         """One window as the model's input tensor, without the batch axis."""
+        if self.hybrid:
+            return hybrid_input(window, self.config.spec_width)
         # An any-length file normalizes by itself.
         return (window if self.any_length else peak_normalize(window))[:, None].astype(np.float32)
 
@@ -426,6 +434,11 @@ def _interpreter(model: Path, threads: int, default_delegates: bool = True):
 
 
 def input_samples(model: str | Path) -> int | None:
-    """Samples a model file takes, None for any number."""
-    samples = int(_interpreter(Path(model), 1).get_input_details()[0]["shape_signature"][1])
+    """Samples a model file takes, None for any number. For a hybrid model, the rows of its spectrogram."""
+    samples = _input_shape(model)[0]
     return None if samples < 0 else samples
+
+
+def _input_shape(model: str | Path) -> tuple[int, ...]:
+    """Shape of the input without the batch axis, -1 for an open length."""
+    return tuple(int(n) for n in _interpreter(Path(model), 1).get_input_details()[0]["shape_signature"][1:])

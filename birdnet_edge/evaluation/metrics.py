@@ -11,6 +11,7 @@ import numpy as np
 from sklearn.metrics import average_precision_score, precision_recall_curve, roc_auc_score
 from tqdm import tqdm
 
+from birdnet_edge.audio.hybrid import hybrid_input, is_hybrid
 from birdnet_edge.audio.io import load_audio_file, peak_normalize
 from birdnet_edge.data.dataset import NOISE_CLASSES
 from birdnet_edge.evaluation.pooling import pool_scores
@@ -88,11 +89,12 @@ def make_chunks_for_file(path: str, cfg: dict, chunk_overlap: float) -> list[np.
 
     Args:
         path: Audio file path.
-        cfg: Model config dict (sample_rate, chunk_duration).
+        cfg: Model config dict (sample_rate, chunk_duration; spec_width for a hybrid model).
         chunk_overlap: Overlap (seconds) between consecutive chunks.
 
     Returns:
-        List of per-chunk inputs ``[samples, 1]`` ready for model.predict: peak-normalized waveforms.
+        List of per-chunk inputs ready for model.predict: peak-normalized waveforms ``[samples, 1]``, or the
+        spectrograms of ``audio.hybrid`` for a hybrid model.
     """
     sr = int(cfg["sample_rate"])
     cd = float(cfg["chunk_duration"])
@@ -107,6 +109,9 @@ def make_chunks_for_file(path: str, cfg: dict, chunk_overlap: float) -> list[np.
         x = ch[:chunk_len]
         if x.shape[0] < chunk_len:
             x = np.pad(x, (0, chunk_len - x.shape[0]))
+        if is_hybrid(cfg):
+            out.append(hybrid_input(x, int(cfg["spec_width"])))
+            continue
         x = peak_normalize(x)
         out.append(x[:, None].astype(np.float32))
     return out

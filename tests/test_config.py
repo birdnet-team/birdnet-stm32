@@ -120,14 +120,16 @@ class TestModelConfig:
         cfg = ModelConfig.load(path)
         assert cfg.spec_width == 448 and cfg.output_activation == "logit" and cfg.dropout_rate == 0.0
         assert cfg.class_names == ["a", "b", "c"]
-        assert not hasattr(cfg, "audio_frontend")
+        assert "audio_frontend" not in cfg.to_dict()
 
     @pytest.mark.parametrize(
         "change",
         [
             {"audio_frontend": "hybrid"},
+            {"audio_frontend": "hybrid", "input_compression": "log"},
+            {"audio_frontend": "hybrid", "input_compression": "sqrt", "fft_length": 1024},
             {"audio_frontend": "librosa"},
-            {"backbone": "dscnn"},
+            {"backbone": "resnet"},
             {"raw_bank": "pair"},
             {"raw_exposure_gain": 1.0},
             {"raw_exposure_mode": "channels"},
@@ -136,15 +138,30 @@ class TestModelConfig:
             {"mag_scale": "none"},
         ],
     )
-    def test_refuses_what_this_version_does_not_build(self, change):
+    def test_refuses_what_this_version_does_not_run(self, change):
         with pytest.raises(ValueError, match="release 2.6"):
             ModelConfig.from_dict({**CONFIG_2_6, **change})
 
-    def test_refuses_a_config_without_backbone(self):
-        """Configs from before the EfficientNet backbones carry none."""
-        old = {k: v for k, v in CONFIG_2_6.items() if k != "backbone"}
-        with pytest.raises(ValueError, match="release 2.6"):
-            ModelConfig.from_dict(old)
+    def test_loads_the_configs_up_to_2_1(self, tmp_path):
+        """They have no backbone, which was the DS-CNN then, and may lack fields of the frontend, which had other values."""
+        old = {k: v for k, v in CONFIG_2_6.items() if k not in ("backbone", "b0_blocks", "class_logit_max")}
+        cfg = ModelConfig.from_dict(old)
+        assert (cfg.backbone, cfg.audio_frontend) == ("dscnn", "raw")
+        cfg.save(tmp_path / "cfg.json")
+        assert ModelConfig.load(tmp_path / "cfg.json") == cfg
+        for missing in ("raw_exposure_gain", "raw_magnitude", "audio_frontend"):  # 1.6 Raw, 1.4 Raw, 1.0
+            with pytest.raises(ValueError, match="release 2.6"):
+                ModelConfig.from_dict({k: v for k, v in old.items() if k != missing})
+
+    def test_a_hybrid_config_keeps_its_input(self, tmp_path):
+        spectrogram = {"audio_frontend": "hybrid", "fft_length": 512, "input_compression": "sqrt"}
+        neutral = {"raw_magnitude": "alpha_max", "raw_bank": "pair", "raw_exposure_gain": 1.0}
+        cfg = ModelConfig.from_dict({**CONFIG_2_6, **neutral, **spectrogram, "spec_width": 384})
+        assert cfg.to_dict().items() >= spectrogram.items()
+        cfg.save(tmp_path / "cfg.json")
+        assert ModelConfig.load(tmp_path / "cfg.json") == cfg
+        with pytest.raises(SystemExit, match="equalize does not take hybrid models"):
+            cfg.require_waveform("equalize")
 
     def test_from_dict_ignores_unknown_keys(self):
         data = {**CONFIG_2_6, "unknown_key": True}
