@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from birdnet_stm32.deploy.board_test import _load_gen_app_config
-from birdnet_stm32.deploy.config import DeployConfig, resolve_deploy_config
-from birdnet_stm32.deploy.stedgeai import detect_board
+from birdnet_edge.deploy.board_test import _load_gen_app_config
+from birdnet_edge.deploy.config import DeployConfig, resolve_deploy_config
+from birdnet_edge.deploy.stedgeai import detect_board
 
 
 class TestDeployConfig:
@@ -61,23 +61,13 @@ class TestDetectBoard:
         assert result is None or result.startswith("/dev/ttyACM")
 
 
-def test_generated_firmware_drops_nyquist_bin():
-    """Generated firmware geometry must match the hybrid model input."""
+def test_generated_firmware_takes_the_waveform_length():
+    """The generated header sizes the NPU input from the sample rate and chunk length."""
     generator = _load_gen_app_config()
-    config = generator.generate_app_config_h(
-        {
-            "sample_rate": 24000,
-            "chunk_duration": 2.5,
-            "fft_length": 512,
-            "hop_length": 234,
-            "spec_width": 256,
-            "num_mels": 64,
-            "audio_frontend": "hybrid",
-        },
-        num_classes=25,
-    )
+    config = generator.generate_app_config_h(_cfg(), num_classes=25)
     assert "#define APP_CHUNK_SAMPLES     60000" in config
-    assert "#define APP_FFT_BINS          (APP_FFT_LENGTH / 2)" in config
+    assert "#define APP_NUM_CLASSES       25" in config
+    assert "FFT" not in config and "FRONTEND" not in config
 
 
 def test_firmware_makefile_links_external_memory_drivers():
@@ -91,15 +81,12 @@ def test_firmware_makefile_links_external_memory_drivers():
         assert source in makefile
 
 
-def _hybrid_cfg(**overrides):
+def _cfg(**overrides):
     cfg = {
         "sample_rate": 24000,
         "chunk_duration": 2.5,
-        "fft_length": 512,
-        "hop_length": 234,
-        "spec_width": 256,
-        "num_mels": 64,
-        "audio_frontend": "hybrid",
+        "spec_width": 448,
+        "num_mels": 128,
     }
     cfg.update(overrides)
     return cfg
@@ -113,13 +100,13 @@ def test_firmware_applies_the_sigmoid_for_a_logit_model():
     0.62 and every reported score would change meaning between releases.
     """
     generator = _load_gen_app_config()
-    config = generator.generate_app_config_h(_hybrid_cfg(output_activation="logit"), num_classes=25)
+    config = generator.generate_app_config_h(_cfg(output_activation="logit"), num_classes=25)
     assert "#define APP_OUTPUT_LOGIT      1" in config
 
 
 def test_a_probability_model_leaves_the_scores_alone():
     generator = _load_gen_app_config()
-    for cfg in (_hybrid_cfg(output_activation="sigmoid"), _hybrid_cfg()):
+    for cfg in (_cfg(output_activation="sigmoid"), _cfg()):
         assert "#define APP_OUTPUT_LOGIT      0" in generator.generate_app_config_h(cfg, num_classes=25)
 
 
@@ -127,4 +114,4 @@ def test_an_unknown_output_activation_is_refused():
     """Better a build error than firmware that misreads its own model."""
     generator = _load_gen_app_config()
     with pytest.raises(ValueError, match="output_activation"):
-        generator.generate_app_config_h(_hybrid_cfg(output_activation="softmax"), num_classes=25)
+        generator.generate_app_config_h(_cfg(output_activation="softmax"), num_classes=25)

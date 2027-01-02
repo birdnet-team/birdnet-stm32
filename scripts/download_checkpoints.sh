@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Download pre-trained BirdNET-STM32 checkpoints.
+# Download pre-trained BirdNET Edge checkpoints.
 #
 # Usage:
 #   ./scripts/download_checkpoints.sh [DEST_DIR]
@@ -9,7 +9,7 @@
 set -euo pipefail
 
 DEST="${1:-checkpoints}"
-REPO="your-org/birdnet-stm32"
+REPO="your-org/birdnet-edge"
 TAG="latest"
 
 mkdir -p "$DEST"

@@ -3,32 +3,29 @@
 import numpy as np
 import pytest
 import tensorflow as tf
+from test_builder import tiny_model
 from test_teacher_embeddings import DIM, tiny_student, write_embedded_cache
 
-from birdnet_stm32.models.dscnn import build_dscnn_model
-from birdnet_stm32.training.distillation import OnlineDistilledModel, bernoulli_kl
-from birdnet_stm32.training.embedding_distillation import EmbeddingDistilledModel
+from birdnet_edge.training.distillation import OnlineDistilledModel, bernoulli_kl
+from birdnet_edge.training.embedding_distillation import EmbeddingDistilledModel
 
 
 def tiny_teacher(num_classes=3):
     """A wider model on the student's input: what 2.4 is to a 2.5 student."""
-    return build_dscnn_model(
+    return tiny_model(
         num_mels=16,
         spec_width=32,
         sample_rate=16000,
         chunk_duration=1,
         embeddings_size=32,
         num_classes=num_classes,
-        audio_frontend="librosa",
-        alpha=0.5,
-        depth_multiplier=1,
-        mag_scale="none",
+        b0_blocks=((1, 3, 1, 8, 1), (4, 3, 1, 24, 2), (4, 3, 1, 32, 2), (4, 3, 1, 48, 2), (4, 3, 1, 64, 2)),
     )
 
 
 def batch(n=8, seed=0):
     rng = np.random.default_rng(seed)
-    return rng.random((n, 16, 32, 1)).astype(np.float32), np.eye(3, dtype=np.float32)[np.arange(n) % 3]
+    return rng.random((n, 16000, 1)).astype(np.float32), np.eye(3, dtype=np.float32)[np.arange(n) % 3]
 
 
 class TestBernoulliKL:
@@ -62,8 +59,9 @@ class TestOnlineDistilledModel:
         tf.keras.utils.set_random_seed(0)
         student, teacher = tiny_student(), tiny_teacher()
         before = [v.numpy().copy() for v in teacher.weights]
-        wrapped = OnlineDistilledModel(student, teacher, 1.0)
-        wrapped.compile(optimizer=tf.keras.optimizers.Adam(1e-2), loss="binary_crossentropy")
+        # Weighted up: the labels pull the student away from a random teacher.
+        wrapped = OnlineDistilledModel(student, teacher, 10.0)
+        wrapped.compile(optimizer=tf.keras.optimizers.Adam(3e-3), loss="binary_crossentropy")
         x, y = batch()
         data = tf.data.Dataset.from_tensors((x, y)).repeat()
         first = wrapped.fit(
@@ -76,17 +74,8 @@ class TestOnlineDistilledModel:
             np.testing.assert_array_equal(a, b.numpy())
 
     def test_rejects_a_teacher_on_another_input_or_class_count(self):
-        other_input = build_dscnn_model(
-            num_mels=16,
-            spec_width=48,
-            sample_rate=16000,
-            chunk_duration=1,
-            embeddings_size=16,
-            num_classes=3,
-            audio_frontend="librosa",
-            alpha=0.25,
-            depth_multiplier=1,
-            mag_scale="none",
+        other_input = tiny_model(
+            num_mels=16, spec_width=32, sample_rate=16000, chunk_duration=0.5, embeddings_size=16, num_classes=3
         )
         with pytest.raises(ValueError, match="input"):
             OnlineDistilledModel(tiny_student(), other_input, 1.0)
@@ -96,8 +85,8 @@ class TestOnlineDistilledModel:
             OnlineDistilledModel(tiny_student(), tiny_teacher(), 0.0)
 
     def test_train_model_checkpoints_the_student_without_the_teacher(self, tmp_path):
-        from birdnet_stm32.models.runners import load_keras_model
-        from birdnet_stm32.training.trainer import train_model
+        from birdnet_edge.models.runners import load_keras_model
+        from birdnet_edge.training.trainer import train_model
 
         x, y = batch()
         data = tf.data.Dataset.from_tensors((x, y)).repeat()
@@ -122,11 +111,11 @@ class TestWithEmbeddingDistillation:
     def test_both_terms_train_and_report(self):
         tf.keras.utils.set_random_seed(0)
         student, teacher = tiny_student(), tiny_teacher()
-        wrapped = EmbeddingDistilledModel(student, DIM, 1.0, output_teacher=teacher, output_weight=1.0)
+        wrapped = EmbeddingDistilledModel(student, DIM, 1.0, output_teacher=teacher, output_weight=10.0)
         assert {id(v) for v in wrapped.trainable_weights} == {id(v) for v in student.trainable_weights} | {
             id(v) for v in wrapped.projector.trainable_weights
         }
-        wrapped.compile(optimizer=tf.keras.optimizers.Adam(1e-2), loss="binary_crossentropy")
+        wrapped.compile(optimizer=tf.keras.optimizers.Adam(3e-3), loss="binary_crossentropy")
         x, y = batch()
         emb = np.random.default_rng(1).random((8, DIM)).astype(np.float32)
         data = tf.data.Dataset.from_tensors((x, (y, emb, np.ones(8, np.float32)))).repeat()
@@ -147,7 +136,7 @@ class TestDistillFlags:
     def _args(self, monkeypatch, tmp_path, *extra):
         import sys
 
-        from birdnet_stm32.cli import train
+        from birdnet_edge.cli import train
 
         monkeypatch.setattr(sys, "argv", ["train", "--data_path_train", str(tmp_path), *extra])
         return train.get_args()

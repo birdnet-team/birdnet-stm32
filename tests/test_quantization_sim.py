@@ -5,7 +5,7 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for quantization sim tests")
 
-from birdnet_stm32.conversion.validate import cosine_similarity
+from birdnet_edge.conversion.validate import cosine_similarity
 
 
 @pytest.mark.integration

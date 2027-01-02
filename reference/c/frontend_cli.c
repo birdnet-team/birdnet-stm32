@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: MIT
  * Run the reference C frontend on a WAV file and print what it computed.
  *
- *   frontend_cli <audio.wav> raw    <chunk_duration> [inputs.f32]
- *   frontend_cli <audio.wav> hybrid <chunk_duration> <fft_length> <spec_width> <none|sqrt|log> [inputs.f32]
+ *   frontend_cli <audio.wav> <chunk_duration> [inputs.f32]
  *
  * The WAV must be mono PCM16 at the model's sample rate (resampling is step 1
  * and belongs to the caller). For every window it prints one JSON line with
@@ -73,31 +72,21 @@ static void print_summary(const char *key, const float *x, uint32_t rows, uint32
 
 int main(int argc, char **argv)
 {
-    if (argc < 4) {
-        fprintf(stderr, "usage: %s audio.wav raw <chunk_s> [out.f32]\n"
-                        "       %s audio.wav hybrid <chunk_s> <fft_length> <spec_width> <none|sqrt|log> [out.f32]\n",
-                argv[0], argv[0]);
+    if (argc < 3) {
+        fprintf(stderr, "usage: %s audio.wav <chunk_s> [out.f32]\n", argv[0]);
         return 2;
     }
-    int hybrid = !strcmp(argv[2], "hybrid");
-    if (hybrid && argc < 7) return 2;
     uint32_t n_audio = 0, rate = 0;
     float *audio = read_wav_pcm16(argv[1], &n_audio, &rate);
     if (!audio) {
         fprintf(stderr, "cannot read %s as mono PCM16 WAV\n", argv[1]);
         return 1;
     }
-    const uint32_t size = (uint32_t)(atof(argv[3]) * rate + 0.5); /* step 2 */
+    const uint32_t size = (uint32_t)(atof(argv[2]) * rate + 0.5); /* step 2 */
     const uint32_t step = size / 2;
-    uint32_t fft = hybrid ? (uint32_t)atoi(argv[4]) : 0, width = hybrid ? (uint32_t)atoi(argv[5]) : 0;
-    enum bn_compression mode = BN_COMPRESS_NONE;
-    if (hybrid && !strcmp(argv[6], "sqrt")) mode = BN_COMPRESS_SQRT;
-    if (hybrid && !strcmp(argv[6], "log")) mode = BN_COMPRESS_LOG;
-    const char *out_path = argc > (hybrid ? 7 : 4) ? argv[hybrid ? 7 : 4] : NULL;
-    FILE *out = out_path ? fopen(out_path, "wb") : NULL;
+    FILE *out = argc > 3 ? fopen(argv[3], "wb") : NULL;
 
     float *window = calloc(size, sizeof(float));
-    float *spec = hybrid ? malloc((fft / 2) * width * sizeof(float)) : NULL;
     uint32_t count = bn_window_start(n_audio, size, step, 0, NULL);
     for (uint32_t w = 0; w < count; w++) {
         uint32_t start = 0;
@@ -105,24 +94,13 @@ int main(int argc, char **argv)
         for (uint32_t i = 0; i < size; i++) window[i] = start + i < n_audio ? audio[start + i] : 0.0f;
         printf("{\"start_sample\": %u, ", start);
         print_summary("window", window, size, 1, 0);
-        if (hybrid) {
-            if (bn_stft_magnitude(window, size, fft, width, spec)) return 1;
-            print_summary("stft_magnitude", spec, fft / 2, width, 0);
-            bn_compress(spec, (fft / 2) * width, mode);
-            print_summary("compressed", spec, fft / 2, width, 0);
-            bn_minmax_normalize(spec, (fft / 2) * width);
-            print_summary("model_input", spec, fft / 2, width, 1);
-            if (out) fwrite(spec, sizeof(float), (fft / 2) * width, out);
-        } else {
-            bn_peak_normalize(window, size);
-            print_summary("model_input", window, size, 1, 1);
-            if (out) fwrite(window, sizeof(float), size, out);
-        }
+        bn_peak_normalize(window, size); /* step 3 */
+        print_summary("model_input", window, size, 1, 1);
+        if (out) fwrite(window, sizeof(float), size, out);
         printf("}\n");
     }
     if (out) fclose(out);
     free(audio);
     free(window);
-    free(spec);
     return 0;
 }

@@ -3,7 +3,7 @@
 import numpy as np
 import soundfile as sf
 
-from birdnet_stm32.conversion.quantize import calibration_source, stratified_sample_paths
+from birdnet_edge.conversion.quantize import calibration_source, stratified_sample_paths
 
 
 def _tree(root, layout):

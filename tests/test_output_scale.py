@@ -5,8 +5,8 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for conversion tests")
 
-from birdnet_stm32.conversion.quantize import convert_to_tflite
-from birdnet_stm32.models.runners import TFLiteRunner
+from birdnet_edge.conversion.quantize import convert_to_tflite
+from birdnet_edge.models.runners import TFLiteRunner
 
 
 def _model(activation=None, bias_value=0.5):
@@ -37,6 +37,15 @@ def test_small_classes_get_finer_steps_and_the_scores_stay(tmp_path, bias):
     )
     assert np.abs(each - y)[:, :2].mean() < 0.5 * np.abs(one - y)[:, :2].mean()
     assert np.abs(each - y).max() < 0.05 * np.abs(y).max()
+    if bias:  # compilers for a chip check it, the interpreter does not read it
+        interpreter = tf.lite.Interpreter(str(tmp_path / "each.tflite"), experimental_preserve_all_tensors=True)
+        interpreter.allocate_tensors()
+        (dense,) = (op for op in interpreter._get_ops_details() if op["op_name"] == "FULLY_CONNECTED")
+        scales = {
+            d["index"]: d["quantization_parameters"]["scales"].astype(float) for d in interpreter.get_tensor_details()
+        }
+        embedding, weights, offsets = (scales[i] for i in dense["inputs"])
+        np.testing.assert_allclose(offsets, embedding * weights, rtol=1e-5)
 
 
 def test_a_probability_output_or_a_wrong_class_count_is_refused(tmp_path):

@@ -1,12 +1,13 @@
 # Evaluation
 
-`evaluate` scores a trained or quantized model on a test dataset.
+`evaluate` scores a trained or quantized model on a test dataset. To list the
+detections in a recording instead, use [`detect`](detect.md).
 
 ## Basic usage
 
 ```bash
-python -m birdnet_stm32 evaluate \
-  --model_path checkpoints/my_model_quantized.tflite \
+python -m birdnet_edge evaluate \
+  --model_path checkpoints/my_model_INT8_2.5s.tflite \
   --model_config checkpoints/my_model_model_config.json \
   --data_path_test data/test \
   --pooling lme
@@ -16,7 +17,8 @@ The command:
 
 1. Loads a `.keras` or `.tflite` model.
 2. Reads `_model_config.json` for frontend and chunking parameters.
-3. Splits each test file into chunks (no overlap unless `--overlap` is set).
+3. Splits the first 60 s of each test file into chunks (no overlap unless
+   `--overlap` is set).
 4. Runs batched inference on all chunks.
 5. Pools chunk-level scores to file-level predictions.
 6. Reports metrics and per-class statistics.
@@ -40,7 +42,7 @@ reports the detections and false alarms a device would produce. It accepts
 INT8 TFLite models only and needs a test set with hard negatives.
 
 It scores whole files. Each draw is a class-balanced set of `--num_files`
-recordings, pinned by seed. The first 60 s of each file is cut into chunks with
+recordings, pinned by seed (`--seeds`, a list). The first 60 s of each file is cut into chunks with
 `--chunk_overlap` (default: half the chunk), every chunk is scored, and the
 scores are pooled per file (`--pooling`, default `max`). A noise file counts as
 an alarm if any of its chunks does.
@@ -73,7 +75,7 @@ Pass the limits to check as a JSON profile with `--gate_profile`:
 above are examples. Set them against a reference model on the same test set.
 
 ```bash
-python -m birdnet_stm32 measure-operational \
+python -m birdnet_edge measure-operational \
   --model_path release/model_INT8.tflite \
   --model_config release/model_model_config.json \
   --data_path_test data/test \
@@ -89,11 +91,15 @@ report records hashes of the model, config, class order, file list and profile.
 | Metric | Description |
 |---|---|
 | ROC-AUC (micro) | Area under receiver operating characteristic, averaged over all class decisions |
-| cmAP | Class-macro average precision: mean AP over classes that have positive examples |
+| `cmAP` | Class-macro average precision: mean AP over all classes of the model. A class without a test file counts as 0, so this number is low on a test set with few of the classes |
+| `cmAP_present_classes` | Mean AP over the classes that have test files; `classes_with_positives` is their number |
 | mAP | Micro average precision over all decisions |
 | Precision | At threshold 0.5, file-level |
 | Recall | At threshold 0.5, file-level |
 | F1 | Harmonic mean of precision and recall at threshold 0.5 |
+
+A file that cannot be read is named and left out of the scores, and the command
+ends with exit code 1.
 
 The command also prints the top-10 and bottom-10 classes ranked by average
 precision.
@@ -127,8 +133,8 @@ Control the number of bootstrap resamples with `--n_bootstrap` (default 1000).
 Higher values give more stable intervals and take longer.
 
 ```bash
-python -m birdnet_stm32 evaluate \
-  --model_path checkpoints/my_model_quantized.tflite \
+python -m birdnet_edge evaluate \
+  --model_path checkpoints/my_model_INT8_2.5s.tflite \
   --model_config checkpoints/my_model_model_config.json \
   --data_path_test data/test \
   --species_report report/species_ap.csv \
@@ -144,8 +150,8 @@ against false acceptance rate (FAR) across thresholds.
 - `--save_det_plot path/to/det.png`: save a matplotlib DET curve image
 
 ```bash
-python -m birdnet_stm32 evaluate \
-  --model_path checkpoints/my_model_quantized.tflite \
+python -m birdnet_edge evaluate \
+  --model_path checkpoints/my_model_INT8_2.5s.tflite \
   --model_config checkpoints/my_model_model_config.json \
   --data_path_test data/test \
   --det_curve --save_det_plot report/det_curve.png
@@ -166,7 +172,8 @@ statistics to the metrics output:
 
 !!! note "Host timing"
     Latency is measured on the host. For on-device timing, use `board-test`
-    (see [Deployment](deployment.md#board-test)).
+    (see
+    [Board test](platforms/stm32n6/deployment.md#board-test)).
 
 ## Benchmark mode
 
@@ -175,7 +182,7 @@ per-species AP, the model config and the latency statistics:
 
 ```json
 {
-  "model_path": "checkpoints/my_model_quantized.tflite",
+  "model_path": "checkpoints/my_model_INT8_2.5s.tflite",
   "num_classes": 10,
   "num_files": 499,
   "metrics": {
@@ -204,8 +211,8 @@ of training data or taxonomic group) as well as the macro average.
 To include latency stats in the benchmark, combine with `--benchmark_latency`:
 
 ```bash
-python -m birdnet_stm32 evaluate \
-  --model_path checkpoints/my_model_quantized.tflite \
+python -m birdnet_edge evaluate \
+  --model_path checkpoints/my_model_INT8_2.5s.tflite \
   --model_config checkpoints/my_model_model_config.json \
   --data_path_test data/test --pooling lme \
   --benchmark report/benchmark.json --benchmark_latency \
@@ -222,8 +229,8 @@ python -m birdnet_stm32 evaluate \
 - the confusion matrix heatmap.
 
 ```bash
-python -m birdnet_stm32 evaluate \
-  --model_path checkpoints/my_model_quantized.tflite \
+python -m birdnet_edge evaluate \
+  --model_path checkpoints/my_model_INT8_2.5s.tflite \
   --model_config checkpoints/my_model_model_config.json \
   --data_path_test data/test --pooling lme \
   --report_html report/eval_report.html
@@ -242,7 +249,8 @@ in `report/eval_runs/` with the naming convention:
 
 | Argument | Default | Description |
 |---|---|---|
-| `--model_path` | *(required)* | Path to `.keras` or `.tflite` model |
+| `--model_path` | *(required)* | Path to `.keras` or `.tflite` model; the backbone of a split model |
+| `--classifier_path` | None | Classifier `.tflite` that follows the backbone in `--model_path` |
 | `--model_config` | *(inferred)* | Path to `_model_config.json` |
 | `--data_path_test` | *(required)* | Test data root with class subfolders |
 | `--max_files` | -1 (all) | Max files per class |
@@ -260,14 +268,15 @@ in `report/eval_runs/` with the naming convention:
 | `--det_curve` | False | Print ASCII DET curve |
 | `--save_det_plot` | None | Save DET curve plot to image file |
 | `--report_html` | None | Generate a self-contained HTML evaluation report |
+| `--profile_memory` | False | Report the peak memory (RSS) during inference |
 
 ## Full evaluation example
 
 All reporting options in one command:
 
 ```bash
-python -m birdnet_stm32 evaluate \
-  --model_path checkpoints/my_model_quantized.tflite \
+python -m birdnet_edge evaluate \
+  --model_path checkpoints/my_model_INT8_2.5s.tflite \
   --model_config checkpoints/my_model_model_config.json \
   --data_path_test data/test \
   --pooling lme \

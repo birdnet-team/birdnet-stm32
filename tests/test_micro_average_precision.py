@@ -9,7 +9,7 @@ recorder produces.
 import numpy as np
 import pytest
 
-from birdnet_stm32.evaluation.metrics import class_average_precision, micro_average_precision
+from birdnet_edge.evaluation.metrics import class_average_precision, micro_average_precision
 
 
 class TestMicroAveragePrecision:

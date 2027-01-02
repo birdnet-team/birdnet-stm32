@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from birdnet_stm32.deploy.config import DeployConfig, resolve_deploy_config
-from birdnet_stm32.training.config import ModelConfig
+from birdnet_edge.deploy.config import DeployConfig, resolve_deploy_config
+from birdnet_edge.training.config import ModelConfig
 
 
 class TestDeployConfig:
@@ -46,29 +46,56 @@ class TestResolveDeployConfig:
     def test_defaults(self):
         """Without any source, defaults should be used."""
         cfg = resolve_deploy_config(config_path="/nonexistent")
-        assert cfg.model_path == "checkpoints/best_model_quantized.tflite"
+        assert cfg.model_path == "checkpoints/best_model_INT8_2.5s.tflite"
+
+
+CONFIG_2_6 = {
+    "sample_rate": 24000,
+    "num_mels": 128,
+    "spec_width": 448,
+    "fft_length": 512,
+    "chunk_duration": 2.5,
+    "hop_length": 133,
+    "audio_frontend": "raw",
+    "mag_scale": "pwl",
+    "input_compression": "none",
+    "raw_magnitude": "l1",
+    "raw_overlap": 2,
+    "raw_bank": "fused",
+    "raw_exposure_gain": 16.0,
+    "raw_exposure_mode": "compress",
+    "output_activation": "logit",
+    "embeddings_size": 1280,
+    "alpha": 1.5,
+    "depth_multiplier": 1,
+    "head_pooling": "gap",
+    "dw_kernel_size": 5,
+    "stage_widths": [32, 86, 342, 683],
+    "backbone": "efficientnet_b0_n6",
+    "b0_blocks": [],
+    "attention_stages": [],
+    "dropout_rate": 0.0,
+    "frontend_trainable": False,
+    "num_classes": 3,
+    "class_names": ["a", "b", "c"],
+    "class_logit_max": [],
+}
 
 
 class TestModelConfig:
     """Tests for ModelConfig dataclass."""
 
     def test_defaults(self):
-        """Default ModelConfig should have sensible values."""
+        """The defaults are the release model."""
         cfg = ModelConfig()
-        assert cfg.sample_rate == 24000
-        assert cfg.audio_frontend == "hybrid"
-        assert cfg.mag_scale == "pwl"
+        assert (cfg.sample_rate, cfg.num_mels, cfg.spec_width, cfg.chunk_duration) == (24000, 128, 448, 2.5)
+        assert cfg.backbone == "efficientnet_b0_n6"
         assert cfg.num_classes == 0
         assert cfg.class_names == []
 
     def test_round_trip_json(self, tmp_path):
         """Save and load should produce identical config."""
-        cfg = ModelConfig(
-            sample_rate=16000,
-            num_classes=3,
-            class_names=["a", "b", "c"],
-            alpha=0.5,
-        )
+        cfg = ModelConfig(sample_rate=16000, num_classes=3, class_names=["a", "b", "c"], backbone="efficientnet_b0_n6w")
         path = tmp_path / "cfg.json"
         cfg.save(path)
         loaded = ModelConfig.load(path)
@@ -82,161 +109,79 @@ class TestModelConfig:
         assert d["num_classes"] == 2
         assert d["class_names"] == ["x", "y"]
 
-    def test_from_dict_ignores_unknown_keys(self):
-        """Legacy configs with extra keys should load without error."""
-        data = {"sample_rate": 16000, "unknown_key": True, "num_classes": 0}
-        cfg = ModelConfig.from_dict(data)
-        assert cfg.sample_rate == 16000
+    def test_the_saved_config_has_no_fixed_design_fields(self):
+        keys = set(ModelConfig().to_dict())
+        assert not keys & {"audio_frontend", "fft_length", "mag_scale", "alpha", "stage_widths", "raw_bank"}
 
-    def test_from_dict_fills_defaults(self):
-        """Missing keys should get default values."""
-        cfg = ModelConfig.from_dict({"sample_rate": 48000})
-        assert cfg.audio_frontend == "hybrid"
-        assert cfg.num_classes == 0
+    def test_loads_a_2_6_config(self, tmp_path):
+        """The config of a 2.6 bundle loads; the fields that are fixed now are checked and dropped."""
+        path = tmp_path / "cfg.json"
+        path.write_text(json.dumps(CONFIG_2_6))
+        cfg = ModelConfig.load(path)
+        assert cfg.spec_width == 448 and cfg.output_activation == "logit" and cfg.dropout_rate == 0.0
+        assert cfg.class_names == ["a", "b", "c"]
+        assert "audio_frontend" not in cfg.to_dict()
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"audio_frontend": "hybrid"},
+            {"audio_frontend": "hybrid", "input_compression": "log"},
+            {"audio_frontend": "hybrid", "input_compression": "sqrt", "fft_length": 1024},
+            {"audio_frontend": "librosa"},
+            {"backbone": "resnet"},
+            {"raw_bank": "pair"},
+            {"raw_exposure_gain": 1.0},
+            {"raw_exposure_mode": "channels"},
+            {"raw_magnitude": "alpha_max"},
+            {"input_compression": "sqrt"},
+            {"mag_scale": "none"},
+        ],
+    )
+    def test_refuses_what_this_version_does_not_run(self, change):
+        with pytest.raises(ValueError, match="release 2.6"):
+            ModelConfig.from_dict({**CONFIG_2_6, **change})
+
+    def test_loads_the_configs_up_to_2_1(self, tmp_path):
+        """They have no backbone, which was the DS-CNN then, and may lack fields of the frontend, which had other values."""
+        old = {k: v for k, v in CONFIG_2_6.items() if k not in ("backbone", "b0_blocks", "class_logit_max")}
+        cfg = ModelConfig.from_dict(old)
+        assert (cfg.backbone, cfg.audio_frontend) == ("dscnn", "raw")
+        cfg.save(tmp_path / "cfg.json")
+        assert ModelConfig.load(tmp_path / "cfg.json") == cfg
+        for missing in ("raw_exposure_gain", "raw_magnitude", "audio_frontend"):  # 1.6 Raw, 1.4 Raw, 1.0
+            with pytest.raises(ValueError, match="release 2.6"):
+                ModelConfig.from_dict({k: v for k, v in old.items() if k != missing})
+
+    def test_a_hybrid_config_keeps_its_input(self, tmp_path):
+        spectrogram = {"audio_frontend": "hybrid", "fft_length": 512, "input_compression": "sqrt"}
+        neutral = {"raw_magnitude": "alpha_max", "raw_bank": "pair", "raw_exposure_gain": 1.0}
+        cfg = ModelConfig.from_dict({**CONFIG_2_6, **neutral, **spectrogram, "spec_width": 384})
+        assert cfg.to_dict().items() >= spectrogram.items()
+        cfg.save(tmp_path / "cfg.json")
+        assert ModelConfig.load(tmp_path / "cfg.json") == cfg
+        with pytest.raises(SystemExit, match="equalize does not take hybrid models"):
+            cfg.require_waveform("equalize")
+
+    def test_from_dict_ignores_unknown_keys(self):
+        data = {**CONFIG_2_6, "unknown_key": True}
+        assert ModelConfig.from_dict(data).sample_rate == 24000
 
     def test_validation_bad_sample_rate(self):
         """Negative sample_rate should raise ValueError."""
         with pytest.raises(ValueError, match="sample_rate"):
             ModelConfig(sample_rate=-1)
 
-    def test_validation_bad_frontend(self):
-        """Invalid audio_frontend should raise ValueError."""
-        with pytest.raises(ValueError, match="audio_frontend"):
-            ModelConfig(audio_frontend="invalid")
-
     def test_validation_class_names_mismatch(self):
         """class_names length != num_classes should raise ValueError."""
         with pytest.raises(ValueError, match="class_names"):
             ModelConfig(num_classes=2, class_names=["a"])
 
-    def test_load_legacy_json(self, tmp_path):
-        """Loading a legacy JSON (no new fields) should work."""
-        legacy = {
-            "sample_rate": 22050,
-            "num_mels": 64,
-            "spec_width": 256,
-            "fft_length": 512,
-            "chunk_duration": 3,
-            "hop_length": 281,
-            "audio_frontend": "hybrid",
-            "mag_scale": "pwl",
-            "embeddings_size": 256,
-            "alpha": 1.0,
-            "depth_multiplier": 1,
-            "num_classes": 10,
-            "class_names": [f"cls_{i}" for i in range(10)],
-            "frontend_trainable": False,
-        }
-        path = tmp_path / "legacy.json"
-        path.write_text(json.dumps(legacy))
-        cfg = ModelConfig.load(path)
-        assert cfg.sample_rate == 22050
-        assert cfg.num_classes == 10
-        assert cfg.head_pooling == "gap"
-        assert cfg.dw_kernel_size == 3
-        assert cfg.stage_widths == [32, 64, 128, 256]
+    @pytest.mark.parametrize("name, values", [("class_is_bird", [True]), ("class_logit_max", [6.0])])
+    def test_validation_values_per_class(self, name, values):
+        with pytest.raises(ValueError, match=name):
+            ModelConfig(num_classes=2, class_names=["a", "b"], **{name: values})
 
-    def test_backbone_options_round_trip_and_validate(self, tmp_path):
-        cfg = ModelConfig(dw_kernel_size=5)
-        path = tmp_path / "cfg.json"
-        cfg.save(path)
-        loaded = ModelConfig.load(path)
-        assert (loaded.head_pooling, loaded.dw_kernel_size) == ("gap", 5)
-        with pytest.raises(ValueError, match="head_pooling"):
-            ModelConfig(head_pooling="freq_mean_time_maxmean")
-        with pytest.raises(ValueError, match="dw_kernel_size"):
-            ModelConfig(dw_kernel_size=7)
-        with pytest.raises(ValueError, match="stage_widths"):
-            ModelConfig(stage_widths=[32, 64])
-        assert ModelConfig.load(path).stage_widths == [32, 64, 128, 256]
-        assert ModelConfig.load(path).backbone == "dscnn"
-        probe = tmp_path / "probe.json"
-        ModelConfig(backbone="efficientnet_b0_n6").save(probe)
-        assert ModelConfig.load(probe).backbone == "efficientnet_b0_n6"
+    def test_validation_backbone(self):
         with pytest.raises(ValueError, match="backbone"):
             ModelConfig(backbone="resnet")
-
-
-def test_config_ignores_removed_architecture_keys(tmp_path):
-    """Shipped v1.0/v1.1 configs record use_se and friends; they must still load.
-
-    Squeeze-and-excite and inverted-residual blocks were removed after A1 showed
-    that backbone could not reach the INT8 parity gates. Their keys survive in
-    already-published model configs, so loading has to tolerate them rather than
-    raise on an unexpected field.
-    """
-    import json
-
-    from birdnet_stm32.training.config import ModelConfig
-
-    path = tmp_path / "legacy.json"
-    path.write_text(
-        json.dumps(
-            {
-                "sample_rate": 24000,
-                "num_classes": 38,
-                "class_names": [f"c{i}" for i in range(38)],
-                "use_se": False,
-                "se_reduction": 8,
-                "use_inverted_residual": False,
-                "expansion_factor": 2,
-            }
-        )
-    )
-    cfg = ModelConfig.load(path)
-    assert cfg.sample_rate == 24000
-    assert cfg.num_classes == 38
-    assert not hasattr(cfg, "use_se")
-
-
-class TestRetiredConfigKeys:
-    """Removing a training option must not make existing checkpoints unreadable.
-
-    1.2.0 removed PCEN, dB, MFCC and attention pooling. Models saved before it
-    still carry those constructor arguments in their serialized Keras layer
-    config, and Keras rejects unknown keyword arguments outright, so both custom
-    layers drop them on load.
-    """
-
-    def test_frontend_layer_ignores_retired_arguments(self):
-        from birdnet_stm32.models.frontend import AudioFrontendLayer
-
-        layer = AudioFrontendLayer(mode="raw", mel_bins=8, spec_width=8, sample_rate=8000, chunk_duration=0.25)
-        stale = {**layer.get_config(), "pcen_K": 8}
-        assert AudioFrontendLayer.from_config(stale).mel_bins == 8
-
-    def test_magnitude_layer_ignores_retired_arguments(self):
-        from birdnet_stm32.models.magnitude import MagnitudeScalingLayer
-
-        layer = MagnitudeScalingLayer(method="pwl", channels=8)
-        stale = {**layer.get_config(), "pcen_K": 8, "pcen_pool_width": 3}
-        assert MagnitudeScalingLayer.from_config(stale).method == "pwl"
-
-    def test_model_config_json_ignores_retired_fields(self):
-        stale = {
-            "audio_frontend": "raw",
-            "mag_scale": "pwl",
-            "num_classes": 2,
-            "class_names": ["a", "b"],
-            "use_se": True,
-            "se_reduction": 8,
-            "use_inverted_residual": True,
-            "expansion_factor": 2,
-            "use_attention_pooling": True,
-            "n_mfcc": 20,
-        }
-        cfg = ModelConfig.from_dict(stale)
-        assert cfg.audio_frontend == "raw"
-        assert not hasattr(cfg, "use_attention_pooling")
-        assert not hasattr(cfg, "n_mfcc")
-
-
-def test_input_compression_defaults_and_validates():
-    from birdnet_stm32.training.config import ModelConfig
-
-    assert ModelConfig().input_compression == "none"
-    assert ModelConfig(audio_frontend="librosa", input_compression="log").input_compression == "log"
-    with pytest.raises(ValueError, match="input_compression"):
-        ModelConfig(input_compression="db")
-    with pytest.raises(ValueError, match="raw frontend"):
-        ModelConfig(audio_frontend="raw", input_compression="sqrt")

@@ -1,0 +1,18 @@
+{
+  "sample_rate": 8000,
+  "num_mels": 16,
+  "spec_width": 160,
+  "chunk_duration": 3.0,
+  "output_activation": "logit",
+  "embeddings_size": 32,
+  "backbone": "efficientnet_b0_n6",
+  "b0_blocks": [],
+  "dropout_rate": 0.5,
+  "num_classes": 3,
+  "class_names": [
+    "Parus major_Great Tit",
+    "Engine_Engine",
+    "Turdus merula_Eurasian Blackbird"
+  ],
+  "class_logit_max": []
+}

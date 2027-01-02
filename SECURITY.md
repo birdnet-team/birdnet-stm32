@@ -12,6 +12,6 @@ mitigation plan within 7 days for confirmed vulnerabilities.
 
 ## Scope
 
-This policy covers the BirdNet-STM32 source code, build scripts, and
+This policy covers the BirdNET Edge source code, build scripts, and
 deployment tooling. It does not cover third-party dependencies (TensorFlow,
 ST Edge AI Core, etc.) — please report those to their respective maintainers.

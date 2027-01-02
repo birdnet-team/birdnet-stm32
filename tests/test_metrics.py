@@ -5,7 +5,7 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for metrics tests")
 
-from birdnet_stm32.evaluation.metrics import evaluate
+from birdnet_edge.evaluation.metrics import evaluate
 
 
 class FakeRunner:
@@ -49,11 +49,6 @@ class TestEvaluateMetrics:
         cfg = {
             "sample_rate": sr,
             "chunk_duration": int(duration),
-            "num_mels": 64,
-            "spec_width": 256,
-            "fft_length": 512,
-            "audio_frontend": "librosa",
-            "mag_scale": "none",
         }
         return files, classes, cfg
 
@@ -100,28 +95,49 @@ class TestEvaluateMetrics:
         cfg = {
             "sample_rate": 22050,
             "chunk_duration": 3,
-            "num_mels": 64,
-            "spec_width": 256,
-            "fft_length": 512,
-            "audio_frontend": "librosa",
-            "mag_scale": "none",
         }
         runner = FakeRunner(np.array([[0.7, 0.2]], dtype=np.float32))
         _metrics, per_file, y_true, _y_scores = evaluate(runner, [str(path)], ["bird_a", "bird_b"], cfg)
         assert len(per_file) == 1
         assert np.all(y_true == 0)
 
+    def test_classes_without_test_files_and_unreadable_files(self, eval_setup, tmp_path):
+        """cmAP counts an absent class as 0; the mean over the present ones and the skipped files are reported too."""
+        files, classes, cfg = eval_setup
+        broken = tmp_path / "bird_b" / "broken.wav"
+        broken.write_bytes(b"no audio")
+        scores = np.array([[0.9, 0.1, 0.0, 0.0]], np.float32)
+        metrics, per_file, _, _ = evaluate(
+            FakeRunner(scores), [*files[:3], str(broken)], [*classes, "bird_c", "bird_d"], cfg
+        )
+        assert (metrics["cmAP"], metrics["cmAP_present_classes"]) == (0.25, 1.0)
+        assert metrics["classes_with_positives"] == 1
+        assert metrics["skipped_files"] == [str(broken)] and len(per_file) == metrics["total_files"] == 3
+
     def test_no_valid_files_raises(self, tmp_path):
         """Evaluate with no matching files should raise RuntimeError."""
         cfg = {
             "sample_rate": 22050,
             "chunk_duration": 3,
-            "num_mels": 64,
-            "spec_width": 256,
-            "fft_length": 512,
-            "audio_frontend": "librosa",
-            "mag_scale": "none",
         }
         runner = FakeRunner(np.array([[0.5, 0.5]]))
         with pytest.raises(RuntimeError, match="No valid test samples"):
             evaluate(runner, [], ["a", "b"], cfg, pooling="avg")
+
+    def test_the_command_names_unreadable_files_and_fails(self, eval_setup, tmp_path, monkeypatch, capsys):
+        from birdnet_edge.cli import evaluate as command
+        from birdnet_edge.training.config import ModelConfig
+
+        _, classes, cfg = eval_setup
+        (tmp_path / "bird_b" / "broken.wav").write_bytes(b"no audio")
+        ModelConfig(**cfg, class_names=classes, num_classes=2).save(tmp_path / "m_model_config.json")
+        monkeypatch.setattr(
+            command, "load_model_runner", lambda *_, **__: FakeRunner(np.array([[0.9, 0.1]], np.float32))
+        )
+        argv = ["evaluate", "--model_path", str(tmp_path / "m.tflite"), "--data_path_test", str(tmp_path)]
+        monkeypatch.setattr("sys.argv", argv)
+        with pytest.raises(SystemExit) as stop:
+            command.main()
+        out = capsys.readouterr().out
+        assert stop.value.code == 1 and "1 of 7 files could not be read" in out and "broken.wav" in out
+        assert "cmAP_present_classes: " in out and "classes_with_positives: 2" in out

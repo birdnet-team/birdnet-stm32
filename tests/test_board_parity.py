@@ -7,11 +7,16 @@ the comparison itself -- including the firmware's tie order -- is pinned here.
 import numpy as np
 import pytest
 
-from birdnet_stm32.deploy.board_test import (
+from birdnet_edge.deploy.board_test import (
+    HAL_SD_COMMENTED,
+    _backup,
+    _restore,
     compare_board_host,
     firmware_top_k,
     load_truth,
     parse_serial_output,
+    patch_project,
+    restore_project,
 )
 
 LABELS = ["a", "b", "c", "d"]
@@ -110,6 +115,52 @@ class TestCompareBoardHost:
             _compare([_board("F1.WAV", ("zebra", 0.9))], {"F1.WAV": np.zeros(4)})
 
 
+def test_a_file_the_firmware_skipped_fails_the_comparison():
+    """It lists nothing for the file, and the host's best score is low enough for a tie."""
+    lines = ["[1/2] A.WAV", "  [SKIP] Read error", "[2/2] B.WAV", "    [1] b: 90.0%", "=== DONE ==="]
+    parsed = parse_serial_output([*lines, "Processed: 1 / 2 files (1 errors)"], LABELS)
+    host = {"A.WAV": np.array([0.05, 0, 0, 0]), "B.WAV": np.array([0, 0.9, 0, 0])}
+    parity = _compare(parsed["results"], host, errors=parsed["errors"])
+    assert all(row["ok"] for row in parity["rows"]) and not parity["passed"]
+    assert _compare(parsed["results"], host)["passed"]
+
+
+def test_the_original_survives_a_killed_run(tmp_path):
+    path = tmp_path / "hal_conf.h"
+    path.write_text("original")
+    for _ in range(2):  # the first run is killed before it restores the project
+        backup = _backup(path)
+        path.write_text("patched")
+    _restore(backup)
+    assert path.read_text() == "original" and not backup.exists()
+
+
+def test_a_run_after_a_killed_one_restores_the_whole_project(tmp_path):
+    """Files the board test adds, SD headers included, are gone after the next run; the project's own are as before."""
+    project = tmp_path / "project"
+    hal = project / "Drivers" / "STM32N6xx_HAL_Driver"
+    files = {
+        project / "Core" / "Src" / "main.c": "original",
+        project / "Core" / "Inc" / "app_config.h": "original",
+        project / "Core" / "Inc" / "stm32n6xx_hal_conf.h": HAL_SD_COMMENTED,
+        project / "armgcc" / "Makefile": "OBJECTS = $(C_SOURCES:.c=.o)\n",
+        hal / "Src" / "stm32n6xx_ll_sdmmc.c": "original",
+        hal / "Inc" / "stm32n6xx_ll_sdmmc.h": "original",
+        project / "Drivers" / "BSP" / "STM32N6570-DK" / "stm32n6570_discovery.c": "original",
+    }
+    for path, text in files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    model = {"sample_rate": 24000, "chunk_duration": 2.5, "num_mels": 128, "spec_width": 448}
+    hybrid = {**model, "audio_frontend": "hybrid", "fft_length": 512, "input_compression": "sqrt"}
+    for config in (model, hybrid, model):  # the first two runs are killed before they restore the project
+        backups = patch_project(project, config, 4, LABELS)
+        assert (project / "Core" / "Src" / "wav_reader.c").exists() and (hal / "Inc" / "stm32n6xx_hal_sd.h").exists()
+        assert (hal / "Inc" / "stm32n6xx_ll_sdmmc.h").read_text() == "original"  # the HAL keeps its own header
+    restore_project(backups)
+    assert {p: p.read_text() for p in project.rglob("*") if p.is_file()} == files
+
+
 def test_load_truth_reads_the_sd_card_manifest(tmp_path):
     audio = tmp_path / "sdcard" / "audio"
     audio.mkdir(parents=True)
@@ -122,7 +173,7 @@ def test_parses_the_firmware_output_format():
     lines = [
         "[1/2] 01_NCXX.WAV",
         "  [WAV] 24000 Hz, 16-bit, 1 ch, 60000 samples",
-        "  [BENCH] read=40ms stft=0ms npu=12ms total=52ms",
+        "  [BENCH] read=40ms prep=0ms npu=12ms total=52ms",
         "  01_NCXX.WAV:",
         "    [1] northern_cardinal: 98.0%",
         "    [2] blue_jay: 1.2%",

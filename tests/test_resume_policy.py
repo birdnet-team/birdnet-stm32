@@ -4,8 +4,8 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required")
 
-from birdnet_stm32.models.runners import load_keras_model
-from birdnet_stm32.training.trainer import load_for_resume
+from birdnet_edge.models.runners import load_keras_model
+from birdnet_edge.training.trainer import load_for_resume
 
 
 def test_resume_keeps_mixed_precision_while_evaluation_loads_float32(tmp_path):

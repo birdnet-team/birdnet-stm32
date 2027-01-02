@@ -1,5 +1,7 @@
 tensorflow[and-cuda]==2.21.0
-numpy==2.5.3
+ai-edge-litert==2.5.0
+numpy==2.5.3; python_version >= "3.12"
+numpy==2.4.6; python_version < "3.12"
 scipy==1.16.1
 soundfile==0.13.1
 matplotlib==3.10.3

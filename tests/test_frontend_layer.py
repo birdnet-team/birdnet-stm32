@@ -5,195 +5,88 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for frontend tests")
 
-from birdnet_stm32.models.frontend import (
-    AudioFrontendLayer,
-    hybrid_fft_bins,
-    normalize_frontend_name,
-    raw_filterbank_geometry,
-)
+from birdnet_edge.models.frontend import EXPOSURE_GAIN, AudioFrontendLayer, raw_filterbank_geometry
 
 
 @pytest.fixture
 def frontend_params():
     """Common frontend parameters."""
-    return dict(
-        mel_bins=64,
-        spec_width=256,
-        sample_rate=22050,
-        chunk_duration=3,
-        fft_length=512,
-        mag_scale="none",
-    )
+    return dict(mel_bins=64, spec_width=256, sample_rate=16000, chunk_duration=2)
 
 
-class TestPrecomputedMode:
-    """Tests for precomputed (pass-through) frontend."""
-
+class TestOutput:
     def test_output_shape(self, frontend_params):
-        """Output shape should match (B, mel_bins, spec_width, 1)."""
-        layer = AudioFrontendLayer(mode="precomputed", **frontend_params)
-        x = tf.random.uniform((2, 64, 300, 1))
-        y = layer(x)
+        """The frontend produces (B, mel_bins, spec_width, 1)."""
+        layer = AudioFrontendLayer(**frontend_params)
+        y = layer(tf.random.uniform((2, 32000, 1)))
         assert y.shape == (2, 64, 256, 1)
 
-    def test_passthrough_values(self, frontend_params):
-        """Without mag_scale, values should pass through with only slicing."""
-        layer = AudioFrontendLayer(mode="precomputed", **frontend_params)
-        x = tf.ones((1, 64, 256, 1))
-        y = layer(x)
-        np.testing.assert_allclose(y.numpy(), 1.0, atol=1e-5)
-
-
-class TestHybridMode:
-    """Tests for hybrid (STFT + mel mixer) frontend."""
-
-    def test_output_shape(self, frontend_params):
-        """Output should be (B, mel_bins, spec_width, 1)."""
-        fft_bins = hybrid_fft_bins(frontend_params["fft_length"])
-        layer = AudioFrontendLayer(mode="hybrid", **frontend_params)
-        x = tf.random.uniform((2, fft_bins, 256, 1))
-        y = layer(x)
-        assert y.shape[0] == 2
-        assert y.shape[1] == frontend_params["mel_bins"]
-        assert y.shape[2] == frontend_params["spec_width"]
-        assert y.shape[3] == 1
-
-    def test_mel_mixer_initialized(self, frontend_params):
-        """Mel mixer kernel should be initialized from librosa basis."""
-        layer = AudioFrontendLayer(mode="hybrid", init_mel=True, **frontend_params)
-        fft_bins = hybrid_fft_bins(frontend_params["fft_length"])
-        x = tf.random.uniform((1, fft_bins, 256, 1))
-        _ = layer(x)  # build
-        weights = layer.get_weights()
-        # Should have non-zero weights (mel basis)
-        assert any(np.any(w != 0) for w in weights)
-
-
-class TestRawMode:
-    """Tests for raw (waveform) frontend."""
-
-    def test_output_shape(self, frontend_params):
-        """Raw frontend should produce (B, mel_bins, spec_width, 1)."""
-        params = {**frontend_params, "sample_rate": 16000, "chunk_duration": 2}
-        T = params["sample_rate"] * params["chunk_duration"]
-        layer = AudioFrontendLayer(mode="raw", **params)
-        x = tf.random.uniform((2, T, 1))
-        y = layer(x)
-        assert y.shape[0] == 2
-        assert y.shape[-1] == 1
-
-    def test_pwl_output_is_nonnegative_and_finite(self, frontend_params):
-        """Raw frontend with PWL scaling should produce valid magnitudes."""
-        params = {**frontend_params, "sample_rate": 16000, "chunk_duration": 2, "mag_scale": "pwl"}
-        T = params["sample_rate"] * params["chunk_duration"]
-        layer = AudioFrontendLayer(mode="raw", **params)
-        x = tf.random.uniform((2, T, 1), minval=-1.0, maxval=1.0)
-        y = layer(x)
+    def test_output_is_nonnegative_and_finite(self, frontend_params):
+        layer = AudioFrontendLayer(**frontend_params)
+        y = layer(tf.random.uniform((2, 32000, 1), minval=-1.0, maxval=1.0))
         assert bool(tf.reduce_all(tf.math.is_finite(y)).numpy())
         assert float(tf.reduce_min(y).numpy()) >= 0.0
 
-
-class TestMagScaling:
-    """Tests for magnitude scaling modes."""
-
-    def test_pwl_output_shape(self, frontend_params):
-        """PWL scaling should preserve shape."""
-        params = {**frontend_params, "mag_scale": "pwl"}
-        layer = AudioFrontendLayer(mode="precomputed", **params)
-        x = tf.random.uniform((1, 64, 256, 1))
-        y = layer(x)
-        assert y.shape == (1, 64, 256, 1)
-
-    def test_none_output_shape(self, frontend_params):
-        """No scaling should preserve shape."""
-        layer = AudioFrontendLayer(mode="precomputed", **frontend_params)
-        x = tf.random.uniform((1, 64, 256, 1))
-        y = layer(x)
-        assert y.shape == (1, 64, 256, 1)
+    def test_only_the_smoother_the_mix_and_the_curve_train(self, frontend_params):
+        layer = AudioFrontendLayer(**frontend_params)
+        layer.build(tf.TensorShape([None, 32000, 1]))
+        assert all(not conv.trainable for conv in layer.fb)
+        assert layer.exposure_mix.trainable and layer.band_smooth.trainable and layer.mag_layer.trainable
 
 
 class TestSerializationRoundtrip:
-    """Test that the layer config can be roundtripped."""
+    """The layer config roundtrips, and reads what 2.6 checkpoints serialize."""
 
     def test_get_config(self, frontend_params):
-        """get_config should return a valid config dict."""
-        layer = AudioFrontendLayer(mode="precomputed", **frontend_params)
-        config = layer.get_config()
-        assert config["mode"] == "precomputed"
-        assert config["mel_bins"] == 64
-        assert config["spec_width"] == 256
+        config = AudioFrontendLayer(**frontend_params).get_config()
+        assert config["mel_bins"] == 64 and config["spec_width"] == 256
+        assert "mode" not in config
 
+    def test_roundtrip(self, frontend_params):
+        layer = AudioFrontendLayer(**frontend_params)
+        assert AudioFrontendLayer.from_config(layer.get_config()).get_config() == layer.get_config()
 
-class TestNormalizeFrontendName:
-    """Tests for normalize_frontend_name."""
+    def serialized_by_2_6(self, layer):
+        return {
+            **layer.get_config(),
+            "mode": "raw",
+            "fft_length": 512,
+            "init_mel": True,
+            "mel_fmin": 150.0,
+            "mel_fmax": None,
+            "mel_norm": "slaney",
+            "mag_scale": "pwl",
+            "raw_magnitude": "l1",
+            "raw_overlap": 2,
+            "raw_bank": "fused",
+            "raw_split_axis": "taps",
+            "raw_exposure_gain": EXPOSURE_GAIN,
+            "raw_exposure_mode": "compress",
+            "is_trainable": False,
+        }
 
-    def test_canonical_names_pass_through(self):
-        """Canonical names should be returned as-is."""
-        assert normalize_frontend_name("librosa") == "librosa"
-        assert normalize_frontend_name("hybrid") == "hybrid"
-        assert normalize_frontend_name("raw") == "raw"
+    def test_reads_a_2_6_config(self, frontend_params):
+        layer = AudioFrontendLayer(**frontend_params)
+        again = AudioFrontendLayer.from_config(self.serialized_by_2_6(layer))
+        assert again.get_config() == layer.get_config()
 
-    def test_removed_aliases_raise(self):
-        """The old 'precomputed'/'tf' aliases are no longer accepted."""
-        for legacy in ("precomputed", "tf"):
-            with pytest.raises(ValueError, match="Invalid audio frontend"):
-                normalize_frontend_name(legacy)
-
-    def test_invalid_name_raises(self):
-        """Invalid frontend name should raise ValueError."""
-        with pytest.raises(ValueError, match="Invalid audio frontend"):
-            normalize_frontend_name("invalid")
-
-
-class TestFrontendTrainability:
-    """The is_trainable flag must reach every frontend sub-layer."""
-
-    def _hybrid(self, is_trainable):
-        return AudioFrontendLayer(
-            mode="hybrid",
-            mel_bins=16,
-            spec_width=32,
-            sample_rate=24000,
-            chunk_duration=3,
-            fft_length=64,
-            mag_scale="pwl",
-            is_trainable=is_trainable,
-        )
-
-    def test_hybrid_mel_mixer_follows_flag(self):
-        """The mel mixer is frozen by default and trainable when asked.
-
-        It used to be hard-wired to frozen, so --frontend_trainable silently
-        did nothing for the hybrid frontend.
-        """
-        assert self._hybrid(False).mel_mixer.trainable is False
-        assert self._hybrid(True).mel_mixer.trainable is True
-
-    def test_trainable_hybrid_exposes_mixer_weights(self):
-        """A trainable frontend reports the mixer kernel as a trainable weight."""
-        layer = self._hybrid(True)
-        layer.build(tf.TensorShape([None, hybrid_fft_bins(64), 32, 1]))
-        assert any(w.path.endswith("kernel") for w in layer.mel_mixer.trainable_weights)
-
-    def test_frozen_hybrid_has_no_mixer_weights(self):
-        """A frozen frontend contributes no trainable mixer weights."""
-        layer = self._hybrid(False)
-        layer.build(tf.TensorShape([None, hybrid_fft_bins(64), 32, 1]))
-        assert layer.mel_mixer.trainable_weights == []
+    @pytest.mark.parametrize(
+        ("key", "value"), [("mode", "hybrid"), ("raw_bank", "pair"), ("raw_exposure_gain", 1.0), ("mag_scale", "none")]
+    )
+    def test_refuses_another_design(self, frontend_params, key, value):
+        config = {**self.serialized_by_2_6(AudioFrontendLayer(**frontend_params)), key: value}
+        with pytest.raises(ValueError, match="release 2.6"):
+            AudioFrontendLayer.from_config(config)
 
 
 class TestRawFilterbankGeometry:
-    """The raw filterbank must cover the signal and stay NPU-mappable."""
+    """The filterbank must cover the signal and stay NPU-mappable."""
 
     CONFIGS = [(24000, 2.5, 256), (24000, 2, 256), (24000, 3, 256), (48000, 2.5, 256), (16000, 2, 128)]
 
     @pytest.mark.parametrize(("sr", "cd", "width"), CONFIGS)
     def test_every_sample_is_read(self, sr, cd, width):
-        """window >= hop, so no input sample falls between two frames.
-
-        The previous filterbank used a fixed 16-tap kernel against a hop of a
-        few hundred samples, so it never saw ~94% of the waveform.
-        """
+        """window >= hop, so no input sample falls between two frames."""
         g = raw_filterbank_geometry(int(sr * cd), width)
         assert g.window >= g.hop
 
@@ -227,36 +120,25 @@ class TestRawFilterbankGeometry:
             raw_filterbank_geometry(4000, 4096)
 
 
-class TestRawFilterbankBehaviour:
-    """Signal-level properties of the rewritten raw frontend."""
+class TestFilterbankBehaviour:
+    """Signal-level properties of the frontend."""
 
     def _layer(self, sr=24000, cd=2.5, width=256, mel=64):
-        layer = AudioFrontendLayer(
-            mode="raw",
-            mel_bins=mel,
-            spec_width=width,
-            sample_rate=sr,
-            chunk_duration=cd,
-            fft_length=512,
-            mag_scale="none",
-        )
+        layer = AudioFrontendLayer(mel_bins=mel, spec_width=width, sample_rate=sr, chunk_duration=cd)
         layer.build(tf.TensorShape([None, int(sr * cd), 1]))
+        layer._exposure_clamp = False  # noqa: SLF001
         return layer
 
     def _modulus(self, layer, wav):
+        """|re| + |im| of the low exposure, before the smoother."""
         g = layer.geom
         y = tf.reshape(tf.constant(wav[None, : g.crop, None], tf.float32), [-1, 1, g.crop // g.fold, g.fold])
-        group = g.fold // layer.split
-
-        def bank(convs):
-            parts = [c(y[:, :, :, i * group : (i + 1) * group]) for i, c in enumerate(convs)]
-            return tf.add_n(parts)
-
-        a, b = tf.abs(bank(layer.fb_re)), tf.abs(bank(layer.fb_im))
-        return (tf.maximum(a, b) + 0.4 * tf.minimum(a, b)).numpy()[0, 0]
+        z = tf.add_n([conv(y[:, :, i : i + g.stride * (g.frames - 1) + 1, :]) for i, conv in enumerate(layer.fb)])
+        m = layer.mel_bins
+        return (tf.abs(z[..., :m]) + tf.abs(z[..., 2 * m : 3 * m])).numpy()[0, 0]
 
     def test_responds_to_every_region_of_the_input(self):
-        """Perturbing any sample changes the output — nothing is skipped."""
+        """Perturbing any sample changes the output: nothing is skipped."""
         layer = self._layer()
         g = layer.geom
         rng = np.random.default_rng(0)
@@ -280,12 +162,15 @@ class TestRawFilterbankBehaviour:
         # Higher tones must peak in strictly higher mel bands.
         assert peaks[0] < peaks[1] < peaks[2], peaks
 
-    def test_no_global_reduction_over_the_batch(self):
-        """Each item is scaled independently of the rest of the batch.
+    def test_the_high_exposure_is_gain_times_the_low_one(self):
+        layer = self._layer(mel=8, width=32, sr=8000, cd=1)
+        m = layer.mel_bins
+        kernel = layer.fb[0].get_weights()[0]
+        np.testing.assert_allclose(kernel[..., m : 2 * m], EXPOSURE_GAIN * kernel[..., :m], rtol=1e-6)
+        np.testing.assert_allclose(kernel[..., 3 * m :], EXPOSURE_GAIN * kernel[..., 2 * m : 3 * m], rtol=1e-6)
 
-        The old per-sample max normalization also made the graph depend on a
-        global reduction, which the N6 ran in software.
-        """
+    def test_no_global_reduction_over_the_batch(self):
+        """Each item is scaled independently of the rest of the batch."""
         layer = self._layer()
         rng = np.random.default_rng(1)
         a = (rng.standard_normal(60000) * 0.1).astype(np.float32)

@@ -7,11 +7,11 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for conversion tests")
 
-from birdnet_stm32.cli import select_classes
-from birdnet_stm32.conversion.quantize import convert_to_tflite
-from birdnet_stm32.conversion.select_classes import select_outputs
-from birdnet_stm32.models.runners import TFLiteRunner
-from birdnet_stm32.training.config import ModelConfig
+from birdnet_edge.cli import select_classes
+from birdnet_edge.conversion.quantize import convert_to_tflite
+from birdnet_edge.conversion.select_classes import select_outputs
+from birdnet_edge.models.runners import TFLiteRunner
+from birdnet_edge.training.config import ModelConfig
 
 
 @pytest.fixture(params=[None, [5.0, 9.0, 20.0, 7.0, 6.0]], ids=["one step", "step per class"])
@@ -43,6 +43,13 @@ def test_invalid_selections_are_refused(model_path, keep):
         select_outputs(model_path.read_bytes(), keep)
 
 
+def test_labels_that_repeat_their_name_are_always_kept():
+    kept = ["Engine_Engine", "Cicada barbara_Cicada barbara", "power_tools", "Canis familiaris_Dog"]
+    assert all(select_classes._keys(n) & select_classes.ALWAYS_KEPT or select_classes._one_name(n) for n in kept)
+    for name in ("Parus major_Great Tit", "northern_cardinal", "wren", "Cicada barbara"):
+        assert not select_classes._keys(name) & select_classes.ALWAYS_KEPT and not select_classes._one_name(name)
+
+
 NAMES = [
     "Parus major_Great Tit",
     "Engine_Engine",
@@ -66,8 +73,10 @@ def _geomodel(tmp_path):
     return str(path)
 
 
-def _run(model_path, tmp_path, monkeypatch, *options):
-    ModelConfig(num_classes=5, class_names=NAMES, output_activation="logit").save(tmp_path / "config.json")
+def _run(model_path, tmp_path, monkeypatch, *options, config=None):
+    ModelConfig(num_classes=5, class_names=NAMES, output_activation="logit", **(config or {})).save(
+        tmp_path / "config.json"
+    )
     out = tmp_path / "out" / "small.tflite"
     argv = ["select-classes", "--model_path", str(model_path), "--model_config", str(tmp_path / "config.json")]
     monkeypatch.setattr(sys, "argv", [*argv, "--output_path", str(out), *options])
@@ -100,6 +109,17 @@ def test_the_geomodel_fills_a_list_up(model_path, tmp_path, monkeypatch):
     species.write_text("Great Tit\n")
     options = ["--species_list", str(species), "--geomodel", _geomodel(tmp_path), "--location", "45", "0"]
     assert _run(model_path, tmp_path, monkeypatch, *options, "--num_species", "2") == NAMES[:4]
+
+
+def test_the_config_marks_the_non_bird_classes(model_path, tmp_path, monkeypatch):
+    """The mark decides, whatever the label looks like, and the values per class are cut with the classes."""
+    species = tmp_path / "list.txt"
+    species.write_text("Great Tit\n")
+    marks = {"class_is_bird": [True, True, True, False, False], "class_logit_max": [5.0, 9.0, 20.0, 7.0, 6.0]}
+    kept = _run(model_path, tmp_path, monkeypatch, "--species_list", str(species), config=marks)
+    assert kept == [NAMES[0], NAMES[3], NAMES[4]]
+    cut = ModelConfig.load(tmp_path / "out" / "small_model_config.json")
+    assert cut.class_is_bird == [True, False, False] and cut.class_logit_max == [5.0, 7.0, 6.0]
 
 
 def test_missing_options_are_refused(model_path, tmp_path, monkeypatch):

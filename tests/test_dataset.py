@@ -4,7 +4,7 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for dataset tests")
 
-from birdnet_stm32.data.dataset import load_classes_file, load_file_paths_from_directory
+from birdnet_edge.data.dataset import load_classes_file, load_file_paths_from_directory
 
 
 class TestLoadFilePaths:

@@ -3,7 +3,7 @@
 import numpy as np
 import soundfile as sf
 
-from birdnet_stm32.audio.io import fast_resample, load_audio_file
+from birdnet_edge.audio.io import fast_resample, load_audio_file
 
 
 class TestFastResample:

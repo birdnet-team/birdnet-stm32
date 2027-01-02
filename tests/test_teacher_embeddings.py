@@ -3,11 +3,11 @@
 import numpy as np
 import pytest
 import tensorflow as tf
+from test_builder import tiny_model
 from test_teacher_targets import CLASSES, TestWorkerIntegration, write_cache
 
-from birdnet_stm32.data.teacher import TeacherTargets
-from birdnet_stm32.models.dscnn import build_dscnn_model
-from birdnet_stm32.training.embedding_distillation import (
+from birdnet_edge.data.teacher import TeacherTargets
+from birdnet_edge.training.embedding_distillation import (
     EmbeddingDistilledModel,
     fit_projector,
     masked_cosine_distance,
@@ -59,7 +59,7 @@ class TestWorkerEmbeddings:
         return cfg
 
     def test_emits_the_embedding_and_a_valid_flag(self, tmp_path):
-        from birdnet_stm32.data import worker
+        from birdnet_edge.data import worker
 
         cache = write_embedded_cache(tmp_path / "cache")
         path = TestWorkerIntegration()._write_audio(tmp_path)
@@ -73,7 +73,7 @@ class TestWorkerEmbeddings:
         np.testing.assert_allclose(target, [0.95, 0.0, 0.0], atol=1e-3)  # blending unchanged
 
     def test_uncached_recording_is_marked_invalid(self, tmp_path):
-        from birdnet_stm32.data import worker
+        from birdnet_edge.data import worker
 
         cache = write_embedded_cache(
             tmp_path / "cache", recordings={"other": ([0.0], [[0.0, 1.0, 0.0]])}, emb=np.ones((1, DIM))
@@ -88,7 +88,7 @@ class TestWorkerEmbeddings:
         np.testing.assert_array_equal(target, [1.0, 0.0, 0.0])
 
     def test_default_worker_output_is_unchanged(self, tmp_path):
-        from birdnet_stm32.data import worker
+        from birdnet_edge.data import worker
 
         cache = write_embedded_cache(tmp_path / "cache")
         path = TestWorkerIntegration()._write_audio(tmp_path)
@@ -116,17 +116,8 @@ class TestMaskedCosine:
 
 
 def tiny_student(num_classes=3):
-    return build_dscnn_model(
-        num_mels=16,
-        spec_width=32,
-        sample_rate=16000,
-        chunk_duration=1,
-        embeddings_size=16,
-        num_classes=num_classes,
-        audio_frontend="librosa",
-        alpha=0.25,
-        depth_multiplier=1,
-        mag_scale="none",
+    return tiny_model(
+        num_mels=16, spec_width=32, sample_rate=16000, chunk_duration=1, embeddings_size=16, num_classes=num_classes
     )
 
 
@@ -134,7 +125,7 @@ class TestEmbeddingDistilledModel:
     def test_is_the_student_when_called(self):
         student = tiny_student()
         wrapped = EmbeddingDistilledModel(student, DIM, 1.0)
-        x = np.random.default_rng(0).random((2, 16, 32, 1)).astype(np.float32)
+        x = np.random.default_rng(0).random((2, 16000, 1)).astype(np.float32)
         np.testing.assert_allclose(wrapped(x, training=False), student(x, training=False), atol=1e-6)
 
     def test_trains_the_student_and_the_projector_once_each(self):
@@ -152,7 +143,7 @@ class TestEmbeddingDistilledModel:
         wrapped = EmbeddingDistilledModel(student, DIM, 1.0)
         wrapped.compile(optimizer=tf.keras.optimizers.Adam(1e-2), loss="binary_crossentropy")
         rng = np.random.default_rng(0)
-        x = rng.random((8, 16, 32, 1)).astype(np.float32)
+        x = rng.random((8, 16000, 1)).astype(np.float32)
         y = np.eye(3, dtype=np.float32)[rng.integers(0, 3, 8)]
         teacher = rng.random((8, DIM)).astype(np.float32)
         valid = np.array([1, 1, 1, 1, 1, 1, 0, 0], np.float32)
@@ -171,7 +162,7 @@ class TestEmbeddingDistilledModel:
         student = tiny_student()
         wrapped = EmbeddingDistilledModel(student, DIM, 1.0)
         rng = np.random.default_rng(0)
-        x = rng.random((256, 16, 32, 1)).astype(np.float32)
+        x = rng.random((256, 16000, 1)).astype(np.float32)
         _, feats = wrapped.embedder(x, training=False)
         w = rng.standard_normal((feats.shape[-1], DIM)).astype(np.float32)
         teacher = np.asarray(feats) @ w + 3.0
@@ -185,7 +176,7 @@ class TestLoaderAndTrainer:
     def _dataset(self, tmp_path, **kwargs):
         import soundfile as sf
 
-        from birdnet_stm32.data.generator import load_dataset
+        from birdnet_edge.data.generator import load_dataset
 
         rng = np.random.default_rng(0)
         paths = []
@@ -199,7 +190,6 @@ class TestLoaderAndTrainer:
         return load_dataset(
             paths,
             CLASSES,
-            audio_frontend="raw",
             batch_size=4,
             num_workers=kwargs.pop("num_workers", 0),
             sample_rate=24000,
@@ -223,11 +213,11 @@ class TestLoaderAndTrainer:
         np.testing.assert_array_equal(emb.numpy()[valid.numpy() > 0][0], np.arange(DIM) + 1.0)
 
     def test_train_model_checkpoints_the_student_without_the_projector(self, tmp_path):
-        from birdnet_stm32.models.runners import load_keras_model
-        from birdnet_stm32.training.trainer import train_model
+        from birdnet_edge.models.runners import load_keras_model
+        from birdnet_edge.training.trainer import train_model
 
         rng = np.random.default_rng(0)
-        x = rng.random((8, 16, 32, 1)).astype(np.float32)
+        x = rng.random((8, 16000, 1)).astype(np.float32)
         y = np.eye(3, dtype=np.float32)[np.arange(8) % 3]
         teacher = rng.random((8, DIM)).astype(np.float32)
         train = tf.data.Dataset.from_tensors((x, (y, teacher, np.ones(8, np.float32)))).repeat()
@@ -251,14 +241,13 @@ class TestLoaderAndTrainer:
 
     @pytest.mark.parametrize("workers", [0, 2])
     def test_sample_chunks_draws_one_training_chunk_per_file(self, tmp_path, workers):
-        from birdnet_stm32.data.generator import sample_chunks
+        from birdnet_edge.data.generator import sample_chunks
 
         self._dataset(tmp_path)  # writes the audio and the cache
         paths = sorted(str(p) for p in (tmp_path / "audio").rglob("*.wav"))
         chunks = sample_chunks(
             paths,
             CLASSES,
-            audio_frontend="raw",
             num_workers=workers,
             sample_rate=24000,
             chunk_duration=2.5,
@@ -276,13 +265,13 @@ class TestEmbeddingWeightDefault:
     def _args(self, monkeypatch, tmp_path, *extra):
         import sys
 
-        from birdnet_stm32.cli import train
+        from birdnet_edge.cli import train
 
         monkeypatch.setattr(sys, "argv", ["train", "--data_path_train", str(tmp_path), *extra])
         return train.get_args()
 
     def test_on_by_default_with_an_embedding_cache(self, monkeypatch, tmp_path):
-        from birdnet_stm32.cli.train import TEACHER_EMBEDDING_WEIGHT
+        from birdnet_edge.cli.train import TEACHER_EMBEDDING_WEIGHT
 
         cache = write_embedded_cache(tmp_path / "c")
         assert self._args(monkeypatch, tmp_path, "--teacher_cache", str(cache)).teacher_embedding_weight == (

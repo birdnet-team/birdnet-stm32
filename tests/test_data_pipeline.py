@@ -1,10 +1,11 @@
 """Tests for the multiprocessing data pipeline and reservoir logic."""
 
 import numpy as np
+import pytest
 import soundfile as sf
 
-from birdnet_stm32.data.feeder import CellPool, sample_stream
-from birdnet_stm32.data.generator import (
+from birdnet_edge.data.feeder import CellPool, sample_stream
+from birdnet_edge.data.generator import (
     _compute_reservoir_limits,
     _init_worker,
     _process_file,
@@ -12,7 +13,6 @@ from birdnet_stm32.data.generator import (
     estimate_samples_per_epoch,
     load_dataset,
 )
-from birdnet_stm32.models.frontend import hybrid_fft_bins
 
 
 def _make_long_dataset(tmp_path, sample_rate=22050, chunk_duration=3, n_classes=3, files_per_class=2, file_duration=12):
@@ -39,20 +39,12 @@ class TestProcessFile:
         """_process_file returns a list of (sample, label) tuples."""
         paths, classes = _make_long_dataset(tmp_path, file_duration=12)
         cfg = {
-            "audio_frontend": "hybrid",
             "sr": 22050,
             "cd": 3,
             "T": 22050 * 3,
-            "fft_length": 512,
-            "mel_bins": 64,
-            "spec_width": 256,
-            "mag_scale": "pwl",
             "max_duration": 60,
             "snr_threshold": 0.0,
             "random_offset": False,
-            "spec_augment": False,
-            "freq_mask_max": 8,
-            "time_mask_max": 25,
             "noise_labels": ("noise", "silence", "background", "other"),
             "class_to_idx": {c: i for i, c in enumerate(classes)},
             "num_classes": len(classes),
@@ -72,20 +64,12 @@ class TestProcessFile:
         """max_chunks_per_file=1 returns at most 1 chunk."""
         paths, classes = _make_long_dataset(tmp_path, file_duration=12)
         cfg = {
-            "audio_frontend": "hybrid",
             "sr": 22050,
             "cd": 3,
             "T": 22050 * 3,
-            "fft_length": 512,
-            "mel_bins": 64,
-            "spec_width": 256,
-            "mag_scale": "pwl",
             "max_duration": 60,
             "snr_threshold": 0.0,
             "random_offset": False,
-            "spec_augment": False,
-            "freq_mask_max": 8,
-            "time_mask_max": 25,
             "noise_labels": ("noise", "silence", "background", "other"),
             "class_to_idx": {c: i for i, c in enumerate(classes)},
             "num_classes": len(classes),
@@ -100,20 +84,12 @@ class TestProcessFile:
         """Files from unknown classes return None."""
         paths, classes = _make_long_dataset(tmp_path)
         cfg = {
-            "audio_frontend": "hybrid",
             "sr": 22050,
             "cd": 3,
             "T": 22050 * 3,
-            "fft_length": 512,
-            "mel_bins": 64,
-            "spec_width": 256,
-            "mag_scale": "pwl",
             "max_duration": 60,
             "snr_threshold": 0.0,
             "random_offset": False,
-            "spec_augment": False,
-            "freq_mask_max": 8,
-            "time_mask_max": 25,
             "noise_labels": ("noise", "silence", "background", "other"),
             "class_to_idx": {"nonexistent": 0},
             "num_classes": 1,
@@ -127,20 +103,12 @@ class TestProcessFile:
         """Long files with max_chunks=3 yield more chunks than max_chunks=1."""
         paths, classes = _make_long_dataset(tmp_path, file_duration=15)
         base_cfg = {
-            "audio_frontend": "hybrid",
             "sr": 22050,
             "cd": 3,
             "T": 22050 * 3,
-            "fft_length": 512,
-            "mel_bins": 64,
-            "spec_width": 256,
-            "mag_scale": "pwl",
             "max_duration": 60,
             "snr_threshold": 0.0,
             "random_offset": False,
-            "spec_augment": False,
-            "freq_mask_max": 8,
-            "time_mask_max": 25,
             "noise_labels": ("noise", "silence", "background", "other"),
             "class_to_idx": {c: i for i, c in enumerate(classes)},
             "num_classes": len(classes),
@@ -160,30 +128,24 @@ class TestProcessFile:
         paths, classes = _make_long_dataset(tmp_path, file_duration=30)
         observed: dict[str, float | bool] = {}
 
-        def fake_load_audio_window(path, sample_rate, max_duration, chunk_duration, random_offset, return_offset=False):
+        def fake_load_audio_window(
+            path, sample_rate, max_duration, chunk_duration, random_offset, return_offset=False, **_
+        ):
             observed["max_duration"] = max_duration
             observed["random_offset"] = random_offset
             audio = np.ones(int(sample_rate * chunk_duration * 4), dtype=np.float32)
             return (audio, 0.0) if return_offset else audio
 
-        monkeypatch.setattr("birdnet_stm32.data.worker.load_audio_window", fake_load_audio_window)
+        monkeypatch.setattr("birdnet_edge.data.worker.load_audio_window", fake_load_audio_window)
 
         cfg = {
-            "audio_frontend": "raw",
             "sr": 22050,
             "cd": 3,
             "T": 22050 * 3,
-            "fft_length": 512,
-            "mel_bins": 64,
-            "spec_width": 256,
-            "mag_scale": "pwl",
             "max_duration": 60,
             "load_duration": 12,
             "snr_threshold": 0.0,
             "random_offset": True,
-            "spec_augment": False,
-            "freq_mask_max": 8,
-            "time_mask_max": 25,
             "noise_labels": ("noise", "silence", "background", "other"),
             "class_to_idx": {c: i for i, c in enumerate(classes)},
             "num_classes": len(classes),
@@ -202,26 +164,18 @@ class TestProcessFile:
         paths, classes = _make_long_dataset(tmp_path, file_duration=12)
 
         monkeypatch.setattr(
-            "birdnet_stm32.data.worker.load_audio_window",
+            "birdnet_edge.data.worker.load_audio_window",
             lambda *args, **kwargs: np.empty((0,), dtype=np.float32),
         )
 
         cfg = {
-            "audio_frontend": "raw",
             "sr": 22050,
             "cd": 3,
             "T": 22050 * 3,
-            "fft_length": 512,
-            "mel_bins": 64,
-            "spec_width": 256,
-            "mag_scale": "pwl",
             "max_duration": 60,
             "load_duration": 12,
             "snr_threshold": 0.0,
             "random_offset": False,
-            "spec_augment": False,
-            "freq_mask_max": 8,
-            "time_mask_max": 25,
             "noise_labels": ("noise", "silence", "background", "other"),
             "class_to_idx": {c: i for i, c in enumerate(classes)},
             "num_classes": len(classes),
@@ -266,42 +220,32 @@ class TestLoadDataset:
         """Dataset yields batches with correct shapes."""
         paths, classes = _make_long_dataset(tmp_path, file_duration=9)
         batch_size = 2
-        fft_length = 512
-        spec_width = 256
 
         ds = load_dataset(
             paths,
             classes,
-            audio_frontend="hybrid",
             batch_size=batch_size,
-            spec_width=spec_width,
-            mel_bins=64,
             num_workers=0,
             max_chunks_per_file=2,
             sample_rate=22050,
             chunk_duration=3,
-            fft_length=fft_length,
             mixup_alpha=0.0,
             mixup_probability=0.0,
             snr_threshold=0.0,
         )
         batch = next(iter(ds))
         samples, labels = batch
-        assert samples.shape == (batch_size, hybrid_fft_bins(fft_length), spec_width, 1)
+        assert samples.shape == (batch_size, 22050 * 3, 1)
         assert labels.shape == (batch_size, len(classes))
 
     def test_multi_chunk_produces_more_samples(self, tmp_path):
         """max_chunks_per_file=3 produces more samples than max_chunks_per_file=1."""
         paths, classes = _make_long_dataset(tmp_path, file_duration=12)
         common = dict(
-            audio_frontend="hybrid",
             batch_size=2,
-            spec_width=256,
-            mel_bins=64,
             num_workers=0,
             sample_rate=22050,
             chunk_duration=3,
-            fft_length=512,
             mixup_alpha=0.0,
             mixup_probability=0.0,
             snr_threshold=0.0,
@@ -324,15 +268,11 @@ class TestLoadDataset:
         ds = load_dataset(
             paths,
             classes,
-            audio_frontend="hybrid",
             batch_size=1,
             num_workers=0,
             max_chunks_per_file=1,
             sample_rate=22050,
             chunk_duration=3,
-            fft_length=512,
-            spec_width=256,
-            mel_bins=64,
             mixup_alpha=0.0,
             mixup_probability=0.0,
             snr_threshold=0.0,
@@ -363,11 +303,11 @@ class TestLoadDataset:
             def join(self):
                 return None
 
-        monkeypatch.setattr("birdnet_stm32.data.feeder._pool_context", lambda: type("Ctx", (), {"Pool": FakePool}))
-        monkeypatch.setattr("birdnet_stm32.data.feeder.random.shuffle", lambda seq: None)
-        monkeypatch.setattr("birdnet_stm32.data.feeder._POOL_POLL_INTERVAL_S", 0.0)
+        monkeypatch.setattr("birdnet_edge.data.feeder._pool_context", lambda: type("Ctx", (), {"Pool": FakePool}))
+        monkeypatch.setattr("birdnet_edge.data.feeder.random.shuffle", lambda seq: None)
+        monkeypatch.setattr("birdnet_edge.data.feeder._POOL_POLL_INTERVAL_S", 0.0)
 
-        worker_cfg, _ = _worker_config(classes, "raw", 256, 64, 1, sample_rate=4, chunk_duration=2)
+        worker_cfg, _ = _worker_config(classes, 1, sample_rate=4, chunk_duration=2)
         cells = CellPool(200)
         stream = sample_stream(
             paths,
@@ -385,13 +325,12 @@ class TestLoadDataset:
         assert len(set(batch)) == 32
         assert len(cells) == 200 - 32 - 1  # the batch's cells, and the stuck file's
 
-    def test_loader_control_tracks_skipped_corrupt_file(self, monkeypatch):
-        """load_dataset should surface the last skipped unreadable file."""
+    def test_the_in_process_loader_counts_failed_files_and_stops_on_many(self, monkeypatch):
+        """One file of 101 is reported, one of two ends the stream."""
         classes = ["class_0"]
         good_path = "/tmp/class_0/good.wav"
         bad_path = "/tmp/class_0/bad.wav"
-        paths = [bad_path, good_path]
-        loader_control: dict[str, str] = {}
+        loader_control: dict = {}
 
         def fake_process_file(path):
             if path == bad_path:
@@ -400,13 +339,9 @@ class TestLoadDataset:
             label = np.array([1.0], dtype=np.float32)
             return [(sample, label)]
 
-        monkeypatch.setattr("birdnet_stm32.data.worker._process_file", fake_process_file)
-        monkeypatch.setattr("birdnet_stm32.data.feeder.random.shuffle", lambda seq: None)
-
-        ds = load_dataset(
-            paths,
-            classes,
-            audio_frontend="raw",
+        monkeypatch.setattr("birdnet_edge.data.worker._process_file", fake_process_file)
+        kwargs = dict(
+            classes=classes,
             batch_size=1,
             num_workers=0,
             max_chunks_per_file=1,
@@ -417,5 +352,8 @@ class TestLoadDataset:
             loader_control=loader_control,
         )
 
-        next(iter(ds))
-        assert loader_control["last_skipped_file"] == bad_path
+        list(load_dataset([bad_path, *[good_path] * 100], **kwargs).take(100))
+        count, last = loader_control["failed_files"]
+        assert count >= 1 and set(last) == {bad_path}
+        with pytest.raises(Exception, match="1 of the 2 files of this pass gave no audio"):
+            list(load_dataset([bad_path, good_path], **kwargs).take(3))

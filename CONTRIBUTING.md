@@ -1,4 +1,4 @@
-# Contributing to BirdNET-STM32
+# Contributing to BirdNET Edge
 
 How to set up a development environment and what a contribution needs.
 
@@ -8,7 +8,7 @@ How to set up a development environment and what a contribution needs.
 2. Create a virtual environment and install dependencies:
 
    ```bash
-   python3.12 -m venv .venv
+   python3 -m venv .venv
    source .venv/bin/activate
    pip install -e ".[dev]"
    pre-commit install
@@ -49,14 +49,17 @@ model:
   paragraphs. Plain technical English, American spelling.
 - Put numbers in tables. Published metrics have three decimals. The text
   around a table is one or two sentences.
-- Keep the model tables to what a user compares. The README lists the current
-  models; `docs/pretrained-models.md` has the one table with all models and
-  `docs/benchmarks.md` all scores.
+- The README says what the project is, how to try it and where to read on. It has
+  no model table, no timings and no facts about one platform.
+- Keep the model tables to what a user compares. `docs/pretrained-models.md` has
+  the one table with all models and `docs/benchmarks.md` all scores.
 - State a limitation once, in one sentence, where the user needs it.
 - The history of a release, the reasons for a design and experiment results
   belong in `CHANGELOG.md`; link to it. Do not describe what changed between
   versions anywhere else.
-- Say each thing once and link to it from other pages.
+- Say each thing once and link to it from other pages. Facts about a chip go
+  into the section of its platform (`docs/platforms/`).
+- When a page moves, add its old address to `redirect_maps` in `mkdocs.yml`.
 - Developer material goes into `docs/dev/`, this file or `AGENTS.md`: release
   procedure, naming rules, gates, internal conventions.
 - No host names, local paths or names of internal datasets, runs and tools.
@@ -73,7 +76,7 @@ model:
 - **One semantic unit per commit.** Do not mix unrelated changes.
 - **One-line commit messages** in imperative mood:
   - Good: `Add lme pooling to evaluation pipeline`
-  - Good: `Fix channel alignment in hybrid frontend`
+  - Good: `Fix channel alignment in the filterbank`
   - Bad: `Updated some stuff`
   - Bad: `WIP`
 
@@ -102,6 +105,10 @@ AI-assisted contributions are welcome under these rules:
 - Use GitHub Issues for bugs, feature requests, and questions.
 - Include reproduction steps, expected vs. actual behavior, and environment
   details (OS, Python version, TF version, hardware).
+
+Conventions for release names and release gates are in
+[AGENTS.md](AGENTS.md)
+and [Release Process](docs/dev/release-process.md).
 
 ## Code of Conduct
 

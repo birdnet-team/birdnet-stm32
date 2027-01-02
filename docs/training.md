@@ -3,20 +3,19 @@
 ## Basic usage
 
 ```bash
-python -m birdnet_stm32 train \
+python -m birdnet_edge train \
   --data_path_train data/train \
   --checkpoint_path checkpoints/my_model.keras
 ```
 
-The defaults train a `raw` model on 2.5 s chunks at 24 kHz with the N6-B0
-backbone. The [argument reference](#full-argument-reference) lists every
+The defaults train a model on 2.5 s chunks at 24 kHz with the N6-B0 backbone. The [argument reference](#full-argument-reference) lists every
 default. On a GPU, float training runs XLA-compiled in mixed precision.
 
 For a fixed validation split and a stable output order, pass a validation root
 and a classes file with one label per line:
 
 ```bash
-python -m birdnet_stm32 train \
+python -m birdnet_edge train \
   --data_path_train data/train \
   --data_path_val data/validation \
   --classes_file data/labels.txt
@@ -34,36 +33,40 @@ Training writes these files next to the checkpoint:
 | `my_model_labels.txt` | Ordered class names |
 | `my_model_history.csv` | Metrics per epoch |
 | `my_model_curves.png` | Loss and validation cMAP curves |
+| `my_model_last.keras` | Weights of the last epoch |
+| `my_model_last_optimizer.npz` | Optimizer state of the last epoch, for `--resume` |
 | `my_model_train_state.json` | Epoch counter for `--resume` |
+| `my_model_train_options.json` | All options of the run |
+| `my_model_filterbank.json` | Center and bandwidth of every band per epoch, with `--learned_filterbank` |
 
 ## Release pipeline
 
-The released raw models are built in five steps:
+The released models are built in five steps:
 
 ```bash
 # 1. Train with a teacher cache
-python -m birdnet_stm32 train --data_path_train data/train \
+python -m birdnet_edge train --data_path_train data/train \
   --data_path_val data/validation --classes_file data/labels.txt \
   --teacher_cache data/teacher_cache --checkpoint_path checkpoints/model.keras
 
 # 2. Refit the classifier head on every training file
-python -m birdnet_stm32 finetune-head --checkpoint_path checkpoints/model.keras \
+python -m birdnet_edge finetune-head --checkpoint_path checkpoints/model.keras \
   --data_path_train data/train --data_path_val data/validation \
   --teacher_cache data/teacher_cache --output_path checkpoints/model_ft.keras
 
-# 3. Equalize the ranges of the frontend's bands and of the embedding's channels (raw only)
-python -m birdnet_stm32 equalize --checkpoint_path checkpoints/model_ft.keras \
+# 3. Equalize the ranges of the frontend's bands and of the embedding's channels
+python -m birdnet_edge equalize --checkpoint_path checkpoints/model_ft.keras \
   --data_path_train data/train --output_path checkpoints/model_eq.keras
 
 # 4. Four epochs of quantization-aware training on the equalized checkpoint
 #    (checkpoints/qat/model.keras is a copy of model_eq.keras; QAT writes model_qat.keras)
-python -m birdnet_stm32 train --qat --checkpoint_path checkpoints/qat/model.keras \
+python -m birdnet_edge train --qat --checkpoint_path checkpoints/qat/model.keras \
   --data_path_train data/train --data_path_val data/validation --classes_file data/labels.txt \
   --teacher_cache data/teacher_cache --field_table data/field_table.csv \
   --steps_per_epoch 2850
 
 # 5. Convert
-python -m birdnet_stm32 convert \
+python -m birdnet_edge convert \
   --checkpoint_path checkpoints/qat/model_qat.keras \
   --model_config checkpoints/qat/model_qat_model_config.json \
   --data_path_train data/train
@@ -76,67 +79,114 @@ python -m birdnet_stm32 convert \
 --field_empty_cap 30000`. Its embedding channels were equalized after step 4
 (`equalize --stages embedding`) instead of in step 3.
 
-For `hybrid` and `librosa` models, skip step 3. The released hybrid models also skip step 4.
+## Audio frontend
 
-## Audio frontends
+The model takes the peak-normalized waveform and computes its spectrogram with a
+Gabor filterbank. Learned are the smoothing, the band mix and the
+compression, a piecewise-linear curve. The whole pipeline is one model; see
+[Audio Frontend](dev/audio-frontends.md).
 
-| Frontend | Input to model | Description |
-|---|---|---|
-| `raw` (default) | Peak-normalized waveform | The model computes its spectrogram with a trainable Gabor filterbank. The whole pipeline runs on the NPU. |
-| `hybrid` | Linear magnitude STFT | The model applies a learned mel mixer and magnitude scaling. The STFT runs outside the model (host, or the Cortex-M55). |
-| `librosa` | Mel spectrogram | The mel spectrogram is computed outside the model. |
+!!! warning "Length of a chunk"
+    A model for the STM32N6 needs a `--chunk_duration` with
+    [fewer than 65,536 samples](platforms/stm32n6/limits.md#summary), about
+    2.7 s at 24 kHz. 2.5 s is the tested setting.
 
-`hybrid` and `librosa` inputs are specified in
-[Spectrogram Input](dev/spectrogram-input.md). `--input_compression` (`sqrt`,
-`log`) compresses them before the model quantizes its input.
+### Learned filterbank
 
-!!! warning "Raw frontend memory limit"
-    The raw input must contain fewer than 65,536 samples. At 24 kHz, use a
-    chunk no longer than about 2.7 seconds; 2.5 seconds is the tested setting.
+By default the filters stay as they are designed: Gabor pairs spaced on the mel
+scale from 150 Hz to the Nyquist frequency. `--learned_filterbank` trains where
+each filter sits and how wide it is.
 
-## Magnitude scaling
+- The filters stay Gabor pairs of the same length. A model has the same
+  structure, size and cost with and without the option.
+- The bands keep their order and their range. The bandwidth of a band stays
+  above what the filter length can resolve.
+- The run starts at the mel spacing. A band that moves takes the gain that belongs
+  to its new frequency.
+- A run of more than 58,680 steps trains the spread at a lower learning rate, by the
+  square root of the ratio, so that the bands do not wander further in a longer run.
+- Weight decay does not apply to the spread. It would pull the bands back to the
+  mel spacing.
 
-| Mode | Description |
-|---|---|
-| `pwl` (default) | Learned piecewise-linear compression. Use it for deployment. |
-| `none` | No compression. A baseline for comparisons. |
+After every epoch the log has the number of bands per frequency range and how far
+the bands have moved, in units of the distance between neighboring mel bands. It also
+has the number of bands within 2% of the smallest bandwidth they can reach, the
+smallest distance between two centers, and the largest value of a trained parameter.
+A warning says when two bands are less than 5 Hz apart:
+
+```text
+[filterbank] epoch=6 bands 0-500 Hz: 15, 500-1000 Hz: 20, 1000-2000 Hz: 26, 2000-4000 Hz: 24, 4000-8000 Hz: 27, 8000-12000 Hz: 16; moved by 1.35 bands (median), 2.29 at most; 0 at their narrowest; smallest distance 23.1 Hz; largest parameter 0.09
+```
+
+`<checkpoint>_filterbank.json` has the centers and bandwidths in Hz for the mel
+spacing (`mel`) and for every epoch (`epochs`).
+
+A checkpoint holds the trained filters as plain numbers next to the spread they were
+computed from. `evaluate`, `convert`, `equalize`, `finetune-head`, `--qat` and
+`--linear_probe` use the plain filters and do not change them. `--resume` needs the
+option again. With `--init_checkpoint` the option trains the spread of that model
+further, or starts it at the mel spacing if the model has none; without the option
+the filters stay as they are in the checkpoint.
 
 ## Model architecture
 
 `--backbone` picks the network behind the frontend.
 
-| Backbone | Parameters | MACs | NPU time per chunk | Description |
-|---|---:|---:|---:|---|
-| `efficientnet_b0_n6` (default) | 4.9 M | 539 M | 62 ms | N6-B0: EfficientNet-B0 with ReLU6, no squeeze-and-excite and a bounded residual stream |
-| `efficientnet_b0_n6w` | 12.1 M | 1.18 G | 91 ms | N6-B0 with expansion 4 in stages 2–4 and the residual stream doubled in stages 4–6 |
-| `dscnn` | configurable | | | Depthwise-separable CNN with four stages |
+| Backbone | Parameters | MACs | PC, one core | STM32N6 | Description |
+|---|---:|---:|---:|---:|---|
+| `efficientnet_b0_n6` (default) | 4.9 M | 539 M | 16 ms | 62 ms | N6-B0: EfficientNet-B0 with ReLU6, no squeeze-and-excite and a bounded residual stream |
+| `efficientnet_b0_n6w` | 12.1 M | 1.18 G | 27 ms | 91 ms | N6-B0 with expansion 4 in stages 2–4 and the residual stream doubled in stages 4–6 |
+
+Times are per 2.5 s chunk with 1,013 outputs; see
+[Benchmarks](benchmarks.md#cost-on-the-device) for the conditions.
 
 N6-B0 runs at 128 bands (`--num_mels`) into a 1,280-channel top convolution
 (`--embeddings_size`).
 
-Options for the EfficientNet backbones:
-
-- `--b0_blocks`: a stage table in place of the backbone's own, one
+`--b0_blocks` takes a stage table in place of the backbone's own, one
   `expand,kernel,repeats,channels,stride` group per stage, separated by `/`.
   N6-B0 at half depth is
   `1,3,1,16,1/6,3,1,24,2/6,5,1,40,2/6,3,2,80,2/6,5,2,112,1/6,5,2,192,2/6,3,1,320,1`.
-  Strides other than 1 and 2 are refused: they run on the Cortex-M55 instead of
-  the NPU.
-- `--attention_stages`: stages (1-based) followed by a channel-attention block
-  (cross-covariance attention, heads of 32 channels). Its L2 norm runs in float
-  on the Cortex-M55, which adds inference time.
+  Strides other than 1 and 2 are refused. The strides and the channel counts
+follow from the [limits of the STM32N6](platforms/stm32n6/limits.md).
 
-Options for `dscnn`:
+## Input lengths
 
-- `--alpha`: width multiplier for all stages.
-- `--depth_multiplier`: block repeats per stage.
-- `--dw_kernel_size`: depthwise kernel size in stages 2–4, `5` or `3`. Stage 1
-  stays 3 × 3.
-- `--stage_widths`: base output channels of the four stages, before `--alpha`.
-  When the last stage is as wide as `--embeddings_size`, the separate 1 × 1
-  embedding convolution is left out.
+The weights of the model fit inputs of any length. `--input_lengths` trains on
+several lengths, each with its share of the batches:
 
-Channel counts are rounded to multiples of 8, which the NPU needs.
+```bash
+--input_lengths 1.25:0.04,2:0.16,2.5:0.35,3:0.30,5:0.12,7:0.02,10:0.01
+```
+
+Every batch has one length, drawn at random with the shares. A recording goes
+through the network in one pass, peak-normalized once.
+
+| Length | Embedding | Target |
+|---|---|---|
+| Up to 3 s | Mean over the whole input | One, from the teacher window nearest the input |
+| Above 3 s | Mean over each 2.5 s stretch, one every 1.2 s, the last one at the end of the input (5 s: at 0, 1.2 and 2.5 s) | One per stretch, from the teacher window nearest the stretch |
+
+- The label of a recording counts in the one stretch where the teacher scores the
+  species highest. The other stretches treat it as a species the recording does
+  not name, because the call may be elsewhere. A class the teacher does not cover
+  keeps its label in every stretch. A stretch without a teacher window is left
+  out of the loss for the teacher's classes. A recording that is not in the
+  teacher cache keeps its label in every stretch.
+- The loss is the mean over all targets of a batch, so batches of every length
+  weigh the same.
+- Recordings are not padded. One that is too short for the length it was drawn
+  for goes into a batch of a shorter length, and another recording takes its
+  place. Every recording of an epoch is used once and the classes keep their
+  shares, as long as the shares of the short lengths have room for the short
+  recordings; the rest is left out, and each epoch prints how many. A class with
+  only short recordings has no long inputs. A recording shorter than every length
+  is replaced by another one of its class.
+- The saved model, checkpoint selection and all later steps use
+  `--chunk_duration`. `--validation_3s` also scores 3 s windows every epoch and
+  logs them as `val_cmap_3s`.
+- GPU time and memory grow in proportion to the length. The shares above take
+  20% more compute per epoch than 2.5 s alone.
 
 ## Training options
 
@@ -146,19 +196,26 @@ Channel counts are rounded to multiples of 8, which the NPU needs.
 |---|---|---|
 | Mixup | `--mixup_alpha`, `--mixup_probability`, `--mixup_cooccurrence` | Mixes 2–3 sources per sample with Dirichlet weights; labels are combined by element-wise max |
 | SpecAugment | `--no_spec_augment`, `--freq_mask_max`, `--time_mask_max` | Random frequency and time masks; on by default |
-| Opus round trip | `--opus_share` | Encodes a share of the training windows with Opus at random settings and decodes them again |
+| Opus round trip | `--opus_share` | Encodes a share of the training chunks with Opus at random settings and decodes them again |
+| Audio rounding | `--audio_rounding` | Rounds a share of the inputs to the 8-bit grid of the converted model's input, optionally after adding weak noise |
 | Smart crop | `--crop_policy` | Picks the training chunk of a long recording by energy or by teacher score |
 
 - **Mixup.** `--mixup_cooccurrence` takes a `[classes, classes]` `.npy` with 1
   where two classes can occur together. Partners are then drawn only among
   samples whose primary classes can co-occur.
-- **SpecAugment.** The `librosa` and `hybrid` frontends mask in the data
-  loader. The `raw` frontend masks its in-model spectrogram during float
+- **SpecAugment.** The frontend's in-model spectrogram is masked during float
   training only; the exported model has no masking.
 - **Opus round trip.** Bitrate (12 to 48 kbit/s), rate control, application,
-  frame length, bandwidth and complexity are drawn per window. It prepares the
+  frame length, bandwidth and complexity are drawn per chunk. The coded chunk is
+  peak-normalized again. A chunk that loses more than 90% of its energy (about 3%
+  of the coded ones) stays uncoded. It prepares the
   model for audio sent over a narrowband link. It needs the libopus system
   library (Debian/Ubuntu: `libopus0`) and teacher embeddings in the cache.
+- **Audio rounding.** An INT8 model rounds its input to 256 levels.
+  `--audio_rounding 0.5` does the same to half of the training inputs.
+  `--audio_rounding 0.5 -60 -40` first adds white noise to them, at a random
+  level between -60 and -40 dB relative to the RMS of the input. The targets
+  stay as they are.
 - **Smart crop.** `energy` keeps the loudest part of a recording. `teacher`
   (the default with `--teacher_cache`) keeps the chunk where the teacher scores
   the labeled species highest. It falls back to energy for noise recordings,
@@ -167,16 +224,16 @@ Channel counts are rounded to multiples of 8, which the NPU needs.
 
 ### Teacher targets
 
-`--teacher_cache` points at per-window scores from a larger model, computed
+`--teacher_cache` points at per-chunk scores from a larger model, computed
 once over every training recording. The cache format is documented in
-`birdnet_stm32/data/teacher.py`.
+`birdnet_edge/data/teacher.py`.
 
 - **Soft labels** (`--teacher_weight`, default 0.5 with a cache): each chunk's
   target is `(1 - w) * label + w * teacher` on the classes the teacher covers.
   A recording carries one label for its whole length; the teacher says which
   chunks hold the species. Other classes and recordings missing from the cache
   keep their hard label. Validation always uses hard labels.
-- **Final targets** (`final.npy` in the cache): windows whose stored row is a
+- **Final targets** (`final.npy` in the cache): chunks whose stored row is a
   complete target vector, for example soundscape segments with human
   annotations. The row is used as it is. A value of -1 marks a class whose
   presence is unknown; the loss and `finetune-head` leave these entries out.
@@ -194,7 +251,7 @@ recording was made from the embedding (`--aux_weight`, default 0.05). It needs
 teacher embeddings. Build the table from a dataset manifest:
 
 ```bash
-python -m birdnet_stm32.data.aux_targets <manifest.csv> <out_dir> [--site_coords sites.json]
+python -m birdnet_edge.data.aux_targets <manifest.csv> <out_dir> [--site_coords sites.json]
 ```
 
 `sites.json` gives one `[lat, lon]` per `source` for single-site collections
@@ -226,8 +283,9 @@ Select with `--optimizer` (default `adam`):
 | `sgd` | SGD with momentum 0.9 |
 | `adamw` | AdamW with decoupled weight decay |
 
-`--weight_decay` (default 0) is used by `adamw` only. Gradients are clipped by
-global norm (`--grad_clip 1.0`; 0 disables).
+`--weight_decay` (default 0) is used by `adamw` only. The gradient of
+every variable is clipped to a norm of its own (`--grad_clip 1.0`; 0 disables), not
+the gradient of the model as a whole.
 
 At a high learning rate a few embedding channels can grow far beyond the rest.
 They set the INT8 step of the whole embedding, so the other channels lose
@@ -249,7 +307,9 @@ does not select checkpoints.
 ### Reproducibility
 
 Training sets all random seeds (Python, NumPy, TensorFlow) and enables
-`TF_DETERMINISTIC_OPS`. Change the seed with `--seed` (default 42).
+`TF_DETERMINISTIC_OPS`. Change the seed with `--seed` (default 42). The seed fixes
+the files of every pass and their order. With several loader workers the order in
+which chunks reach the batches, and so the crop of a file, depends on their speed.
 
 ### Mixed precision and XLA
 
@@ -264,13 +324,23 @@ conversion and evaluation.
 
 ```bash
 # Initial training (interrupted or completed at epoch 30)
-python -m birdnet_stm32 train --epochs 30 --checkpoint_path ckpt/model.keras ...
+python -m birdnet_edge train --epochs 30 --checkpoint_path ckpt/model.keras ...
 
 # Resume and extend to 50 epochs
-python -m birdnet_stm32 train --epochs 50 --resume --checkpoint_path ckpt/model.keras ...
+python -m birdnet_edge train --epochs 50 --resume --checkpoint_path ckpt/model.keras ...
 ```
 
-`--init_checkpoint` starts a run at epoch 0 from another model's weights.
+A resumed run goes on with the files, the learning rate and the optimizer state of
+the stopped one. The files are those of the uninterrupted run, apart from up to
+about 1,000 around the stop that were loaded but not trained. The first start may
+have `--resume` too: without a checkpoint it is a new run. Without `--resume`,
+training refuses a `--checkpoint_path` that already holds a run.
+
+An epoch's weights are saved before its validation. When the validation fails, for
+example on an unreadable file, `--resume` repeats it.
+
+`--init_checkpoint` starts a run at epoch 0 from another model's weights. Dropout
+and stochastic depth follow the options of the new run.
 
 ### Quantization-Aware Training (QAT)
 
@@ -288,6 +358,7 @@ How it works:
 - Activation ranges are calibrated on the converter's calibration set
   (`--qat_calibration_samples`, default 1,024) and recalibrated after every
   epoch (`--qat_range_refresh`, on by default).
+- The filterbank does not train, also after `--learned_filterbank`.
 - Kernels are quantized per channel and activations per tensor, as in the
   converted model. BatchNorm layers are frozen.
 - A frozen copy of the starting checkpoint is the teacher. The loss adds a
@@ -296,6 +367,12 @@ How it works:
   `--qat_cosine_tail_weight`, `--qat_cosine_tail_fraction`).
 - Each epoch is converted to INT8 and scored on validation cMAP, including
   epoch zero. The best epoch is kept, with the TFLite file that was scored.
+
+QAT takes its targets and its draw of the files from the options of float
+training: `--teacher_cache`, `--teacher_weight`, `--crop_policy`,
+`--label_sidecar`, the class cap and floor, and the field table. Give it the same
+values. It has no augmentation. An option without effect, such as `--opus_share`
+or `--mixup_alpha`, is named in a warning.
 
 With `--qat`, the defaults change to 4 epochs at learning rate 1e-5. The result
 is saved as `{name}_qat.keras` next to the original and contains no FakeQuant
@@ -308,9 +385,10 @@ over every training file.
 
 1. It embeds one chunk per training file, cut and targeted as the training
    loader does, and stores the embeddings in a disk cache (`--cache_dir`). The
-   cache is resumable and is reused when files and settings match.
+   cache is resumable. It is reused when the backbone, the files, the targets and
+   the settings match, and refused otherwise.
 2. The head trains from its trained weights. Each epoch draws the cached files
-   class-capped (`--class_cap_per_epoch`).
+   class-capped (`--class_cap_per_epoch`, `--class_floor_per_epoch`).
 3. The epoch with the best validation class-mean AP plus micro AP is kept
    (`--epochs` 30, `--patience` 5, `--learning_rate` 3e-4).
 4. The highest logit of every class on the cached files goes into the model
@@ -325,13 +403,11 @@ The cache takes 2 kB per file for the embedding plus 2 bytes per output: about
 that shares no group with an output counts `--far_weight` (0.3). Labels missing
 from the CSV co-occur with everything.
 
-### Two-exposure raw frontend
+### Two-exposure filterbank
 
-The raw model computes its filterbank twice: once as it is and once at gain 16,
+The model computes its filterbank twice: once as it is and once at gain 16,
 clamped to ±1. The two are mixed per band into a knee compressor, so quiet
-audio keeps its resolution in INT8. Everything stays on the NPU.
-`--raw_exposure_gain` sets the gain (default 16); 1 turns the second exposure
-off.
+audio keeps its resolution in INT8.
 
 ### Linear probing
 
@@ -339,7 +415,7 @@ off.
 head on your own species:
 
 ```bash
-python -m birdnet_stm32 train --data_path_train data/my_species \
+python -m birdnet_edge train --data_path_train data/my_species \
   --linear_probe --checkpoint_path checkpoints/pretrained.keras \
   --data_path_val data/my_species_val \
   --classes_file data/my_species/labels.txt \
@@ -357,7 +433,7 @@ A QAT checkpoint has no config of its own. Pass the base model's with
 `--model_config`:
 
 ```bash
-python -m birdnet_stm32 train --data_path_train data/my_species \
+python -m birdnet_edge train --data_path_train data/my_species \
   --linear_probe --checkpoint_path checkpoints/pretrained_qat.keras \
   --model_config checkpoints/pretrained_model_config.json \
   --classes_file data/my_species/labels.txt --epochs 20
@@ -374,33 +450,25 @@ device. See
 | `--data_path_train` | *(required)* | Path to training data |
 | `--data_path_val` | None | Separate validation root; disables random validation splitting |
 | `--classes_file` | None | Ordered one-label-per-line output schema |
+| `--non_bird_classes` | None | File with the labels that are not birds, one per line; the model config marks them, and [`select-classes`](species-lists.md) always keeps them |
 | `--max_classes` | None | Use only the N most populated classes |
 | `--max_samples` | None | Max files per class |
 | `--sample_rate` | 24000 | Audio sample rate (Hz) |
-| `--num_mels` | 128 | Number of mel frequency bins |
-| `--spec_width` | per frontend | Frames per chunk: 448 raw, 384 hybrid, 256 librosa |
-| `--fft_length` | 512 | FFT window length |
+| `--num_mels` | 128 | Number of frontend bands |
+| `--spec_width` | 448 | Frames per chunk |
 | `--chunk_duration` | 2.5 | Chunk duration (seconds) |
+| `--input_lengths` | the chunk duration | Input lengths and their shares of the batches, `seconds:share,...`; the shares sum to 1 (see [Input lengths](#input-lengths)). Not with `--distill_from` |
 | `--max_duration` | 60 | Max seconds to load per file |
-| `--audio_frontend` | raw | `raw`, `hybrid`, or `librosa` |
-| `--mag_scale` | pwl | `pwl` or `none` |
-| `--input_compression` | none | `none`, `sqrt` or `log`: compress a `librosa`/`hybrid` spectrogram before its first INT8 quantization; the firmware applies the same compression |
 | `--embeddings_size` | 1280 | Embedding channels before the head |
-| `--alpha` | 1.5 | Model width scaling |
-| `--depth_multiplier` | 1 | Block repeats per stage |
-| `--dw_kernel_size` | 5 | Depthwise kernel in stages 2–4: `5` or `3` |
-| `--stage_widths` | 32 86 342 683 | Base channels of the four stages, before `--alpha` |
-| `--backbone` | efficientnet_b0_n6 | `efficientnet_b0_n6`, `efficientnet_b0_n6w` or `dscnn` (see [Model architecture](#model-architecture)); `--alpha`, `--depth_multiplier`, `--dw_kernel_size` and `--stage_widths` apply to `dscnn` only |
-| `--b0_blocks` | the backbone's own | Stage table for the EfficientNet backbones: `expand,kernel,repeats,channels,stride` per stage, separated by `/` |
-| `--attention_stages` | none | EfficientNet stages (1-based) followed by a channel-attention block |
-| `--raw_exposure_gain` | 16 (raw) | Gain of the raw filterbank's second, clamped exposure, mixed per band into a knee compressor; 1 = one exposure (raw only) |
+| `--backbone` | efficientnet_b0_n6 | `efficientnet_b0_n6` or `efficientnet_b0_n6w` (see [Model architecture](#model-architecture)) |
+| `--b0_blocks` | the backbone's own | Stage table: `expand,kernel,repeats,channels,stride` per stage, separated by `/` |
 | `--mixup_alpha` | 0.2 | Mixup alpha (0 disables) |
 | `--mixup_probability` | 0.25 | Fraction of batch to mix |
 | `--mixup_cooccurrence` | none | `.npy` of which classes can occur together: mixup partners only among those |
 | `--no_spec_augment` | False | Disable SpecAugment masking (on by default) |
 | `--freq_mask_max` | 8 | Max frequency mask width (bins) |
 | `--time_mask_max` | 25 | Max time mask width (frames) |
-| `--teacher_cache` | None | Directory of cached per-window teacher scores, and optionally embeddings |
+| `--teacher_cache` | None | Directory of cached per-chunk teacher scores, and optionally embeddings |
 | `--teacher_weight` | 0.5 with `--teacher_cache`, else 0 | Teacher share of the training target in [0, 1] (0 = hard labels only). A species the file does not name takes the teacher's own score from 0.3 and 1 from 0.8 instead of the blend |
 | `--label_sidecar` | None | CSV of per-file label additions (`sample_id`, `positives`, `negatives`; classes separated by `;`): positives join the folder's class in the hard label (recordings with several species), negatives are confirmed absent, held at 0 and never raised by the teacher's soft target |
 | `--teacher_embedding_weight` | 0.2 with embeddings | Weight of a cosine loss to the teacher's embedding of each chunk; on when `--teacher_cache` holds `emb.npy`, 0 disables |
@@ -409,11 +477,12 @@ device. See
 | `--distill_from` | None | A trained `.keras` model to distil from online: frozen, run on every training batch; float training only |
 | `--distill_weight` | 1.0 with `--distill_from` | Weight of the Bernoulli KL to the `--distill_from` model's class probabilities |
 | `--crop_policy` | teacher with `--teacher_cache`, else energy | How training chunks are chosen: `energy` or `teacher` (needs `--teacher_cache`) |
+| `--learned_filterbank` | False | Train the center frequency and the bandwidth of every filter of the frontend, from the mel spacing; see [Learned filterbank](#learned-filterbank) |
 | `--dropout` | 0.5 | Dropout rate before classifier head |
 | `--drop_connect` | 0.2 | Stochastic-depth rate of the EfficientNet backbones' last block, rising linearly from 0 at the first |
 | `--optimizer` | adam | `adam`, `sgd`, or `adamw` |
 | `--weight_decay` | 0.0 | Weight decay (adamw only) |
-| `--grad_clip` | 1.0 | Max gradient norm for clipping (0 = disabled) |
+| `--grad_clip` | 1.0 | Largest gradient norm of each variable (0 = no clipping) |
 | `--embedding_gain_cap` | 0 | Largest gain of the batch norm in front of the embedding, with its offset at most 0 (0 = no cap) |
 | `--field_table` | None | CSV `sample_id,site,recording` of field clips; with `--class_cap_per_epoch` they are drawn for diversity: round-robin over sites and recordings, at most `--field_share` of a class's cap |
 | `--field_share` | 0.5 | Max share of a class's per-epoch cap filled by field clips (more only when focal files cannot fill the rest) |
@@ -431,8 +500,9 @@ device. See
 | `--steps_per_epoch` | 0 | Training steps per epoch; 0 = one pass over the training files. Fix it to keep a schedule unchanged when the dataset grows |
 | `--warmup_epochs` | 0.5 | Linear learning-rate warm-up before the cosine decay, in epochs; may be fractional |
 | `--class_cap_per_epoch` | 3000 | At most this many files per class in each epoch (0 = off): a larger class contributes a different subset each epoch, rotating through all its files, so the draw is more balanced without repeating or discarding files. Noise folders are not capped |
-| `--class_floor_per_epoch` | 0 | With `--class_cap_per_epoch`: a class with fewer files repeats them, newly cropped and augmented, up to this many draws per epoch and at most 3 times its own count (0 = off) |
-| `--opus_share` | 0 | Share of the training windows passed through an Opus round trip with random encoder settings (needs the libopus system library) |
+| `--class_floor_per_epoch` | 0 | With `--class_cap_per_epoch`: a class with fewer files repeats them, newly cropped and augmented, up to this many draws per epoch and at most 6 times its own count (0 = off) |
+| `--opus_share` | 0 | Share of the training chunks passed through an Opus round trip with random encoder settings (needs the libopus system library) |
+| `--audio_rounding` | off | Share of the training inputs rounded to 8 bits; two more values add white noise before the rounding, at a random level between them in dB relative to the input's RMS |
 | `--learning_rate` | 2e-4 (1e-5 with `--qat`, 1e-3 with `--linear_probe`) | Initial learning rate |
 | `--val_split` | 0.2 | Validation split fraction when `--data_path_val` is not supplied |
 | `--checkpoint_path` | checkpoints/best_model.keras | Output path (.keras) |
@@ -446,6 +516,7 @@ device. See
 | `--linear_probe` | False | Freeze backbone and train only classifier head |
 | `--model_config` | *(inferred)* | Architecture config for `--qat`, `--linear_probe`; required when the checkpoint has no sibling config |
 | `--validation_overlap` | half the chunk duration | File validation overlap in seconds |
+| `--validation_3s` | False | Also score validation on 3 s windows after every epoch, logged as `val_cmap_3s`; it selects nothing |
 | `--validation_pooling` | max | File validation pooling |
 | `--validation_subset` | 0 | Score checkpoint selection (training and QAT) on a fixed class-balanced draw of N validation files, seed 1234 (0 = all). Biased upward; not comparable to full-manifest cMAP |
 
@@ -459,6 +530,14 @@ parallel.
   decode of a long recording; the chunks go through a shuffled in-memory
   reservoir.
 - `--prefetch_batches`: queued batches; higher uses more RAM.
+
+Every epoch prints how many files gave no audio, with a few paths. Such a file is
+left out. Training stops when they are more than 1% of the files of a pass, for
+example because a disk is gone; fix the cause and continue with `--resume`. A file
+that keeps a worker longer than 120 s counts as one of them.
+
+Training also refuses validation files that are in the training folder: files with
+the same name and content, in any class.
 
 Training checks the available host memory every 25 batches. It stops before
 available RAM falls below a reserve of 20% of host RAM (between 2 and 12 GiB).

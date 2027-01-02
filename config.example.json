@@ -2,7 +2,7 @@
   "compiler_type": "gcc",
   "cubeide_path": "/path/to/stm32cubeide",
   "x_cube_ai_path": "/path/to/STEdgeAI/4.1",
-  "model_path": "checkpoints/best_model_quantized.tflite",
+  "model_path": "checkpoints/best_model_INT8_2.5s.tflite",
   "output_dir": "validation/st_ai_output",
   "workspace_dir": "validation/st_ai_ws",
   "n6_loader_config": "config_n6l.json"

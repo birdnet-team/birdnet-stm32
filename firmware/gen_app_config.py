@@ -5,7 +5,7 @@ Usage:
     python gen_app_config.py MODEL_CONFIG [LABELS_FILE] [-o OUTPUT_DIR]
 
 Reads *_model_config.json (and optionally *_labels.txt) to produce firmware
-headers with the correct audio parameters, frontend mode, and class labels.
+headers with the correct audio parameters and class labels.
 
 If LABELS_FILE is omitted, the script looks for a sibling *_labels.txt next
 to MODEL_CONFIG (e.g. best_model_labels.txt for best_model_model_config.json).
@@ -18,46 +18,29 @@ import json
 import sys
 from pathlib import Path
 
-# Frontend string → firmware define name
-_FRONTEND_MAP = {
-    "hybrid": "APP_FRONTEND_HYBRID",
-    "raw": "APP_FRONTEND_RAW",
-    "tf": "APP_FRONTEND_RAW",
-    "precomputed": "APP_FRONTEND_PRECOMPUTED",
-    "librosa": "APP_FRONTEND_PRECOMPUTED",
-}
-
-# input_compression string -> spec_compress() mode in audio_stft.h
-_COMPRESSION_MAP = {
-    "none": "SPEC_COMPRESS_NONE",
-    "sqrt": "SPEC_COMPRESS_SQRT",
-    "log": "SPEC_COMPRESS_LOG",
-}
-
 
 def generate_app_config_h(model_cfg: dict, num_classes: int) -> str:
     """Return the full contents of ``app_config.h``."""
     sr = int(model_cfg["sample_rate"])
     chunk = model_cfg["chunk_duration"]
-    fft_len = int(model_cfg["fft_length"])
-    hop = int(model_cfg.get("hop_length", fft_len // 2 + 2))
-    sw = int(model_cfg["spec_width"])
-    num_mels = int(model_cfg.get("num_mels", 64))
     chunk_samples = int(sr * chunk)
+    # A hybrid model takes a spectrogram, which the firmware computes with the constants of audio_stft.c.
+    hybrid = ""
+    if (frontend := model_cfg.get("audio_frontend", "raw")) == "hybrid":
+        if (model_cfg["fft_length"], model_cfg["input_compression"]) != (512, "sqrt"):
+            raise ValueError("The firmware runs hybrid models with an FFT length of 512 and the sqrt compression only")
+        hybrid = f"""
+/* --- Spectrogram input of a hybrid model ----------------------------------- */
+#define APP_HYBRID            1
+#define APP_SPEC_WIDTH        {int(model_cfg["spec_width"])}
+"""
+    elif frontend != "raw":
+        raise ValueError(f"The firmware does not run models with the {frontend} frontend")
 
-    compression = model_cfg.get("input_compression", "none")
-    if compression not in _COMPRESSION_MAP:
-        raise ValueError(f"Unsupported input_compression for firmware: {compression!r}")
-    compression_define = _COMPRESSION_MAP[compression]
-
-    frontend_str = model_cfg.get("audio_frontend", "hybrid")
-    frontend_define = _FRONTEND_MAP.get(frontend_str, "APP_FRONTEND_HYBRID")
-
-    # From 1.5 the released models emit logits: quantizing probabilities puts
-    # every score on the INT8 1/256 grid. The sigmoid is one expf per class on
-    # the M55 -- 100 of them against ~69 ms of STFT -- so the firmware applies it
-    # and everything downstream, including the score threshold and the printed
-    # percentages, keeps meaning what it meant in every earlier release.
+    # Logit models: quantizing probabilities puts every score on the INT8 1/256 grid.
+    # The sigmoid is one expf per class on the M55, so the firmware applies it and
+    # everything downstream, including the score threshold and the printed
+    # percentages, works on probabilities.
     activation = model_cfg.get("output_activation", "sigmoid")
     if activation not in ("sigmoid", "logit"):
         raise ValueError(f"Unsupported output_activation for firmware: {activation!r}")
@@ -114,25 +97,8 @@ def generate_app_config_h(model_cfg: dict, num_classes: int) -> str:
 #define APP_SAMPLE_RATE       {sr}
 #define APP_CHUNK_DURATION    {chunk_literal}
 #define APP_CHUNK_SAMPLES     {chunk_samples}
-#define APP_FFT_LENGTH        {fft_len}
-#define APP_FFT_BINS          (APP_FFT_LENGTH / 2)
-#define APP_HOP_LENGTH        {hop}
-#define APP_SPEC_WIDTH        {sw}
-#define APP_NUM_MELS          {num_mels}
 #define APP_NUM_CLASSES       {num_classes}
-
-/* --- Audio frontend mode -------------------------------------------------- */
-/* 0 = hybrid:      STFT on M55 → feed [fft_bins, spec_width] to NPU         */
-/* 1 = raw:         feed raw waveform [chunk_samples, 1] to NPU (no STFT)    */
-/* 2 = precomputed: STFT + mel filterbank on M55 → feed [num_mels, spec_width] */
-#define APP_FRONTEND_HYBRID       0
-#define APP_FRONTEND_RAW          1
-#define APP_FRONTEND_PRECOMPUTED  2
-#define APP_AUDIO_FRONTEND        {frontend_define}
-
-/* --- Input compression (hybrid / precomputed), before min-max normalization */
-#define APP_INPUT_COMPRESSION     {compression_define}
-
+{hybrid}
 /* --- SD card paths -------------------------------------------------------- */
 #define APP_AUDIO_DIR         "audio"
 #define APP_RESULTS_FILE      "results.txt"
@@ -223,7 +189,6 @@ def main() -> None:
         f"[OK] {config_h}  (sr={model_cfg['sample_rate']}, "
         f"chunk={model_cfg['chunk_duration']}s, "
         f"samples={int(model_cfg['sample_rate'] * model_cfg['chunk_duration'])}, "
-        f"frontend={model_cfg.get('audio_frontend', 'hybrid')}, "
         f"output={model_cfg.get('output_activation', 'sigmoid')}, "
         f"classes={num_classes})"
     )

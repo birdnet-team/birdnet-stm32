@@ -8,11 +8,11 @@ sigmoid afterwards measured +0.021 (raw) and +0.044 (hybrid) catalog cMAP.
 import numpy as np
 import pytest
 
-from birdnet_stm32.training.config import ModelConfig
+from birdnet_edge.training.config import ModelConfig
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required")
 
-from birdnet_stm32.models.runners import SigmoidRunner, runner_for_config  # noqa: E402
+from birdnet_edge.models.runners import SigmoidRunner, runner_for_config  # noqa: E402
 
 
 class FakeRunner:
@@ -30,7 +30,7 @@ class FakeRunner:
 class TestConfigField:
     def test_defaults_to_sigmoid_so_existing_configs_load_unchanged(self):
         assert ModelConfig().output_activation == "sigmoid"
-        assert ModelConfig.from_dict({"num_classes": 0}).output_activation == "sigmoid"
+        assert ModelConfig.from_dict({"backbone": "efficientnet_b0_n6"}).output_activation == "sigmoid"
 
     def test_accepts_logit(self):
         assert ModelConfig(output_activation="logit").output_activation == "logit"

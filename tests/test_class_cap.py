@@ -3,7 +3,7 @@
 import random
 from collections import Counter
 
-from birdnet_stm32.data.generator import ClassCappedPasses
+from birdnet_edge.data.generator import ClassCappedPasses
 
 
 def paths(counts):
@@ -114,11 +114,11 @@ def test_floor_repeats_small_classes_up_to_the_floor():
     assert set(f for f in p if "/mid/" in f) == set(paths({"mid": 4}))
 
 
-def test_floor_repeats_a_file_at_most_three_times():
-    passes = ClassCappedPasses(paths({"big": 10, "tiny": 1}), cap=8, floor=6, rng=random.Random(0))
+def test_floor_repeats_a_file_at_most_six_times():
+    passes = ClassCappedPasses(paths({"big": 10, "tiny": 1}), cap=8, floor=8, rng=random.Random(0))
     p = passes.next_pass()
-    assert per_class(p)["tiny"] == 3
-    assert max(Counter(p).values()) == 3
+    assert per_class(p)["tiny"] == 6
+    assert max(Counter(p).values()) == 6
 
 
 def test_floor_leaves_noise_folders_alone():
@@ -167,8 +167,19 @@ def test_a_table_without_sets_ignores_the_set_caps():
 
 
 def test_the_field_table_reads_an_optional_set_column(tmp_path):
-    from birdnet_stm32.data.sidecar import load_field_table
+    from birdnet_edge.data.sidecar import load_field_table
 
     path = tmp_path / "field.csv"
     path.write_text("sample_id,site,recording,set\na,s1,r1,big\nb,s2,r2,\n")
     assert load_field_table(path) == {"a": ("s1", "r1", "big"), "b": ("s2", "r2")}
+
+
+def test_a_pass_that_starts_a_new_round_repeats_no_file():
+    focal = [f"/d/big/{i}.wav" for i in range(2500)]
+    clips = [f"/d/field/r{r}_{i}.wav" for r in range(6) for i in range(3)]
+    field = {f"r{r}_{i}": ("site", f"r{r}") for r in range(6) for i in range(3)}
+    passes = ClassCappedPasses(focal, 1000, rng=random.Random(1))
+    for draw in (passes, ClassCappedPasses(clips, 12, rng=random.Random(1), field=field, per_recording=2)):
+        rounds = [draw.next_pass() for _ in range(6)]
+        assert all(len(set(files)) == len(files) for files in rounds)
+        assert set().union(*rounds) == set(focal if draw is passes else clips)

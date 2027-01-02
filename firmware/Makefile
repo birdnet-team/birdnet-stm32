@@ -9,7 +9,7 @@ LABELS_FILE  ?=
 
 # --- Paths
 # ST Edge AI Core root (the folder holding Middlewares/ and Projects/), e.g. <install>/4.1; an X-CUBE-AI 10.2
-# root works too. See docs/firmware/building.md.
+# root works too. See docs/platforms/stm32n6/firmware/building.md.
 XCUBE_AI_DIR ?= $(HOME)/STEdgeAI/4.1
 MIDDLEWARES_PATH = $(XCUBE_AI_DIR)/Middlewares/ST
 ATONN_RT_PATH = $(MIDDLEWARES_PATH)/AI/Npu/ll_aton
@@ -77,20 +77,14 @@ C_SOURCES += Drivers/HAL_SD/stm32n6xx_ll_sdmmc.c
 C_SOURCES += Drivers/stm32n6570_discovery_sd.c
 FATFS_PATH = FatFs
 C_SOURCES += Src/wav_reader.c
-C_SOURCES += Src/audio_stft.c
 C_SOURCES += Src/sd_handler.c
-C_SOURCES += Src/audio_mel.c
+# The spectrogram of a hybrid model, with the CMSIS-DSP functions it needs. "make configure" writes APP_HYBRID.
 CMSIS_DSP = Drivers/CMSIS-DSP
-C_SOURCES += $(CMSIS_DSP)/Source/TransformFunctions/arm_rfft_fast_f32.c
-C_SOURCES += $(CMSIS_DSP)/Source/TransformFunctions/arm_rfft_fast_init_f32.c
-C_SOURCES += $(CMSIS_DSP)/Source/TransformFunctions/arm_cfft_f32.c
-C_SOURCES += $(CMSIS_DSP)/Source/TransformFunctions/arm_cfft_init_f32.c
-C_SOURCES += $(CMSIS_DSP)/Source/TransformFunctions/arm_cfft_radix8_f32.c
-C_SOURCES += $(CMSIS_DSP)/Source/TransformFunctions/arm_bitreversal2.c
-C_SOURCES += $(CMSIS_DSP)/Source/CommonTables/arm_common_tables.c
-C_SOURCES += $(CMSIS_DSP)/Source/CommonTables/arm_const_structs.c
-C_SOURCES += $(CMSIS_DSP)/Source/CommonTables/arm_mve_tables.c
-C_SOURCES += $(CMSIS_DSP)/Source/ComplexMathFunctions/arm_cmplx_mag_f32.c
+HYBRID := $(shell grep -s "define APP_HYBRID" Inc/app_config.h)
+ifneq ($(HYBRID),)
+C_SOURCES += Src/audio_stft.c
+C_SOURCES += $(wildcard $(CMSIS_DSP)/Source/*/*.c)
+endif
 C_SOURCES += Drivers/$(FATFS_PATH)/ff.c
 C_SOURCES += Drivers/$(FATFS_PATH)/diskio.c
 C_SOURCES += Drivers/$(FATFS_PATH)/ff_gen_drv.c
@@ -116,16 +110,19 @@ HEX = $(CP) -O ihex
 BIN = $(CP) -O binary -S
 
 CPU = -mcpu=cortex-m55
-# auto: the Cortex-M55's FPU plus Helium (MVE), which CMSIS-DSP's FFT uses.
+# auto: the Cortex-M55's FPU plus Helium (MVE).
 FPU = -mfpu=auto
 FLOAT-ABI = -mfloat-abi=hard
 MCU = $(CPU) -mthumb $(FPU) $(FLOAT-ABI) -mcmse
 
-C_DEFS = -DSTM32N657xx -DUSE_HAL_DRIVER -DCORE_CM55 -DSECURE=1 -DCPU_IN_SECURE_STATE -DUSE_UART_BAUDRATE=921600 -DUSE_OVERDRIVE=0 -DLL_ATON_PLATFORM=LL_ATON_PLAT_STM32N6 -DLL_ATON_OSAL=LL_ATON_OSAL_BARE_METAL -DLL_ATON_RT_MODE=LL_ATON_RT_ASYNC -DLL_ATON_EB_DBG_INFO -DLL_ATON_DBG_BUFFER_INFO_EXCLUDED=1 -DLL_ATON_SW_FALLBACK=1 -DARM_MATH_HELIUM
+C_DEFS = -DSTM32N657xx -DUSE_HAL_DRIVER -DCORE_CM55 -DSECURE=1 -DCPU_IN_SECURE_STATE -DUSE_UART_BAUDRATE=921600 -DUSE_OVERDRIVE=0 -DLL_ATON_PLATFORM=LL_ATON_PLAT_STM32N6 -DLL_ATON_OSAL=LL_ATON_OSAL_BARE_METAL -DLL_ATON_RT_MODE=LL_ATON_RT_ASYNC -DLL_ATON_EB_DBG_INFO -DLL_ATON_DBG_BUFFER_INFO_EXCLUDED=1 -DLL_ATON_SW_FALLBACK=1
 C_DEFS += -DAPP_NN_NAME=$(APP_NN_NAME)
 
 C_INCLUDES += -IInc -I. -I$(dir $(NETWORK_C)) -IDrivers/FatFs -IConfig -IDrivers
+ifneq ($(HYBRID),)
+C_DEFS += -DARM_MATH_HELIUM
 C_INCLUDES += -I$(CMSIS_DSP)/Include -I$(CMSIS_DSP)/PrivateInclude
+endif
 C_INCLUDES += -I$(CMSIS_PATH)/Core/Include
 C_INCLUDES += -I$(CMSIS_PATH)/Device/ST/STM32N6xx/Include
 C_INCLUDES += -I$(CMSIS_PATH)/Device/ST/STM32N6xx/Include/Templates
@@ -145,7 +142,7 @@ C_INCLUDES += -I$(MIDDLEWARES_PATH)/AI/Inc
 NPU_DEVICE_PATH := $(firstword $(wildcard $(MIDDLEWARES_PATH)/AI/Npu/Devices/STM32N6XX $(MIDDLEWARES_PATH)/AI/Npu/Devices/STM32N6xx))
 C_INCLUDES += -I$(NPU_DEVICE_PATH)
 
-# CMSIS-DSP's Helium code relies on implicit vector conversions under GCC.
+# Allow implicit conversions between vector types under GCC.
 CFLAGS = $(MCU) $(C_DEFS) $(C_INCLUDES) $(OPT) -Wall -fdata-sections -ffunction-sections -flax-vector-conversions
 
 ASFLAGS = $(MCU) $(OPT) -Wall -fdata-sections -ffunction-sections

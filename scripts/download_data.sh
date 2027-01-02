@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Download the BirdNET-STM32 training/test dataset.
+# Download the BirdNET Edge training/test dataset.
 #
 # Usage:
 #   ./scripts/download_data.sh [DEST_DIR]
@@ -16,7 +16,7 @@ echo "Downloading dataset to $DEST/ ..."
 
 # TODO: Replace with actual data source URL.
 # Example using a public archive:
-#   curl -L "https://example.com/birdnet-stm32-data.tar.gz" | tar xz -C "$DEST"
+#   curl -L "https://example.com/birdnet-edge-data.tar.gz" | tar xz -C "$DEST"
 #
 # Dataset layout required:
 #   data/train/<species_name>/*.wav

@@ -7,6 +7,239 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **The project is called BirdNET Edge.** The Python package is `birdnet_edge`
+  and the distribution `birdnet-edge`. Run commands as
+  `python -m birdnet_edge <command>`; there is no alias for the old name.
+  Published models and their file names keep their names.
+- The base install has no TensorFlow. To train, convert or evaluate, install the
+  `train` extra: `pip install -e ".[train]"`. `dev`, `release` and `all` include
+  it. A command that needs a missing extra names it. The extra excludes NumPy
+  2.6, with which TensorFlow up to 2.22.1 fails to import.
+- The scripts `train.py`, `convert.py` and `test.py` in the repository root are
+  removed. Use `python -m birdnet_edge train`, `convert` and `evaluate`.
+
+- **`train` has one frontend and one network family.** The model takes the
+  peak-normalized waveform and computes its spectrogram itself, and the backbone is
+  N6-B0 (`efficientnet_b0_n6`) or its wide variant (`efficientnet_b0_n6w`). To train
+  a model with another frontend or network, use release 2.6 of the repository.
+- **Every released 2.x model runs, 1.x models are not supported.** `detect`,
+  `evaluate`, `convert`, `select-classes`, `deploy`, `board-test` and the reference
+  script take 2.0 to 2.6, with the scores of release 2.6. That includes 2.0 Hybrid,
+  whose input is a spectrogram, and the DS-CNN network of 2.0 and 2.1. See
+  [What runs with this version](docs/pretrained-models.md#what-runs-with-this-version).
+  Not for hybrid models: other input lengths and sampling rates, `finetune-head`,
+  `equalize` and `train`. Models with the `librosa` frontend, a one-exposure or `pair`
+  filterbank, the `alpha_max` envelope, a channel split of the filterbank or channel
+  attention are refused with a message that names release 2.6.
+- `train` lost `--audio_frontend`, `--fft_length`, `--mag_scale`, `--input_compression`,
+  `--alpha`, `--depth_multiplier`, `--dw_kernel_size`, `--stage_widths`,
+  `--attention_stages` and `--raw_exposure_gain`. The frontend has no options and
+  its design is fixed: `|re| + |im|` envelope, fused bank of two exposures at
+  gain 16, tap split, piecewise-linear magnitude curve.
+- The model config has the fields `sample_rate`, `num_mels`, `spec_width`,
+  `chunk_duration`, `output_activation`, `embeddings_size`, `backbone`,
+  `b0_blocks`, `dropout_rate` and the class fields. Converted models no longer record
+  `mag_scale`, `alpha`, `stage_widths` and the other fixed fields; `audio_frontend`,
+  `fft_length` and `input_compression` are in the config of a hybrid model only.
+- Python: `birdnet_edge.models.dscnn.build_dscnn_model` is
+  `birdnet_edge.models.builder.build_model`; `birdnet_edge.audio.stft`,
+  `birdnet_edge.audio.spectrogram` and `birdnet_edge.models.blocks` are removed,
+  and `equalize_raw_frontend` is `equalize_frontend`. `equalize --stages` has no
+  `fb` stage: the bank is normalized in training.
+- The firmware has no mel filterbank, and its STFT with CMSIS-DSP is built for a
+  hybrid model only. The `[BENCH]` line reports `prep` (the peak normalization, or the
+  spectrogram of a hybrid model) where it reported `stft`, and the `board-test` JSON has
+  `prep_ms` and `avg_prep_ms`.
+- `reference/c` holds the windows and the peak normalization only. The
+  reference vectors of the 1.x Hybrid bundles and of 1.5 and 1.6 Raw (one exposure)
+  are removed.
+- The `librosa` test dependency is removed. The pages Spectrogram Input and
+  Adding a Frontend are removed; Audio Frontends describes the one frontend.
+
+### Added
+
+- `detect` runs a model on recordings, folders or a microphone and prints the
+  detections, optionally as CSV. It needs no TensorFlow, and the scores of raw
+  models equal those of `reference/`. See [Run on Audio](docs/detect.md).
+- Documentation for other platforms: [Platforms](docs/platforms/index.md) with
+  what is measured, compiled only and untested, memory use, and times on a PC for
+  every model from 1.4 on in
+  [Benchmarks](docs/benchmarks.md#cost-on-the-device).
+- `convert --chunk_duration` sets the input length of the INT8 model, with its own
+  calibration, parity check and config. Up to 3 s the model pools the whole input;
+  above, it returns the maximum over stretches of 2.5 s, as in training. See
+  [Input length](docs/conversion.md#input-length).
+- `convert --export_fp16` writes an FP16 TFLite model for any input length. It
+  normalizes the input itself and returns one list of scores, and also the scores and
+  the start of every stretch. See
+  [Any-length files](docs/inference.md#any-length-files).
+- Input at other sampling rates than 24 kHz, without resampling. The filters of the first
+  layer are computed for the rate and all other weights stay. Everything above 12 kHz is
+  discarded at every rate. See [Sampling rate](docs/conversion.md#sampling-rate).
+  - `convert --sample_rate` writes the INT8, FP16 and ONNX files for one rate, with the rate
+    at the end of their names. `convert` without it writes the same INT8 file as before.
+  - `convert --export_fp16` gives the FP16 file a signature for each of 16, 22.05, 24, 32,
+    44.1 and 48 kHz. A call without a signature takes 24 kHz and gives the same scores as a
+    file for 24 kHz alone. The file of 2.6 Raw grows from 14.4 to 22.4 MB.
+  - `detect` runs an FP16 file at the rate of the recording, or at the nearest of its rates.
+  - Measured with 2.6 Raw on 300 clips recorded at 44.1 or 48 kHz, in 1,800 chunks of
+    2.5 s. Both columns of a row have the same audio, once at its rate and once resampled
+    to 24 kHz. A detection is a score of at least 0.5; the difference is that of the class
+    that differs most in a chunk. The rows for 44.1 and 48 kHz have the 804 and 996 chunks
+    recorded at that rate, the others all chunks, resampled from the recording.
+
+    | Rate | FP16: kept / added | Median / 95th percentile | INT8: kept / added | Median / 95th percentile |
+    |---|---:|---:|---:|---:|
+    | 16 kHz | 0.998 / 0.000 | 0.001 / 0.015 | 0.949 / 0.056 | 0.037 / 0.232 |
+    | 22.05 kHz | 0.998 / 0.001 | 0.001 / 0.012 | 0.957 / 0.056 | 0.025 / 0.171 |
+    | 32 kHz | 0.997 / 0.002 | 0.001 / 0.014 | 0.957 / 0.029 | 0.024 / 0.166 |
+    | 44.1 kHz | 0.995 / 0.003 | 0.001 / 0.022 | 0.960 / 0.037 | 0.026 / 0.182 |
+    | 48 kHz | 0.997 / 0.004 | 0.001 / 0.018 | 0.956 / 0.051 | 0.024 / 0.158 |
+
+    A rate below 24 kHz also loses the sound above half the rate. Against the recording at
+    24 kHz, FP16 keeps 0.929 of the detections at 16 kHz and 0.955 at 22.05 kHz; audio
+    resampled from these rates to 24 kHz keeps 0.929 and 0.956.
+
+    The rest in FP16 comes from the peak that the input is divided by, which includes sound
+    above 12 kHz. INT8 differs more because every change of the input is rounded
+    differently: the other peak alone, at 24 kHz, keeps 0.969 and adds 0.027. INT8 agrees
+    with FP16 equally well at every rate (0.911 to 0.933 of the detections kept; 0.919 at
+    24 kHz).
+- `convert` warns of an INT8 file with 65,536 input samples or more, which the STM32N6 does
+  not take.
+- `convert --single_output_step` leaves out the float multiplication after the output,
+  which the Edge TPU compiler rejects.
+- `detect --chunk_duration` picks the INT8 file of that length, or the FP16 file. In a
+  chunk above 3 s, the FP16 file gives the time of the stretch where a species scored
+  highest. `detect` prints which file it took and why.
+- `select-classes` works on INT8 models of every input length and on the any-length
+  FP16 model.
+- Python 3.11 is supported.
+- `train --input_lengths`: trains on several input lengths, one per batch. Inputs
+  above 3 s are scored in 2.5 s stretches, each with the teacher target of its own
+  position; the label of the recording counts in the stretch where the teacher hears
+  it best. See [Input lengths](docs/training.md#input-lengths).
+- `train --validation_3s`: also scores validation on 3 s windows after every epoch.
+- The model config can mark the classes that are not birds (`class_is_bird`), which
+  `train --non_bird_classes` writes. `select-classes` always keeps them. Without the
+  mark it goes by the labels, where an animal with a common name of its own looks like a
+  bird.
+- `train --learned_filterbank`: trains the center frequency and the bandwidth of every
+  filter of the frontend, from the mel spacing. The model has the same size and cost
+  as with fixed filters. The bands per frequency range are printed, and their centers
+  and bandwidths written to a JSON file, after every epoch. See
+  [Learned filterbank](docs/training.md#learned-filterbank).
+- `train --audio_rounding`: rounds a share of the training inputs to the 8-bit grid
+  of the converted model's input, optionally with weak noise before the rounding.
+
+### Changed
+
+- `--class_floor_per_epoch` repeats the files of a small class up to 6 times per
+  epoch, not 3. Species with few training files gain, the others keep their scores.
+- The documentation has sections for using a model, for training one and for each
+  platform. The pages on deployment and firmware are under
+  [`docs/platforms/stm32n6/`](docs/platforms/stm32n6/index.md); their old
+  addresses redirect.
+- `reference/birdnet_edge_reference.py` (formerly `birdnet_tiny_reference.py`) runs
+  on `ai-edge-litert`, which it tries before `tflite-runtime` and TensorFlow.
+- A teacher cache can have a second part with more recordings and classes, so it can
+  grow without being rewritten. It can also name the part of a clip that its human
+  labels belong to; training chunks are drawn there.
+- `train` accepts a `--chunk_duration` of 65,536 samples or more, which the STM32N6
+  does not take; it prints a warning.
+- `train` refuses validation files that are also training files (same name and
+  content), a `--checkpoint_path` that already holds a run (unless `--resume` is
+  given), and `--init_checkpoint` with 2 epochs or fewer, which selected no
+  checkpoint.
+- `train` writes its options to `<checkpoint>_train_options.json`.
+- `convert` fails a model whose probabilities differ too much from those of the float
+  model: mean cosine similarity below 0.85 or fifth percentile below 0.40
+  (`--min_cosine_sim`, `--min_cosine_p05`; they were 0.95 and 0.90 on the output
+  itself). On logits the similarity is above 0.95 for any two recordings, so a model
+  with a constant output passed. See
+  [Validation metrics](docs/conversion.md#validation-metrics).
+- `convert` names its files by precision and input length:
+  `<checkpoint>_INT8_2.5s.tflite` where it wrote `<checkpoint>_quantized.tflite`. The
+  Keras model without the final sigmoid is `<checkpoint>_FP32.keras`, written after the
+  validation. Files with the old names still run.
+- Models from 2.7 on are named `BirdNET_Edge_<REGION>_<COUNT>_V<X.Y>`, without the
+  frontend token.
+- The ONNX export takes any input length and normalizes its input itself. It is
+  compared with the Keras model at six lengths.
+- `convert` takes a Keras model that already emits logits, such as the `_FP32.keras`
+  file of a bundle.
+- `deploy` and `board-test` refuse a model with 65,536 input samples or more, or
+  without a fixed input length.
+- `convert` needs `--data_path_train`.
+  `--random_calibration` calibrates on noise instead, for tests of the toolchain.
+- `train --qat` and `finetune-head` read the class cap, the class floor, the field
+  table and the teacher options as `train` does; `finetune-head` has
+  `--class_floor_per_epoch`. `train --qat` and `--linear_probe` name the given options
+  that have no effect.
+- `evaluate` also reports the mean AP over the classes that have test files
+  (`cmAP_present_classes`) and names the files it could not read; it then ends with
+  exit code 1.
+- `detect` reads recordings in blocks of about 60 s, so its memory use does not depend
+  on their length. The scores are the same.
+- The firmware averages the channels of a stereo file, as the host does. It took the
+  first one. This change and those to its WAV reader below are untested on a board.
+
+### Fixed
+
+- `train` stops when more than 1% of the files of a pass give no audio, and prints
+  their number every epoch. A lost disk took its species out of the training without
+  a message, and a loader without any readable file waited forever.
+- A file that never answers no longer costs the files behind it in the queue. Its
+  time counts from the moment a worker takes it.
+- `--resume` goes on with the files that the stopped run had not drawn. The rotation
+  through large classes started again at every resume. It also restores the optimizer
+  state and the weights of the training-only heads, from
+  `<checkpoint>_last_optimizer.npz`; a run without that file resumes as before.
+- `--resume` without a checkpoint is a complete new run. It skipped the normalization
+  of the filterbank.
+- The weights of an epoch are saved before its validation, and a resumed run repeats a
+  validation that failed.
+- Loader workers draw different random numbers. All of them had the same crop offsets
+  in the same order.
+- A chunk is drawn on the labeled part of its clip with `--crop_policy energy` too, and
+  in clips longer than `--max_duration`.
+- Chunks are peak-normalized after the Opus round trip, as inference normalizes its
+  input. A chunk that loses more than 90% of its energy stays uncoded.
+- A class above the per-epoch cap repeats no file in the pass where its rotation starts
+  again.
+- `--init_checkpoint` applies `--dropout` and `--drop_connect`, and trains in mixed
+  precision on a GPU. It kept the rates of the loaded model and ran in float32.
+- QAT trains against the targets of float training. A species that the recording does
+  not name got half the teacher's score where `train` uses the score itself or 1.
+- `convert` no longer writes over the checkpoint when `--output_path` has its name, and
+  creates the output folder first. A mistyped `--data_path_train` is an error; it
+  calibrated on noise and passed.
+- With `--num_workers 0`, training keeps its own chunks after the first validation. The
+  validation loader replaced its settings and its buffer, so every later epoch repeated
+  old chunks. `--input_lengths` works without workers.
+- `finetune-head` writes the config with the fields of this version. It copied the fields
+  of 2.6 from an older config.
+- The configs that `convert` writes keep `class_logit_max`, so the `_FP32.keras` file of
+  a bundle converts with an output step per class. `select-classes` cuts the values with
+  the classes.
+- `finetune-head` refuses an embedding cache of another model, teacher cache or label
+  sidecar. It reused the embeddings of the first model in the same output folder.
+- The firmware's WAV reader accepts 16-bit PCM with one or two channels only and checks
+  every size in the header. Files with more channels overflowed the stack, 24-bit
+  files were read as noise, and a wrong chunk size could loop forever. A read error
+  counts as an error; it gave zeros and a normal result.
+- `board-test` fails when the firmware skipped a file, and keeps the original project
+  files when a run was killed before it restored them.
+- The firmware skips a file when the SD card is not ready again 1 s after a read. It
+  waited without a limit, so a card that was pulled out stopped the board. This change is
+  untested on a board.
+- `board-test` removes the files it added to the ST project, also those of an earlier run
+  that was killed. The next run took them for files of the project.
+- `select-classes` keeps every output whose label repeats one name, such as
+  `Cicada barbara_Cicada barbara`.
+
 ## [2.6.0] - 2026-12-29
 
 Two assets ship: `BirdNET_Tiny_N6_GLOBAL_3K_V2.6_Raw`, which replaces 2.5 Raw with
@@ -518,7 +751,7 @@ on-target validation and a 25-file board test (25/25 agree with the host).
   layout (shared `Applications/Drivers`, the moved `N6_scripts`, the `network`
   C name instead of `Default`) and still work with 10.2 and 4.0.1. ST Edge AI
   Core 3.0 dropped the STM32N6 and is not supported. See
-  [Deployment](docs/deployment.md).
+  [Deployment](docs/platforms/stm32n6/deployment.md).
 - `convert` emits logits by default (`--output_activation logit`, as every
   release since 1.5); `--output_activation sigmoid` keeps the sigmoid.
 - `train` defaults are the 2.0 recipe: width 1.5, 5 × 5 depthwise kernels,
@@ -1068,7 +1301,7 @@ Both beat v1.2 at every operating threshold, with more detections *and* fewer
 false alarms. `_Raw` is the v1.2 float model, per-band equalized and QAT-tuned;
 the whole pipeline runs on the NPU. `_Hybrid` is post-training quantized (QAT
 made it worse) and needs its input computed exactly as in
-[Spectrogram Input](docs/dev/spectrogram-input.md); the firmware does this.
+the page Spectrogram Input of release 2.6; the firmware does this.
 Both carry the backbone/classifier split pair. Release gates were anchored to
 v1.2 before either candidate was measured: INT8 cMAP ≥ 0.6045, detection
 ≥ 0.552 and false alarm ≤ 0.234 at 0.5, on-target cos ≥ 0.99 and
@@ -1095,7 +1328,7 @@ mae ≤ 1/256, and board parity against the host.
   `hybrid` and `librosa` inputs in float32 numpy (centered zero-padded frames,
   periodic Hann, `|rfft|` without Nyquist, Slaney mel, compression, min-max),
   specified step by step for re-implementers in
-  [Spectrogram Input](docs/dev/spectrogram-input.md). Tests hold it to librosa
+  the page Spectrogram Input of release 2.6. Tests hold it to librosa
   (≤ 2.4e-7) and the compiled firmware to it (< 1e-3), including the
   precomputed log-mel path.
 - **`--qat_range_refresh`** recalibrates QAT activation ranges on the current

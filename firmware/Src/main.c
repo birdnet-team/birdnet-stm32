@@ -1,15 +1,13 @@
 /* SPDX-License-Identifier: Apache-2.0
- * BirdNET-STM32 — SD card batch inference application
+ * BirdNET Edge — SD card batch inference application
  *
- * Main loop: init board → mount SD → scan audio/ → for each WAV:
- *   Depending on APP_AUDIO_FRONTEND:
- *     hybrid:      STFT on Cortex-M55 → NPU inference
- *     raw:         raw waveform → NPU inference (no STFT)
- *     precomputed: STFT + mel filterbank on Cortex-M55 → NPU inference
+ * Main loop: init board → mount SD → scan audio/ → for each WAV: read the
+ * first chunk, peak-normalize it on the Cortex-M55 and run the NPU. The model
+ * computes its own spectrogram. A build for a hybrid model (APP_HYBRID) computes
+ * the spectrogram on the Cortex-M55 instead (audio_stft.c).
  *
  * Uses the NPU_Validation init infrastructure (misc_toolbox,
- * system_clock_config, npu_cache, mcu_cache) and adds BSP SD + FatFs +
- * custom STFT on top.
+ * system_clock_config, npu_cache, mcu_cache) and adds BSP SD + FatFs on top.
  *
  * Target board: STM32N6570-DK
  */
@@ -59,9 +57,10 @@ NN_DECLARE(APP_NN_NAME);
 /* #define APP_DEBUG_IO 1 */
 #include "app_labels.h"
 #include "wav_reader.h"
-#include "audio_stft.h"
-#include "audio_mel.h"
 #include "sd_handler.h"
+#ifdef APP_HYBRID
+#include "audio_stft.h"
+#endif
 
 /* Clock config (from NPU_Validation) */
 extern void SystemClock_Config_ResetClocks(void);
@@ -87,35 +86,12 @@ int __io_putchar(int ch)
 static float audio_buf[APP_CHUNK_SAMPLES]
     __attribute__((aligned(32)));
 
-#if APP_AUDIO_FRONTEND == APP_FRONTEND_HYBRID
-/* hybrid: STFT output is [fft_bins, spec_width] */
-static float spec_buf[APP_FFT_BINS * APP_SPEC_WIDTH]
+#ifdef APP_HYBRID
+/* The spectrogram of a hybrid model: [rows, frames]. */
+static float spec_buf[STFT_ROWS * APP_SPEC_WIDTH]
     __attribute__((aligned(32)));
-#elif APP_AUDIO_FRONTEND == APP_FRONTEND_PRECOMPUTED
-/* precomputed: STFT then mel → [num_mels, spec_width] */
-static float spec_buf[APP_FFT_BINS * APP_SPEC_WIDTH]
-    __attribute__((aligned(32)));
-static float mel_buf[APP_NUM_MELS * APP_SPEC_WIDTH]
-    __attribute__((aligned(32)));
-#endif
-/* raw: audio_buf is fed directly to NPU, no extra buffer needed */
-
-#if APP_AUDIO_FRONTEND == APP_FRONTEND_RAW
-static void peak_normalize(float *audio, uint32_t num_samples)
-{
-    float peak = 0.0f;
-
-    for (uint32_t i = 0; i < num_samples; i++) {
-        float magnitude = fabsf(audio[i]);
-        if (magnitude > peak)
-            peak = magnitude;
-    }
-
-    /* Match the raw-audio preprocessing used for training and PTQ calibration. */
-    float scale = peak + 1.0e-6f;
-    for (uint32_t i = 0; i < num_samples; i++)
-        audio[i] /= scale;
-}
+#else
+/* The waveform is fed to the NPU as it is: no extra buffer. */
 #endif
 
 /* ---- NPU inference ------------------------------------------------------- */
@@ -131,13 +107,11 @@ static void peak_normalize(float *audio, uint32_t num_samples)
  * returns the same near-constant scores for every file. This ordering (stage
  * input, reset instance, run epochs) matches ST's own NPU_Validation wrapper.
  */
-/* Floats the frontend hands the NPU, per frontend. */
-#if APP_AUDIO_FRONTEND == APP_FRONTEND_RAW
-#define APP_INPUT_FLOATS  (APP_CHUNK_SAMPLES)
-#elif APP_AUDIO_FRONTEND == APP_FRONTEND_PRECOMPUTED
-#define APP_INPUT_FLOATS  (APP_NUM_MELS * APP_SPEC_WIDTH)
+/* Floats the NPU takes: the spectrogram of a hybrid model, or the waveform. */
+#ifdef APP_HYBRID
+#define APP_INPUT_FLOATS  (STFT_ROWS * APP_SPEC_WIDTH)
 #else
-#define APP_INPUT_FLOATS  (APP_FFT_BINS * APP_SPEC_WIDTH)
+#define APP_INPUT_FLOATS  (APP_CHUNK_SAMPLES)
 #endif
 
 static bool run_inference(const float *spect, float *output)
@@ -146,10 +120,9 @@ static bool run_inference(const float *spect, float *output)
     const LL_Buffer_InfoTypeDef *out_info = NN_FN(LL_ATON_Output_Buffers_Info)();
 
     /* Size both copies from the buffers' byte ranges, never from `shape`.
-     * LL_ATON's `shape` is not in tensor order: a [1, 256, 256, 1] hybrid input
-     * is reported as {1, 256, 1, 256}, so shape[1] * shape[2] copied 256 of
-     * 65,536 values and the model ran on leftover memory. The raw input put
-     * all its samples in shape[1] and only worked by coincidence. */
+     * LL_ATON's `shape` is not in tensor order: a [1, 256, 256, 1] input
+     * is reported as {1, 256, 1, 256}, so shape[1] * shape[2] would copy 256 of
+     * 65,536 values and the model would run on leftover memory. */
     uint32_t input_bytes = in_info->offset_end - in_info->offset_start;
     uint32_t output_bytes = out_info->offset_end - out_info->offset_start;
     if (input_bytes != APP_INPUT_FLOATS * sizeof(float) ||
@@ -227,11 +200,11 @@ static bool run_inference(const float *spect, float *output)
 
 /* ---- Output activation --------------------------------------------------- */
 #if APP_OUTPUT_LOGIT
-/* The model emits logits from 1.5 on: quantizing probabilities would put every
+/* The model emits logits: quantizing probabilities would put every
  * score on the INT8 1/256 grid, which floors everything below ~0.002. The
- * sigmoid is 100 expf calls per window on the M55, negligible beside the STFT,
+ * sigmoid is 100 expf calls per window on the M55, negligible beside the NPU,
  * and applying it here keeps APP_SCORE_THRESHOLD and every reported score in
- * probability units, exactly as in earlier releases. */
+ * probability units, exactly as for a probability output. */
 static void apply_output_activation(float *scores, int n)
 {
     for (int i = 0; i < n; i++)
@@ -338,31 +311,13 @@ int main(void)
     /* n6_loader uses this line to set a GDB breakpoint during flash. */
     aiValidationInit();
 
-    printf("\n=== BirdNET-STM32 SD Card Inference ===\n");
+    printf("\n=== BirdNET Edge SD Card Inference ===\n");
     unsigned long chunk_seconds = APP_CHUNK_SAMPLES / APP_SAMPLE_RATE;
     unsigned long chunk_milliseconds =
         ((APP_CHUNK_SAMPLES % APP_SAMPLE_RATE) * 1000UL) / APP_SAMPLE_RATE;
-#if APP_AUDIO_FRONTEND == APP_FRONTEND_RAW
-    printf("[INFO] Frontend: raw (waveform → NPU)\n");
     printf("[INFO] Sample rate: %d Hz, chunk: %lu.%03lus (%d samples), classes: %d\n",
            (int)APP_SAMPLE_RATE, chunk_seconds, chunk_milliseconds,
            (int)APP_CHUNK_SAMPLES, APP_NUM_CLASSES);
-#elif APP_AUDIO_FRONTEND == APP_FRONTEND_PRECOMPUTED
-    printf("[INFO] Frontend: librosa (STFT + mel on M55 → NPU)\n");
-    printf("[INFO] Sample rate: %d Hz, chunk: %lu.%03lus, FFT: %d, hop: %d, "
-           "spec: %dx%d, mels: %d, classes: %d\n",
-           (int)APP_SAMPLE_RATE, chunk_seconds, chunk_milliseconds, APP_FFT_LENGTH,
-           APP_HOP_LENGTH, APP_FFT_BINS, APP_SPEC_WIDTH, APP_NUM_MELS, APP_NUM_CLASSES);
-    mel_init(APP_FFT_BINS, APP_NUM_MELS, APP_SAMPLE_RATE, 150.0f,
-             (float)(APP_SAMPLE_RATE / 2));
-    printf("[OK] Mel filterbank initialized\n");
-#else
-    printf("[INFO] Frontend: hybrid (STFT on M55 → NPU)\n");
-    printf("[INFO] Sample rate: %d Hz, chunk: %lu.%03lus, FFT: %d, hop: %d, "
-           "spec: %dx%d, classes: %d\n",
-           (int)APP_SAMPLE_RATE, chunk_seconds, chunk_milliseconds, APP_FFT_LENGTH,
-           APP_HOP_LENGTH, APP_FFT_BINS, APP_SPEC_WIDTH, APP_NUM_CLASSES);
-#endif
 
     /* ---- NPU network init ---- */
     printf("[INIT] Initialising NPU network...\n");
@@ -430,7 +385,7 @@ int main(void)
     uint32_t processed = 0;
     uint32_t errors = 0;
     uint32_t total_read_ms   = 0;
-    uint32_t total_stft_ms   = 0;
+    uint32_t total_prep_ms   = 0;
     uint32_t total_npu_ms    = 0;
 
     for (uint32_t i = 0; i < num_files; i++) {
@@ -450,7 +405,7 @@ int main(void)
 
         WavInfo wav;
         if (!wav_parse_header(&fp, &wav)) {
-            printf("  [SKIP] Invalid WAV format\n");
+            printf("  [SKIP] Not a mono or stereo 16-bit PCM WAV\n");
             f_close(&fp);
             errors++;
             continue;
@@ -470,19 +425,29 @@ int main(void)
 
         /* Read first chunk */
         uint32_t t0 = HAL_GetTick();
-        wav_read_chunk_f32(&fp, &wav, 0, APP_CHUNK_SAMPLES, audio_buf);
+        bool read_ok = wav_read_chunk_f32(&fp, &wav, 0, APP_CHUNK_SAMPLES, audio_buf);
         f_close(&fp);
+        if (!read_ok) {
+            printf("  [SKIP] Read error\n");
+            errors++;
+            continue;
+        }
         uint32_t read_ms = HAL_GetTick() - t0;
         total_read_ms += read_ms;
 
-        /* Prepare NPU input based on frontend mode */
-        uint32_t stft_ms = 0;
-        const float *npu_input = NULL;
-
-#if APP_AUDIO_FRONTEND == APP_FRONTEND_RAW
-        /* Raw: reproduce training-time normalization, then feed the waveform. */
+        /* Reproduce the training-time normalization, then feed the waveform. */
+        t0 = HAL_GetTick();
+#ifdef APP_HYBRID
+        stft_magnitude(audio_buf, APP_CHUNK_SAMPLES, APP_CHUNK_SAMPLES / APP_SPEC_WIDTH,
+                       APP_SPEC_WIDTH, spec_buf);
+        spec_sqrt_normalize(spec_buf, APP_INPUT_FLOATS);
+        const float *npu_input = spec_buf;
+#else
         peak_normalize(audio_buf, APP_CHUNK_SAMPLES);
-        npu_input = audio_buf;
+        const float *npu_input = audio_buf;
+#endif
+        uint32_t prep_ms = HAL_GetTick() - t0;
+        total_prep_ms += prep_ms;
 #ifdef APP_DEBUG_IO
         {
             /* Signature of the tensor actually handed to the NPU, so a host run
@@ -502,32 +467,6 @@ int main(void)
                    (int)(audio_buf[1000] * 1e6f));
         }
 #endif
-#elif APP_AUDIO_FRONTEND == APP_FRONTEND_PRECOMPUTED
-        /* Librosa: STFT → mel filterbank on M55 */
-        t0 = HAL_GetTick();
-        stft_magnitude(audio_buf, APP_CHUNK_SAMPLES,
-                       APP_FFT_LENGTH, APP_HOP_LENGTH,
-                       APP_SPEC_WIDTH, spec_buf);
-        mel_filterbank(spec_buf, APP_FFT_BINS, APP_SPEC_WIDTH,
-                       APP_NUM_MELS, mel_buf);
-        spec_compress(mel_buf, APP_NUM_MELS * APP_SPEC_WIDTH, APP_INPUT_COMPRESSION);
-        spec_minmax_normalize(mel_buf, APP_NUM_MELS * APP_SPEC_WIDTH);
-        stft_ms = HAL_GetTick() - t0;
-        npu_input = mel_buf;
-#else
-        /* Hybrid: STFT on M55, mel conversion inside NPU model */
-        t0 = HAL_GetTick();
-        stft_magnitude(audio_buf, APP_CHUNK_SAMPLES,
-                       APP_FFT_LENGTH, APP_HOP_LENGTH,
-                       APP_SPEC_WIDTH, spec_buf);
-        spec_compress(spec_buf, APP_FFT_BINS * APP_SPEC_WIDTH, APP_INPUT_COMPRESSION);
-        /* The host min-max normalizes the spectrogram; without this the model
-         * sees raw magnitudes (up to ~70) instead of [0, 1]. */
-        spec_minmax_normalize(spec_buf, APP_FFT_BINS * APP_SPEC_WIDTH);
-        stft_ms = HAL_GetTick() - t0;
-        npu_input = spec_buf;
-#endif
-        total_stft_ms += stft_ms;
 
         /* Run NPU inference */
         t0 = HAL_GetTick();
@@ -547,10 +486,10 @@ int main(void)
 #endif
         total_npu_ms += npu_ms;
 
-        printf("  [BENCH] read=%lums stft=%lums npu=%lums total=%lums\n",
-               (unsigned long)read_ms, (unsigned long)stft_ms,
+        printf("  [BENCH] read=%lums prep=%lums npu=%lums total=%lums\n",
+               (unsigned long)read_ms, (unsigned long)prep_ms,
                (unsigned long)npu_ms,
-               (unsigned long)(read_ms + stft_ms + npu_ms));
+               (unsigned long)(read_ms + prep_ms + npu_ms));
 
         /* Print top-K results over UART */
         print_top_k(basename, scores, APP_TOP_K);
@@ -563,15 +502,15 @@ int main(void)
            (unsigned long)processed, (unsigned long)num_files,
            (unsigned long)errors);
     if (processed > 0) {
-        printf("Benchmark: read=%lums stft=%lums npu=%lums total=%lums "
-               "(avg read=%lums stft=%lums npu=%lums total=%lums)\n",
-               (unsigned long)total_read_ms, (unsigned long)total_stft_ms,
+        printf("Benchmark: read=%lums prep=%lums npu=%lums total=%lums "
+               "(avg read=%lums prep=%lums npu=%lums total=%lums)\n",
+               (unsigned long)total_read_ms, (unsigned long)total_prep_ms,
                (unsigned long)total_npu_ms,
-               (unsigned long)(total_read_ms + total_stft_ms + total_npu_ms),
+               (unsigned long)(total_read_ms + total_prep_ms + total_npu_ms),
                (unsigned long)(total_read_ms / processed),
-               (unsigned long)(total_stft_ms / processed),
+               (unsigned long)(total_prep_ms / processed),
                (unsigned long)(total_npu_ms / processed),
-               (unsigned long)((total_read_ms + total_stft_ms + total_npu_ms) / processed));
+               (unsigned long)((total_read_ms + total_prep_ms + total_npu_ms) / processed));
     }
 
     sd_unmount();

@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import tensorflow as tf
 
-from birdnet_stm32.conversion.quantize import _calibrated_ranges, clip_activation_ranges, convert_to_tflite
+from birdnet_edge.conversion.quantize import _calibrated_ranges, clip_activation_ranges, convert_to_tflite
 
 
 def _model():
@@ -68,7 +68,7 @@ def test_convert_keeps_float_io_and_tracks_float(tmp_path):
 
 
 def test_a_range_too_narrow_to_bin_is_left_at_min_max():
-    from birdnet_stm32.conversion.quantize import _binnable
+    from birdnet_edge.conversion.quantize import _binnable
 
     assert _binnable(-1.0, 1.0)
     assert not _binnable(0.5, 0.5)
@@ -80,7 +80,7 @@ def test_a_range_too_narrow_to_bin_is_left_at_min_max():
 
 
 def test_frontend_tensors_take_their_own_percentile():
-    from birdnet_stm32.conversion.quantize import (
+    from birdnet_edge.conversion.quantize import (
         ACTIVATION_RANGE_PERCENTILE,
         FRONTEND_RANGE_PERCENTILE,
         range_percentile,
@@ -88,9 +88,9 @@ def test_frontend_tensors_take_their_own_percentile():
 
     assert FRONTEND_RANGE_PERCENTILE < ACTIVATION_RANGE_PERCENTILE
     assert (
-        range_percentile("dscnn_audio_1/audio_frontend_1/audio_frontend_mag_1/pwl_add_1") == FRONTEND_RANGE_PERCENTILE
+        range_percentile("birdnet_edge_1/audio_frontend_1/audio_frontend_mag_1/pwl_add_1") == FRONTEND_RANGE_PERCENTILE
     )
-    assert range_percentile("dscnn_audio_1/block2a_expand_act/Relu6") == ACTIVATION_RANGE_PERCENTILE
+    assert range_percentile("birdnet_edge_1/block2a_expand_act/Relu6") == ACTIVATION_RANGE_PERCENTILE
 
 
 def test_a_percentile_function_cuts_tensors_by_name():

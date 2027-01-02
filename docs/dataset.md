@@ -2,7 +2,7 @@
 
 ## Folder structure
 
-BirdNET-STM32 expects audio files organized by species:
+`train`, `convert` and `evaluate` expect audio files organized by species:
 
 ```
 data/
@@ -19,7 +19,7 @@ data/
     └── ...
 ```
 
-Each subfolder name becomes a class label. All audio files must be `.wav` files.
+Each subfolder name becomes a class label. The files can be WAV, MP3, FLAC, OGG or M4A.
 
 ## Noise folders
 
@@ -36,15 +36,15 @@ model, pick a subset of species, for example those of one region.
 
 ## What training does with the data
 
-1. Finds all `.wav` files under `data/train/<class>/`.
+1. Finds all audio files under `data/train/<class>/`.
 2. Caps the files per class if `--max_samples` is set.
 3. Balances each epoch: at most `--class_cap_per_epoch` (default 3,000) files
    per class, a different subset each epoch. With `--class_floor_per_epoch`, a
    class below the floor repeats its files, newly cropped, up to the floor and
-   at most 3 times its own count.
+   at most 6 times its own count.
 4. Loads up to `--max_duration` (default 60 seconds) of each file and cuts
    chunks of `--chunk_duration` (default 2.5 seconds).
-5. Computes the model input for the selected `--audio_frontend`.
+5. Peak-normalizes each chunk, which is the model input.
 6. Splits randomly into train and validation (`--val_split`, default 0.2), or
    loads a fixed validation root with `--data_path_val`. Use a fixed root when
    recordings of one source, recordist, site or session must stay together.

@@ -5,7 +5,7 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for runner tests")
 
-from birdnet_stm32.models.runners import KerasRunner, TFLiteRunner, load_model_runner
+from birdnet_edge.models.runners import KerasRunner, TFLiteRunner, load_model_runner
 
 
 @pytest.fixture
@@ -101,7 +101,7 @@ class TestXnnpackFallback:
     """A graph XNNPACK refuses runs on the reference kernels instead of failing."""
 
     def test_falls_back_when_xnnpack_refuses(self, tiny_tflite_path, monkeypatch):
-        from birdnet_stm32.models import runners
+        from birdnet_edge.models import runners
 
         real = tf.lite.Interpreter
         default_resolver = []
@@ -126,7 +126,7 @@ class TestXnnpackFallback:
         assert out.shape == (2, 4)
 
     def test_other_allocation_errors_propagate(self, tiny_tflite_path, monkeypatch):
-        from birdnet_stm32.models import runners
+        from birdnet_edge.models import runners
 
         class Broken(tf.lite.Interpreter):
             def allocate_tensors(self):

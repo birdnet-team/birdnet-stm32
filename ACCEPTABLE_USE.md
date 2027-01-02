@@ -4,7 +4,7 @@
 
 BirdNET is an open scientific project developed to support biodiversity research, wildlife conservation, environmental education, and citizen science.
 
-BirdNET-STM32 extends that work to embedded devices, providing training and deployment tooling for tiny audio classification models on microcontrollers.
+BirdNET Edge extends that work to devices in the field. It provides compact bird sound models and the tools to train, convert and run them on single-board computers, on boards with a neural processing unit (NPU) and on PCs.
 
 We encourage broad adoption of BirdNET for lawful and responsible purposes that contribute to the understanding and protection of nature.
 
@@ -17,7 +17,7 @@ Users should:
 - Use BirdNET predictions responsibly, recognizing that model outputs are probabilistic and may contain false positives or false negatives.
 - Verify observations where appropriate before making scientific, conservation, or management decisions.
 - Consider the potential ecological impact of publishing sensitive species locations.
-- Account for the additional accuracy tradeoffs introduced by quantization and on-device inference when interpreting results from embedded deployments.
+- Account for the additional accuracy tradeoffs introduced by quantization and on-device inference when interpreting results from a device.
 
 ## Unacceptable Uses
 
@@ -44,7 +44,7 @@ Users are encouraged to:
 
 ## Branding
 
-Forks, derivative applications, or redistributed versions should not use the name "BirdNET", "BirdNET-STM32", "BirdNET Tiny", associated package names, or official project branding in a manner that could reasonably imply endorsement by the original project or its maintainers.
+Forks, derivative applications, or redistributed versions should not use the name "BirdNET", "BirdNET Edge", "BirdNET Tiny", associated package names, or official project branding in a manner that could reasonably imply endorsement by the original project or its maintainers.
 
 Please choose a distinct name and branding for derivative applications unless explicit written permission has been granted.
 

@@ -9,8 +9,8 @@ import pytest
 import tensorflow as tf
 from test_teacher_embeddings import DIM, TestLoaderAndTrainer, tiny_student
 
-from birdnet_stm32.data.aux_targets import AuxTargets, build, day_angle, geo_unit
-from birdnet_stm32.training.embedding_distillation import EmbeddingDistilledModel, fit_aux_head
+from birdnet_edge.data.aux_targets import AuxTargets, build, day_angle, geo_unit
+from birdnet_edge.training.embedding_distillation import EmbeddingDistilledModel, fit_aux_head
 
 
 def write_manifest(path):
@@ -48,7 +48,7 @@ class TestTable:
 
 class TestWorkerStaysTensorFlowFree:
     def test_importing_the_worker_does_not_load_tensorflow(self):
-        code = "import sys, birdnet_stm32.data.worker; sys.exit('tensorflow' in sys.modules)"
+        code = "import sys, birdnet_edge.data.worker; sys.exit('tensorflow' in sys.modules)"
         assert subprocess.run([sys.executable, "-c", code]).returncode == 0
 
 
@@ -72,16 +72,16 @@ class TestLoader:
         assert float(tf.reduce_sum(mixed_v)) < float(tf.reduce_sum(aux_v))
 
     def test_needs_teacher_embeddings(self, tmp_path):
-        from birdnet_stm32.data.generator import load_dataset
+        from birdnet_edge.data.generator import load_dataset
 
         build(write_manifest(tmp_path / "m.csv"), tmp_path / "aux")
         with pytest.raises(ValueError, match="teacher_embeddings"):
-            load_dataset(["x/a/rec1.wav"], ["a"], audio_frontend="raw", aux_table=str(tmp_path / "aux"))
+            load_dataset(["x/a/rec1.wav"], ["a"], aux_table=str(tmp_path / "aux"))
 
 
 class TestWrapper:
     def _data(self, rng, n=8):
-        x = rng.random((n, 16, 32, 1)).astype(np.float32)
+        x = rng.random((n, 16000, 1)).astype(np.float32)
         y = np.eye(3, dtype=np.float32)[rng.integers(0, 3, n)]
         teacher = rng.random((n, DIM)).astype(np.float32)
         lat, lon = rng.uniform(-60, 60, n), rng.uniform(-180, 180, n)
@@ -112,7 +112,7 @@ class TestWrapper:
     def test_head_fit_recovers_a_linear_map(self):
         wrapped = EmbeddingDistilledModel(tiny_student(), DIM, 1.0, aux_weight=1.0)
         rng = np.random.default_rng(0)
-        x = rng.random((256, 16, 32, 1)).astype(np.float32)
+        x = rng.random((256, 16000, 1)).astype(np.float32)
         _, feats = wrapped.embedder(x, training=False)
         w = rng.standard_normal((feats.shape[-1], 5))
         aux_t = (np.asarray(feats, np.float64) @ w + 0.5).astype(np.float32)

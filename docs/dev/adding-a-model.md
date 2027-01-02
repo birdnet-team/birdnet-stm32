@@ -1,115 +1,92 @@
-# Adding a Model
+# Adding a Backbone
 
-A model is a builder function that returns an uncompiled Keras model.
-`birdnet_stm32/models/dscnn.py` is the reference implementation; the training
-CLI calls its builder directly.
+A backbone is a function that takes the frontend's output `[B, mel_bins,
+spec_width, 1]` and returns a feature map. `birdnet_edge/models/efficientnet.py`
+is the reference implementation; `build_model()` in
+`birdnet_edge/models/builder.py` puts the frontend, the backbone and the head
+together.
 
 ## Steps
 
-### 1. Create the model module
+### 1. Write the backbone
 
-Create `birdnet_stm32/models/your_model.py` with a builder function:
+Create `birdnet_edge/models/your_backbone.py`:
 
 ```python
-"""Your model architecture for BirdNET-STM32."""
+"""Your backbone for BirdNET Edge."""
 
 import tensorflow as tf
-from tensorflow.keras import layers, Model
-
-from birdnet_stm32.models.blocks import _make_divisible
+from tensorflow.keras import layers
 
 
-def build_your_model(
-    input_shape: tuple[int, ...],
-    num_classes: int,
-    alpha: float = 1.0,
-    **kwargs,
-) -> Model:
-    """Build your model.
+def your_backbone(x: tf.Tensor, embeddings_size: int) -> tf.Tensor:
+    """Feature map [B, F', T', embeddings_size] from the frontend output.
 
     Args:
-        input_shape: Input tensor shape (H, W, C).
-        num_classes: Number of output classes.
-        alpha: Width multiplier for channel counts.
-
-    Returns:
-        Uncompiled Keras model.
+        x: Frontend output [B, F, T, 1].
+        embeddings_size: Channels of the last conv, the pooled embedding.
     """
-    inputs = layers.Input(shape=input_shape)
     # ... your architecture ...
-    outputs = layers.Dense(num_classes, activation="sigmoid")(x)
-    return Model(inputs, outputs, name="your_model")
+    return x
 ```
 
-### 2. Wire the builder into an entry point
+### 2. Wire it into the builder
 
-There is no model registry. `birdnet_stm32/cli/train.py` calls
-`build_dscnn_model()`, which dispatches on `--backbone`. For an experiment,
-call your builder from a separate script. To add a supported architecture, add
-a `--backbone` choice, dispatch on it, and store the choice in the saved
-`ModelConfig`.
+There is no model registry. Add the backbone's name to `BACKBONES` in
+`birdnet_edge/models/builder.py`, call it from `build_model()` and add the name
+to `_VALID_BACKBONES` in `birdnet_edge/training/config.py`. `--backbone` takes it
+from there, and `ModelConfig` stores the choice. `build_model()` adds global
+average pooling (`gap`), dropout and the sigmoid head (`pred`), which the
+embedding loss, the head fine-tune and the split into backbone and classifier
+look up by name.
 
-```python
-from birdnet_stm32.models.your_model import build_your_model
-
-model = build_your_model(input_shape=(64, 256, 1), num_classes=len(classes))
-```
-
-### 3. N6 compatibility constraints
+### 3. STM32N6 compatibility constraints
 
 Your model **must** satisfy these constraints:
 
 | Constraint | Requirement |
 |---|---|
-| Channel alignment | All channel counts must be multiples of 8 |
-| Supported ops | Only ops in the [N6 supported set](implementation.md#n6-npu-operator-coverage) |
-| Activation memory | Intermediate activations must fit in NPU SRAM |
+| Chip limits | Operators, channel counts, strides and memory as in [Limits of the Chip](../platforms/stm32n6/limits.md) |
 | Output activation | Use `sigmoid` (not `softmax`) for multi-label classification |
 | No FakeQuant ops | Model must be standard Keras — no QAT artifacts |
 
-Use `_make_divisible(channels, 8)` from `birdnet_stm32/models/blocks.py` for
-all channel counts.
+### 4. Add the model profiler check
 
-### 4. Support scaling knobs
-
-The training CLI exposes `--alpha` (width) and `--depth_multiplier` (depth).
-Your builder should accept and honor these parameters for consistency with
-the rest of the pipeline.
-
-### 5. Add the model profiler check
-
-Run `birdnet_stm32/models/profiler.py` on your model to verify:
+Run `birdnet_edge/models/profiler.py` on your model to verify:
 
 ```python
-from birdnet_stm32.models.profiler import profile_model, check_n6_compatibility
+from birdnet_edge.models.builder import build_model
+from birdnet_edge.models.profiler import profile_model, check_n6_compatibility
 
-model = build_your_model(input_shape=(64, 256, 1), num_classes=100)
-profile_model(model)       # Per-layer MACs, params, activation memory
+model = build_model(
+    num_mels=128,
+    spec_width=448,
+    sample_rate=24000,
+    chunk_duration=2.5,
+    embeddings_size=1280,
+    num_classes=100,
+    backbone="your_backbone",
+)
+profile_model(model)  # Per-layer MACs, params, activation memory
 check_n6_compatibility(model)  # Flags unsupported ops
 ```
 
-### 6. Add tests
+### 5. Add tests
 
-Create `tests/test_your_model.py` with:
+Add to `tests/test_builder.py`:
 
 - Shape test: output is `[B, num_classes]`
 - Channel alignment test: all conv layers have channels divisible by 8
-- Scaling test: different `alpha` values produce different model sizes
 - Quantization smoke test: model converts to TFLite without errors
 
-### 7. Update documentation
+### 6. Update documentation
 
 - Add a section to `docs/dev/model.md`
 - Update the backbone table in `docs/training.md`
 
-## Reference: DS-CNN builder
+## Patterns to follow
 
-See `birdnet_stm32/models/dscnn.py` for the reference implementation. Patterns
-to follow:
-
-- Use `_make_divisible()` for all channel computations
 - Support residual connections when stride=1 and channels match
 - Prefer simple NPU-supported activations such as ReLU or ReLU6; verify the
   generated graph because an upper clip can become a software `MINIMUM` epoch
 - Add `BatchNormalization` after every convolution
-- Use `GlobalAveragePooling2D` → `Dropout` → `Dense(sigmoid)` as the head

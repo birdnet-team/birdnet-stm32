@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from birdnet_stm32.evaluation.operational import (
+from birdnet_edge.evaluation.operational import (
     evaluate_release_gate,
     operating_point,
     ranking_metrics,
@@ -174,7 +174,7 @@ class TestReleaseGate:
 
 
 def _fixture(tmp_path, folders, class_names):
-    from birdnet_stm32.training.config import ModelConfig
+    from birdnet_edge.training.config import ModelConfig
 
     data = tmp_path / "test"
     for folder in folders:
@@ -186,9 +186,7 @@ def _fixture(tmp_path, folders, class_names):
         sample_rate=8,
         num_mels=2,
         spec_width=2,
-        fft_length=4,
         chunk_duration=1,
-        audio_frontend="raw",
         num_classes=len(class_names),
         class_names=class_names,
     ).save(config)
@@ -198,7 +196,7 @@ def _fixture(tmp_path, folders, class_names):
 
 
 def test_measurement_streams_bounded_batches_and_hashes_contract(tmp_path, monkeypatch):
-    from birdnet_stm32.evaluation import operational
+    from birdnet_edge.evaluation import operational
 
     data, config, model = _fixture(tmp_path, ("a", "b", "background"), ["a", "b"])
 
@@ -235,7 +233,7 @@ def test_a_call_anywhere_in_the_file_counts(tmp_path, monkeypatch):
     Scored on its first chunk alone, the bird file below is a miss; pooled over
     the file, it is a confident, correct detection.
     """
-    from birdnet_stm32.evaluation import operational
+    from birdnet_edge.evaluation import operational
 
     data, config, model = _fixture(tmp_path, ("bird", "background"), ["bird"])
     chunks = {
@@ -263,7 +261,7 @@ def test_a_call_anywhere_in_the_file_counts(tmp_path, monkeypatch):
 
 def test_a_file_that_yields_no_audio_is_refused(tmp_path, monkeypatch):
     """Silently dropping it would make two models' draws incomparable."""
-    from birdnet_stm32.evaluation import operational
+    from birdnet_edge.evaluation import operational
 
     data, config, model = _fixture(tmp_path, ("bird", "background"), ["bird"])
     monkeypatch.setattr(operational, "_load_and_validate_int8_model", lambda *args: object())
@@ -273,7 +271,7 @@ def test_a_file_that_yields_no_audio_is_refused(tmp_path, monkeypatch):
 
 
 def test_measurement_rejects_non_finite_model_scores(tmp_path, monkeypatch):
-    from birdnet_stm32.evaluation import operational
+    from birdnet_edge.evaluation import operational
 
     data, config, model = _fixture(tmp_path, ("bird", "background"), ["bird"])
 

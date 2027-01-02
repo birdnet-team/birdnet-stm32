@@ -8,8 +8,8 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for split tests")
 
-from birdnet_stm32.conversion.quantize import convert_to_tflite
-from birdnet_stm32.conversion.split import (
+from birdnet_edge.conversion.quantize import convert_to_tflite
+from birdnet_edge.conversion.split import (
     backbone_fingerprint,
     count_parameters,
     embedding_dimension,
@@ -22,18 +22,15 @@ from birdnet_stm32.conversion.split import (
     weight_sparsity,
     write_fingerprint,
 )
-from birdnet_stm32.models.runners import ChainedTFLiteRunner, TFLiteRunner, load_model_runner
+from birdnet_edge.models.runners import ChainedTFLiteRunner, TFLiteRunner, load_model_runner
 
 
-def _tiny_model(seed: int = 0, pooling: str = "gap", width: int = 16) -> tf.keras.Model:
-    """Build a small classifier with the same head shape as the DS-CNN."""
+def _tiny_model(seed: int = 0, width: int = 16) -> tf.keras.Model:
+    """Build a small classifier with the same head shape as the model."""
     tf.keras.utils.set_random_seed(seed)
     inputs = tf.keras.Input(shape=(8, 8, 4), name="input")
     x = tf.keras.layers.Conv2D(width, 3, padding="same", activation="relu", name="stem_conv")(inputs)
-    if pooling == "flatten":
-        x = tf.keras.layers.Flatten(name="flatten")(x)
-    else:
-        x = tf.keras.layers.GlobalAveragePooling2D(name="gap")(x)
+    x = tf.keras.layers.GlobalAveragePooling2D(name="gap")(x)
     x = tf.keras.layers.Dropout(0.5, name="dropout")(x)
     outputs = tf.keras.layers.Dense(6, activation="sigmoid", name="pred")(x)
     return tf.keras.Model(inputs, outputs, name="tiny")
@@ -50,17 +47,6 @@ class TestFindEmbeddingLayer:
     def test_finds_global_average_pooling(self):
         model = _tiny_model()
         assert find_embedding_layer(model) is model.get_layer("gap")
-
-    def test_finds_flatten(self):
-        model = _tiny_model(pooling="flatten")
-        assert find_embedding_layer(model) is model.get_layer("flatten")
-
-    def test_finds_custom_attention_pooling_by_name(self):
-        inputs = tf.keras.Input(shape=(4,), name="input")
-        x = tf.keras.layers.Dense(8, name="attn_pool")(inputs)
-        outputs = tf.keras.layers.Dense(2, activation="sigmoid", name="pred")(x)
-        model = tf.keras.Model(inputs, outputs)
-        assert find_embedding_layer(model).name == "attn_pool"
 
     def test_raises_without_a_pooling_layer(self):
         inputs = tf.keras.Input(shape=(4,), name="input")
@@ -309,6 +295,7 @@ class TestSplitConversion:
             per_tensor=False,
             min_cosine_sim=0.90,
             min_cosine_p05=0.80,
+            output_activation="sigmoid",
         )
         defaults.update(overrides)
         return argparse.Namespace(**defaults)
@@ -321,7 +308,7 @@ class TestSplitConversion:
         return gen
 
     def test_emits_a_gated_and_measured_pair(self, tmp_path):
-        from birdnet_stm32.cli.convert import _convert_split_head
+        from birdnet_edge.cli.convert import _convert_split_head
 
         model = _tiny_model(seed=8, width=64)
         samples = np.random.default_rng(9).standard_normal((24, 8, 8, 4)).astype(np.float32)
@@ -345,7 +332,7 @@ class TestSplitConversion:
 
     def test_failed_gate_leaves_no_artifacts_behind(self, tmp_path):
         """A half-valid pair must never be promoted."""
-        from birdnet_stm32.cli.convert import _convert_split_head
+        from birdnet_edge.cli.convert import _convert_split_head
 
         model = _tiny_model(seed=10, width=64)
         samples = np.random.default_rng(11).standard_normal((16, 8, 8, 4)).astype(np.float32)
@@ -415,6 +402,7 @@ class TestHeadOnlyConversion:
             per_tensor=False,
             min_cosine_sim=0.90,
             min_cosine_p05=0.80,
+            output_activation="sigmoid",
         )
         defaults.update(overrides)
         return argparse.Namespace(**defaults)
@@ -442,7 +430,7 @@ class TestHeadOnlyConversion:
         return tf.keras.Model(base_model.input, outputs, name="probe")
 
     def test_emits_only_a_head_and_verifies_identity(self, tmp_path):
-        from birdnet_stm32.cli.convert import _convert_head_only
+        from birdnet_edge.cli.convert import _convert_head_only
 
         base = _tiny_model(seed=12, width=64)
         samples = np.random.default_rng(13).standard_normal((24, 8, 8, 4)).astype(np.float32)
@@ -465,7 +453,7 @@ class TestHeadOnlyConversion:
 
     def test_rejects_a_head_trained_on_a_moved_backbone(self, tmp_path):
         """An unfrozen backbone during fine-tuning must not ship silently."""
-        from birdnet_stm32.cli.convert import _convert_head_only
+        from birdnet_edge.cli.convert import _convert_head_only
 
         base = _tiny_model(seed=15, width=64)
         samples = np.random.default_rng(16).standard_normal((16, 8, 8, 4)).astype(np.float32)
@@ -483,7 +471,7 @@ class TestHeadOnlyConversion:
         assert not list(tmp_path.glob(".head-only-*"))
 
     def test_rejects_a_replaced_backbone_artifact(self, tmp_path):
-        from birdnet_stm32.cli.convert import _convert_head_only
+        from birdnet_edge.cli.convert import _convert_head_only
 
         base = _tiny_model(seed=24, width=64)
         samples = np.random.default_rng(25).standard_normal((16, 8, 8, 4)).astype(np.float32)
@@ -497,7 +485,7 @@ class TestHeadOnlyConversion:
             _convert_head_only(probe, {}, self._args(tmp_path, backbone_path), gen, gen)
 
     def test_mismatch_can_be_forced_for_diagnostics(self, tmp_path):
-        from birdnet_stm32.cli.convert import _convert_head_only
+        from birdnet_edge.cli.convert import _convert_head_only
 
         base = _tiny_model(seed=18, width=64)
         samples = np.random.default_rng(19).standard_normal((16, 8, 8, 4)).astype(np.float32)
@@ -514,7 +502,7 @@ class TestHeadOnlyConversion:
         assert report["backbone_identity_verified"] is False
 
     def test_failed_gate_leaves_no_artifacts_behind(self, tmp_path):
-        from birdnet_stm32.cli.convert import _convert_head_only
+        from birdnet_edge.cli.convert import _convert_head_only
 
         base = _tiny_model(seed=21, width=64)
         samples = np.random.default_rng(22).standard_normal((16, 8, 8, 4)).astype(np.float32)

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from birdnet_stm32.deploy import stedgeai
+from birdnet_edge.deploy import stedgeai
 
 
 @pytest.fixture(autouse=True)
@@ -45,7 +45,7 @@ def test_unreadable_binary_gives_no_version(monkeypatch):
 
 @pytest.mark.parametrize("layout", [("scripts",), ("Utilities", "scripts")])
 def test_n6_loader_found_in_either_layout(tmp_path, layout):
-    from birdnet_stm32.deploy.config import DeployConfig
+    from birdnet_edge.deploy.config import DeployConfig
 
     loader = tmp_path.joinpath(*layout, "N6_scripts", "n6_loader.py")
     loader.parent.mkdir(parents=True)

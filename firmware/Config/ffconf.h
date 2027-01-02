@@ -1,5 +1,5 @@
 /*---------------------------------------------------------------------------/
-/  FatFs configuration for BirdNET-STM32 board-test firmware
+/  FatFs configuration for BirdNET Edge board-test firmware
 /  Minimal read-only config to keep code size small.
 /---------------------------------------------------------------------------*/
 

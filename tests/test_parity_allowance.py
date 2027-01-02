@@ -13,7 +13,7 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required")
 
-from birdnet_stm32.deploy.board_test import int8_output_step, output_grid_parity_allowance  # noqa: E402
+from birdnet_edge.deploy.board_test import int8_output_step, output_grid_parity_allowance  # noqa: E402
 
 
 @pytest.fixture(scope="module")

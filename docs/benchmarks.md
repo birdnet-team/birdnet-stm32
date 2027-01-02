@@ -2,23 +2,23 @@
 
 The models are scored on **WABAD**
 ([Zenodo 14191524](https://zenodo.org/records/14191524)), a public passive
-acoustic monitoring benchmark. Every score is from the INT8 model that gets
-flashed, on 2.5 s windows at a 1.25 s hop, pooled over all sites.
+acoustic monitoring benchmark. Every score is from the INT8 model in the
+bundle, on 2.5 s chunks at a 1.25 s hop, pooled over all sites. Window cMAP and window AUPRC score one chunk at a time.
 
 | Metric | Meaning |
 |---|---|
-| Event recall | Share of annotated calls whose overlapping window scored above the threshold |
+| Event recall | Share of annotated calls whose overlapping chunk scored above the threshold |
 | Macro recall | Event recall averaged over species |
 | Window cMAP | Average precision per species, averaged over species |
-| Window AUPRC | One precision-recall curve over every window-species decision |
+| Window AUPRC | One precision-recall curve over every chunk-species decision |
 
 ## Against other models
 
 ![WABAD precision-recall curves of BirdNET+ V3.0, BirdNET Tiny 2.6, Perch 2.0 and BirdNET V2.4](assets/wabad_pr.png)
 
-Precision against recall over every window-species decision, on the 665 species
-all four models cover. BirdNET Tiny is scored in INT8 as flashed, the others in
-float. Only BirdNET Tiny runs on this hardware.
+Precision against recall over every chunk-species decision, on the 665 species
+all four models cover. BirdNET Tiny 2.6 is the 2.6 Raw model, scored in INT8. The
+others are scored in float.
 
 | Model | GMAC per second of audio | Window AUPRC |
 |---|---:|---:|
@@ -89,7 +89,7 @@ bird output of the model can raise a false alarm.
 The WABAD sites in Asia and Oceania hold too few species of the regional lists
 (14 and 1) for a score. A list of 300 birds covers a continent only in part; for
 one place, cut a model with
-[`select-classes`](conversion.md#smaller-models-for-a-place-or-a-species-list).
+[`select-classes`](species-lists.md).
 
 ## Non-bird outputs
 
@@ -146,42 +146,41 @@ Per site, event recall @0.5 / window AUPRC:
 | NL | 170 | 6 | 0.406 / 0.430 | 0.424 / 0.484 |
 | FEU (boreal) | 2,073 | 18 | 0.294 / 0.556 | 0.300 / 0.581 |
 
-## Cost on the device
+## Compute cost
 
-Measured on an STM32N6570-DK with CPU, NPU and buses at 400 MHz (the firmware's
-clock profile, no overdrive), for one 2.5 s chunk. Software epochs (sw) run on
-the Cortex-M55.
+<a id="cost-on-the-device"></a>
 
-| Model | Parameters | MACs | NPU | Frontend (M55) | Compute per chunk | NPU epochs |
-|---|---:|---:|---:|---:|---:|---:|
-| **`..._3K_V2.6_Raw_INT8`** | 7,190,499 | 541.59 M | 69 ms | 0 ms | 69 ms | 83 (3 sw) |
-| 2.6 Raw regional models | 4,009,776 | 538.40 M | 59 ms | 0 ms | 59 ms | 83 (3 sw) |
-| `..._3K_V2.5_Raw_INT8` | 7,190,499 | 541.59 M | 69 ms | 0 ms | 69 ms | 82 (2 sw) |
-| `..._1K_V2.4_Raw_INT8` | 4,877,013 | 539.27 M | 62 ms | 0 ms | 62 ms | 82 (2 sw) |
-| `..._1K_V2.3_Raw_INT8` | 12,149,045 | 1,194.83 M | 91 ms | 0 ms | 91 ms | 82 (2 sw) |
-| `..._1K_V2.2_Raw_INT8` | 4,877,013 | 539.27 M | 62 ms | 0 ms | 62 ms | 82 (2 sw) |
-| `..._1K_V2.1_Raw_INT8` | 3,701,957 | 392.11 M | 32 ms | 0 ms | 32 ms | 49 (2 sw) |
-| `..._1K_V2.0_Hybrid_INT8` | 1,882,021 | 105.76 M | 20 ms | 33 ms | 53 ms | 36 (2 sw) |
-| `..._1K_V2.0_Raw_INT8` | 1,939,685 | 152.91 M | 22 ms | 0 ms | 22 ms | 49 (2 sw) |
-| `..._90_V1.9_Raw_INT8` | 1,006,256 | 151.97 M | 22 ms | 0 ms | 22 ms | 51 (3 sw) |
-| `..._90_V1.8_Raw_INT8` | 1,003,860 | 151.97 M | 22 ms | 0 ms | 22 ms | 51 (3 sw) |
-| `..._90_V1.8_Hybrid_INT8` | 946,196 | 104.83 M | 19 ms | 33 ms | 52 ms | 40 (4 sw) |
-| `..._90_V1.7_Raw_INT8` | 1,012,052 | 134.88 M | 21 ms | 0 ms | 21 ms | 54 (3 sw) |
-| `..._90_V1.7_Hybrid_INT8` | 946,196 | 104.83 M | 19 ms | 33 ms | 52 ms | 40 (4 sw) |
-| `..._90_V1.6_Raw_INT8` | 987,156 | 81.25 M | 16 ms | 0 ms | 16 ms | 52 (3 sw) |
-| `..._90_V1.6_Hybrid_INT8` | 946,196 | 104.83 M | 19 ms | 33 ms | 52 ms | 40 (4 sw) |
-| `..._90_V1.5_Raw_INT8` | 987,156 | 81.25 M | 15 ms | 0 ms | 15 ms | 53 (3 sw) |
-| `..._90_V1.5_Hybrid_INT8` | 946,196 | 104.83 M | 19 ms | 33 ms | 52 ms | 40 (4 sw) |
-| `..._90_V1.4_Raw_INT8` | 987,156 | 81.34 M | 15 ms | 0 ms | 15 ms | 58 (3 sw) |
-| `..._90_V1.4_Hybrid_INT8` | 946,196 | 104.83 M | 19 ms | 33 ms | 52 ms | 40 (4 sw) |
+For one 2.5 s chunk, without reading the audio.
 
-- Compute per chunk excludes reading the audio. The board test also reports
-  59 ms of SD-card read per chunk; a recorder that reads from a microphone does
-  not pay it.
-- The weights are read from external flash. The activations of 2.2 to 2.6 Raw
-  take 1,751 kB of NPU RAM and no CPU RAM.
-- The 2.0 Hybrid build uses 1,034,348 of the 1,048,576 bytes of application
-  SRAM (see [Hardware](firmware/hardware.md#application-buffers)).
-- `stedgeai validate` runs ST's validation firmware with the CPU at 800 MHz and
-  the NPU at 1 GHz, so it reports shorter inference times than this table.
+- **PC**: AMD Ryzen 7 3800X, one thread, INT8 with LiteRT 2.5.0, median of 40
+  runs after 5 warm-up runs, including the hybrid models' spectrogram.
+- **STM32N6**: STM32N6570-DK with CPU, NPU and buses at 400 MHz (the firmware's
+  clock profile, no overdrive). The total is the sum of the NPU time and the
+  hybrid models' spectrogram on the Cortex-M55. Software epochs (sw) run on the
+  Cortex-M55.
 
+| Model | Parameters | MACs | PC, one core | STM32N6, total | NPU | Spectrogram (M55) | NPU epochs |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **`..._3K_V2.6_Raw_INT8`** | 7,190,499 | 541.59 M | 15.6 ms | 69 ms | 69 ms | 0 ms | 83 (3 sw) |
+| 2.6 Raw regional models | 4,009,776 | 538.40 M | 15.8 ms | 59 ms | 59 ms | 0 ms | 83 (3 sw) |
+| `..._3K_V2.5_Raw_INT8` | 7,190,499 | 541.59 M | 15.7 ms | 69 ms | 69 ms | 0 ms | 82 (2 sw) |
+| `..._1K_V2.4_Raw_INT8` | 4,877,013 | 539.27 M | 15.6 ms | 62 ms | 62 ms | 0 ms | 82 (2 sw) |
+| `..._1K_V2.3_Raw_INT8` | 12,149,045 | 1,194.83 M | 26.7 ms | 91 ms | 91 ms | 0 ms | 82 (2 sw) |
+| `..._1K_V2.2_Raw_INT8` | 4,877,013 | 539.27 M | 15.6 ms | 62 ms | 62 ms | 0 ms | 82 (2 sw) |
+| `..._1K_V2.1_Raw_INT8` | 3,701,957 | 392.11 M | 9.6 ms | 32 ms | 32 ms | 0 ms | 49 (2 sw) |
+| `..._1K_V2.0_Hybrid_INT8` | 1,882,021 | 105.76 M | 3.8 ms | 53 ms | 20 ms | 33 ms | 36 (2 sw) |
+| `..._1K_V2.0_Raw_INT8` | 1,939,685 | 152.91 M | 5.4 ms | 22 ms | 22 ms | 0 ms | 49 (2 sw) |
+| `..._90_V1.9_Raw_INT8` | 1,006,256 | 151.97 M | 5.4 ms | 22 ms | 22 ms | 0 ms | 51 (3 sw) |
+| `..._90_V1.8_Raw_INT8` | 1,003,860 | 151.97 M | 5.4 ms | 22 ms | 22 ms | 0 ms | 51 (3 sw) |
+| `..._90_V1.8_Hybrid_INT8` | 946,196 | 104.83 M | 3.7 ms | 52 ms | 19 ms | 33 ms | 40 (4 sw) |
+| `..._90_V1.7_Raw_INT8` | 1,012,052 | 134.88 M | 4.7 ms | 21 ms | 21 ms | 0 ms | 54 (3 sw) |
+| `..._90_V1.7_Hybrid_INT8` | 946,196 | 104.83 M | 3.7 ms | 52 ms | 19 ms | 33 ms | 40 (4 sw) |
+| `..._90_V1.6_Raw_INT8` | 987,156 | 81.25 M | 2.7 ms | 16 ms | 16 ms | 0 ms | 52 (3 sw) |
+| `..._90_V1.6_Hybrid_INT8` | 946,196 | 104.83 M | 3.7 ms | 52 ms | 19 ms | 33 ms | 40 (4 sw) |
+| `..._90_V1.5_Raw_INT8` | 987,156 | 81.25 M | 2.8 ms | 15 ms | 15 ms | 0 ms | 53 (3 sw) |
+| `..._90_V1.5_Hybrid_INT8` | 946,196 | 104.83 M | 3.8 ms | 52 ms | 19 ms | 33 ms | 40 (4 sw) |
+| `..._90_V1.4_Raw_INT8` | 987,156 | 81.34 M | 2.8 ms | 15 ms | 15 ms | 0 ms | 58 (3 sw) |
+| `..._90_V1.4_Hybrid_INT8` | 946,196 | 104.83 M | 3.7 ms | 52 ms | 19 ms | 33 ms | 40 (4 sw) |
+
+[Limits of the Chip](platforms/stm32n6/limits.md#memory) has the memory use on
+the STM32N6, [Platforms](platforms/index.md) the state of other devices.

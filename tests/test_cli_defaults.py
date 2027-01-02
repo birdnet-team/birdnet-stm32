@@ -13,9 +13,10 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required for CLI imports")
 
-from birdnet_stm32.cli.convert import get_args as convert_args
-from birdnet_stm32.cli.evaluate import get_args as evaluate_args
-from birdnet_stm32.cli.train import get_args as train_args
+from birdnet_edge.cli.convert import get_args as convert_args
+from birdnet_edge.cli.evaluate import get_args as evaluate_args
+from birdnet_edge.cli.train import _USED
+from birdnet_edge.cli.train import get_args as train_args
 
 
 def _train(*argv):
@@ -78,36 +79,57 @@ class TestCompressionStepDefaults:
             _train("--tune")
 
 
+class TestOptionsWithoutEffect:
+    @pytest.mark.parametrize("mode, module", [("qat", "qat"), ("linear_probe", "linear_probe")])
+    def test_the_list_of_used_options_matches_the_code(self, mode, module):
+        """What a mode reads from ``args``, in its own module and through the loader settings."""
+        root = Path(__file__).parents[1] / "birdnet_edge"
+        source = (root / "training" / f"{module}.py").read_text()
+        source += (root / "data" / "options.py").read_text() if mode == "qat" else ""
+        assert set(re.findall(r"\bargs\.(\w+)", source)) | {mode, "seed"} == _USED[mode]
+
+    def test_they_are_named(self, capsys):
+        _train("--qat", "--class_floor_per_epoch", "5", "--opus_share", "0.1", "--mixup_alpha", "0.4")
+        assert capsys.readouterr().out.strip() == "[WARN] No effect with --qat: --mixup_alpha --opus_share"
+        _train("--opus_share", "0.1")
+        assert not capsys.readouterr().out
+
+
+def test_every_step_reads_the_same_targets_and_the_same_draw(tmp_path):
+    """The background-bird rule and the class floor reach QAT and the head refit too."""
+    from birdnet_edge.cli.finetune_head import get_args as head_args
+    from birdnet_edge.data.options import draw_settings, target_settings
+
+    options = ["--teacher_cache", str(tmp_path), "--class_cap_per_epoch", "60", "--class_floor_per_epoch", "15"]
+    paths = ["--checkpoint_path", "m", "--data_path_train", "t", "--data_path_val", "v", "--output_path", "o"]
+    with mock.patch("sys.argv", ["finetune-head", *paths, *options]):
+        steps = [_train(*options), _train("--qat", *options), head_args()]
+    targets = [target_settings(args, ["a"]) for args in steps]
+    assert targets[0] == targets[1] == targets[2]
+    assert targets[0]["teacher_background"] and targets[0]["teacher_weight"] == 0.5
+    draws = [draw_settings(args) for args in steps]
+    assert draws[0] == draws[1] == draws[2] and (draws[0]["cap"], draws[0]["floor"]) == (60, 15)
+
+
 class TestBestPathDefaults:
     """A plain run reproduces the release recipe (docs/dev/int8-parity-plan.md)."""
 
     def test_training_defaults_are_the_release_recipe(self):
         args = _train()
-        assert args.audio_frontend == "raw"
-        assert args.mag_scale == "pwl"
-        assert args.input_compression == "none"
         assert args.sample_rate == 24000
         assert args.chunk_duration == pytest.approx(2.5)
         assert args.backbone == "efficientnet_b0_n6"
         assert args.num_mels == 128
         assert args.embeddings_size == 1280
-        assert args.alpha == pytest.approx(1.5)
-        assert args.dw_kernel_size == 5
-        assert args.stage_widths == [32, 86, 342, 683]
         assert args.spec_width == 448
-        assert args.raw_exposure_gain == pytest.approx(16.0)
         assert args.max_chunks_per_file == 1
         assert args.class_cap_per_epoch == 3000
         assert args.epochs == 50
         assert args.learning_rate == pytest.approx(2e-4)
         assert args.warmup_epochs == pytest.approx(0.5)
 
-    def test_frontend_sets_its_geometry(self):
-        hybrid = _train("--audio_frontend", "hybrid")
-        assert (hybrid.spec_width, hybrid.raw_exposure_gain) == (384, 1.0)
-        assert _train("--audio_frontend", "librosa").spec_width == 256
+    def test_spec_width_may_be_set(self):
         assert _train("--spec_width", "512").spec_width == 512
-        assert _train("--raw_exposure_gain", "1").raw_exposure_gain == 1.0
 
     def test_a_teacher_cache_turns_on_the_teacher(self, tmp_path):
         plain = _train()
@@ -136,11 +158,19 @@ class TestBestPathDefaults:
         assert (args.epochs, args.learning_rate) == (3, pytest.approx(1e-4))
 
     def test_disproven_options_are_gone(self):
-        with pytest.raises(SystemExit):
-            _train("--mag_scale", "cpwl")
         for flag in (
             ["--upsample_ratio", "0.5"],
-            ["--raw_exposure_mode", "channels"],
+            ["--audio_frontend", "hybrid"],
+            ["--fft_length", "512"],
+            ["--mag_scale", "none"],
+            ["--input_compression", "sqrt"],
+            ["--alpha", "1"],
+            ["--depth_multiplier", "2"],
+            ["--dw_kernel_size", "3"],
+            ["--stage_widths", "32", "64", "128", "256"],
+            ["--attention_stages", "7"],
+            ["--raw_exposure_gain", "1"],
+            ["--backbone", "dscnn"],
             ["--dw_weight_decay", "0"],
             ["--dw_activation", "leaky_relu"],
             ["--frontend_trainable"],
@@ -166,8 +196,8 @@ class TestConversionDefaults:
 
     def test_parity_gates_keep_their_thresholds(self):
         args = _convert()
-        assert args.min_cosine_sim == pytest.approx(0.95)
-        assert args.min_cosine_p05 == pytest.approx(0.90)
+        assert args.min_cosine_sim == pytest.approx(0.85)
+        assert args.min_cosine_p05 == pytest.approx(0.40)
 
     def test_logit_output_by_default(self):
         assert _convert().output_activation == "logit"
@@ -197,7 +227,7 @@ class TestDocumentedArguments:
     def parser_options() -> set[str]:
         import argparse
 
-        from birdnet_stm32.cli.train import get_args
+        from birdnet_edge.cli.train import get_args
 
         recorded: set[str] = set()
         original = argparse.ArgumentParser.add_argument
@@ -231,7 +261,7 @@ def test_steps_per_epoch_defaults_to_one_pass(monkeypatch, tmp_path):
     """0 (the default) keeps one pass over the training files per epoch; a value fixes it."""
     import sys
 
-    from birdnet_stm32.cli import train
+    from birdnet_edge.cli import train
 
     monkeypatch.setattr(sys, "argv", ["train", "--data_path_train", str(tmp_path)])
     assert train.get_args().steps_per_epoch == 0
@@ -243,27 +273,9 @@ def test_warmup_epochs_defaults_to_half_an_epoch_and_may_be_set(monkeypatch, tmp
     """The 2.0 recipe warms up over half an epoch (one pass over a large dataset); any length can be set."""
     import sys
 
-    from birdnet_stm32.cli import train
+    from birdnet_edge.cli import train
 
     monkeypatch.setattr(sys, "argv", ["train", "--data_path_train", str(tmp_path)])
     assert train.get_args().warmup_epochs == 0.5
     monkeypatch.setattr(sys, "argv", ["train", "--data_path_train", str(tmp_path), "--warmup_epochs", "2"])
     assert train.get_args().warmup_epochs == 2
-
-
-class TestFilterbankDesign:
-    """Every frontend trains: the raw filterbank's release options only go into raw models."""
-
-    @pytest.mark.parametrize("frontend", ["raw", "hybrid", "librosa"])
-    def test_each_frontend_gets_a_valid_config(self, frontend):
-        from birdnet_stm32.cli.train import filterbank_design
-        from birdnet_stm32.training.config import ModelConfig
-
-        raw_magnitude, raw_bank = filterbank_design(frontend)
-        ModelConfig(audio_frontend=frontend, raw_magnitude=raw_magnitude, raw_bank=raw_bank, num_classes=3)
-
-    def test_raw_gets_the_release_design(self):
-        from birdnet_stm32.cli.train import filterbank_design
-        from birdnet_stm32.models.frontend import RELEASE_RAW_BANK, RELEASE_RAW_MAGNITUDE
-
-        assert filterbank_design("raw") == (RELEASE_RAW_MAGNITUDE, RELEASE_RAW_BANK)

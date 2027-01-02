@@ -80,8 +80,8 @@ by use of this software.
 
 Applies to everything under `Drivers/CMSIS-DSP/`: an unmodified subset of
 [ARM-software/CMSIS-DSP](https://github.com/ARM-software/CMSIS-DSP) `v1.16.2`,
-used for the hybrid frontend's FFT and complex magnitude on the Cortex-M55. The
-full license text is in `Drivers/CMSIS-DSP/LICENSE`.
+used for the Fourier transform of hybrid models on the Cortex-M55. The full
+license text is in `Drivers/CMSIS-DSP/LICENSE`.
 
 ```
 Copyright (C) 2010-2021 ARM Limited or its affiliates. All rights reserved.

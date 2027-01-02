@@ -3,25 +3,13 @@
 import numpy as np
 import pytest
 import tensorflow as tf
+from test_builder import tiny_model
 
-from birdnet_stm32.conversion.pwl_split import SPLIT_XT_MIN, can_split, split_points, split_pwl
-from birdnet_stm32.models.dscnn import build_dscnn_model
+from birdnet_edge.conversion.pwl_split import SPLIT_XT_MIN, can_split, split_points, split_pwl
 
 
-def _model(**kwargs):
-    kwargs.setdefault("raw_exposure_gain", 16.0)
-    return build_dscnn_model(
-        num_mels=16,
-        spec_width=128,
-        sample_rate=16000,
-        chunk_duration=1,
-        embeddings_size=32,
-        num_classes=3,
-        audio_frontend="raw",
-        alpha=0.25,
-        stage_widths=(32, 64, 128, 256),
-        **kwargs,
-    )
+def _model():
+    return tiny_model(num_mels=16, spec_width=128, sample_rate=16000, chunk_duration=1, embeddings_size=32)
 
 
 def _perturb(model, seed=0):
@@ -65,7 +53,7 @@ def test_split_is_float_exact():
 
 def test_split_leaves_the_source_graph_alone():
     """convert splits the model for INT8 and then cuts the same model into backbone and head."""
-    from birdnet_stm32.conversion.split import split_model
+    from birdnet_edge.conversion.split import split_model
 
     model = _model()
     split_pwl(model)
@@ -84,19 +72,17 @@ def test_split_points_reach_the_target_output():
     np.testing.assert_allclose(xt, [10 / 7, 2.0], atol=2e-3)
 
 
-def test_only_the_release_frontend_is_split():
-    assert not can_split(_model(raw_exposure_gain=1.0))  # one exposure: no mix convolution
-    assert not can_split(_model(mag_scale="none"))
-    with pytest.raises(ValueError, match="split_pwl"):
-        split_pwl(_model(mag_scale="none"))
+def test_a_falling_hinge_is_not_split():
     model = _model()
     w, b = model.get_layer("audio_frontend").mag_layer._pwl_shift_dws[0].get_weights()
     model.get_layer("audio_frontend").mag_layer._pwl_shift_dws[0].set_weights([-w, b])
     assert not can_split(model)  # a falling hinge breaks the high path's rewrite
+    with pytest.raises(ValueError, match="split_pwl"):
+        split_pwl(model)
 
 
 def test_converted_split_model_is_int8_with_float_io(tmp_path):
-    from birdnet_stm32.conversion.quantize import convert_to_tflite
+    from birdnet_edge.conversion.quantize import convert_to_tflite
 
     model = _model()
     _perturb(model)
@@ -113,3 +99,31 @@ def test_split_points_have_a_floor():
     """A band that starts above ``yt`` gets the floor, not a point at zero with an unbounded gain."""
     k0, shifts, ks = np.ones(1), [(np.ones(1), np.ones(1))], [np.full(1, 5.0)]
     np.testing.assert_allclose(split_points(k0, shifts, ks, yt=2.0), [SPLIT_XT_MIN])
+
+
+@pytest.mark.parametrize("opening", [-0.5, 1e-5])
+def test_a_hinge_closed_on_the_low_path_is_left_out(tmp_path, opening):
+    """Its empty range would give a rescaling factor that XNNPACK, the default of the TFLite interpreter, rejects."""
+    from birdnet_edge.conversion.quantize import convert_to_tflite
+
+    model = _model()
+    _perturb(model)
+    pwl = model.get_layer("audio_frontend").mag_layer
+    shifts = [s.get_weights() for s in pwl._pwl_shift_dws]
+    ks = [k.get_weights()[0] for k in pwl._pwl_k_dws]
+    closed = [*shifts[:2], (shifts[2][0], np.full_like(shifts[2][1], -1e3))]
+    xt = split_points(pwl._pwl_k0_dw.get_weights()[0], closed, ks, yt=2.0)
+    w = shifts[2][0]
+    pwl._pwl_shift_dws[2].set_weights([w, (opening - w.ravel() * xt).astype(np.float32)])
+
+    split = split_pwl(model)
+    names = {layer.name for layer in split.layers}
+    assert "audio_frontend_split_low_relu2" in names and "audio_frontend_split_low_relu3" not in names
+    assert "audio_frontend_split_high_relu3" in names
+    x = (np.random.default_rng(1).standard_normal((4, 16000, 1)) * 0.3).astype(np.float32)
+    np.testing.assert_allclose(split.predict(x, verbose=0), model.predict(x, verbose=0), atol=1e-4)
+
+    samples = [[x[i : i + 1]] for i in range(4)]
+    convert_to_tflite(split, lambda: iter(samples), str(tmp_path / "split.tflite"))
+    interpreter = tf.lite.Interpreter(model_path=str(tmp_path / "split.tflite"))
+    interpreter.allocate_tensors()

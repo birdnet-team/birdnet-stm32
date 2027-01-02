@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from birdnet_stm32.audio.activity import smart_crop
-from birdnet_stm32.audio.io import chunk_start_samples, load_audio_window, split_audio_into_chunks
-from birdnet_stm32.data.teacher import TeacherTargets, blend_targets
+from birdnet_edge.audio.activity import smart_crop
+from birdnet_edge.audio.io import chunk_start_samples, load_audio_window, split_audio_into_chunks
+from birdnet_edge.data.teacher import TeacherTargets, blend_targets
 
 CLASSES = ["a", "b", "c"]
 SR = 24000
@@ -176,22 +176,13 @@ class TestWorkerIntegration:
 
     def _cfg(self, cache, weight):
         return {
-            "audio_frontend": "raw",
             "sr": SR,
             "cd": CD,
             "T": int(SR * CD),
-            "fft_length": 512,
-            "mel_bins": 64,
-            "spec_width": 256,
-            "mag_scale": "pwl",
-            "input_compression": "none",
             "max_duration": 60,
             "load_duration": 60,
             "snr_threshold": 0.1,
             "random_offset": False,
-            "spec_augment": False,
-            "freq_mask_max": 8,
-            "time_mask_max": 25,
             "noise_labels": ("noise",),
             "class_to_idx": {c: i for i, c in enumerate(CLASSES)},
             "num_classes": len(CLASSES),
@@ -212,7 +203,7 @@ class TestWorkerIntegration:
         return path
 
     def test_blends_the_teacher_into_the_emitted_target(self, tmp_path):
-        from birdnet_stm32.data import worker
+        from birdnet_edge.data import worker
 
         cache = write_cache(tmp_path / "cache")
         path = self._write_audio(tmp_path)
@@ -226,7 +217,7 @@ class TestWorkerIntegration:
         assert sample.shape == (int(SR * CD), 1)
 
     def test_without_a_teacher_the_target_is_the_hard_label(self, tmp_path):
-        from birdnet_stm32.data import worker
+        from birdnet_edge.data import worker
 
         path = self._write_audio(tmp_path)
         worker._init_worker(self._cfg(None, 0.0))
@@ -234,7 +225,7 @@ class TestWorkerIntegration:
         np.testing.assert_array_equal(target, [1.0, 0.0, 0.0])
 
     def test_a_recording_missing_from_the_cache_keeps_its_hard_label(self, tmp_path):
-        from birdnet_stm32.data import worker
+        from birdnet_edge.data import worker
 
         cache = write_cache(tmp_path / "cache", recordings={"other": ([0.0], [[0.0, 1.0, 0.0]])})
         path = self._write_audio(tmp_path)
@@ -299,7 +290,7 @@ class TestTeacherCropPolicy:
         return write_cache(tmp_path / "cache", recordings={"rec1": (starts, scores)})
 
     def test_picks_the_chunk_the_teacher_hears_the_label_in(self, tmp_path):
-        from birdnet_stm32.data import worker
+        from birdnet_edge.data import worker
 
         path = self._write(tmp_path)
         audio, _ = load_audio_window(str(path), SR, max_duration=60, chunk_duration=CD, return_offset=True)
@@ -318,7 +309,7 @@ class TestTeacherCropPolicy:
         np.testing.assert_array_equal(target, [1.0, 0.0, 0.0])
 
     def test_follows_the_teacher_rather_than_a_fixed_position(self, tmp_path):
-        from birdnet_stm32.data import worker
+        from birdnet_edge.data import worker
 
         path = self._write(tmp_path)
         chosen = []
@@ -335,7 +326,7 @@ class TestTeacherCropPolicy:
         assert not np.allclose(chosen[1], chosen[2])
 
     def test_draws_at_random_among_chunks_with_the_same_score(self, tmp_path):
-        from birdnet_stm32.data import worker
+        from birdnet_edge.data import worker
 
         path = self._write(tmp_path, seconds=3.0)
         cache = write_cache(tmp_path / "cache", recordings={"rec1": ([0.0, 0.5], [[1.0, 0.0, 0.0]] * 2)})
@@ -349,7 +340,7 @@ class TestTeacherCropPolicy:
 
     def test_noise_recordings_fall_back_to_energy(self, tmp_path):
         """No labelled class, so there is nothing to ask the teacher about."""
-        from birdnet_stm32.data import worker
+        from birdnet_edge.data import worker
 
         path = self._write(tmp_path, label="noise")
         worker._init_worker(self._cfg(self._cache(tmp_path, loud_start=5.0)))
@@ -361,7 +352,7 @@ class TestTeacherCropPolicy:
         np.testing.assert_array_equal(target, [0.0, 0.0, 0.0])
 
     def test_can_combine_selection_with_blending(self, tmp_path):
-        from birdnet_stm32.data import worker
+        from birdnet_edge.data import worker
 
         path = self._write(tmp_path)
         worker._init_worker(self._cfg(self._cache(tmp_path, loud_start=5.0), weight=0.5))
@@ -371,29 +362,3 @@ class TestTeacherCropPolicy:
             worker._init_worker(TestWorkerIntegration()._cfg(None, 0.0))
         # Chosen where the teacher hears "a" at 0.95: 0.5 * 1 + 0.5 * 0.95.
         assert target[0] == pytest.approx(0.975, abs=1e-3)
-
-
-def test_teacher_crop_computes_a_spectrogram_only_for_the_chosen_chunk(tmp_path, monkeypatch):
-    """Ranking needs chunk positions only; the hybrid STFT must run once, not per candidate."""
-    from birdnet_stm32.data import worker
-
-    policy = TestTeacherCropPolicy()
-    path = policy._write(tmp_path)
-    cfg = policy._cfg(policy._cache(tmp_path, loud_start=5.0))
-    cfg["audio_frontend"] = "hybrid"
-    calls = []
-    real = worker.get_spectrogram_from_audio
-
-    def counting(*args, **kwargs):
-        calls.append(1)
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(worker, "get_spectrogram_from_audio", counting)
-    worker._init_worker(cfg)
-    try:
-        result = worker._process_file(str(path))
-    finally:
-        worker._init_worker(TestWorkerIntegration()._cfg(None, 0.0))
-    assert result is not None and len(result) == 1
-    # A 10 s window holds 7 half-overlapping candidates; only the winner is transformed.
-    assert len(calls) == 1

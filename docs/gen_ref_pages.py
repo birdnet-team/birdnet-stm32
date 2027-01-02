@@ -6,7 +6,7 @@ import mkdocs_gen_files
 
 nav = mkdocs_gen_files.Nav()
 
-src = Path("birdnet_stm32")
+src = Path("birdnet_edge")
 
 for path in sorted(src.rglob("*.py")):
     module_path = path.with_suffix("")

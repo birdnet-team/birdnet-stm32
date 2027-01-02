@@ -1,4 +1,4 @@
-"""Tests for the post-training head fine-tune (birdnet_stm32.training.head_finetune, cli.finetune_head)."""
+"""Tests for the post-training head fine-tune (birdnet_edge.training.head_finetune, cli.finetune_head)."""
 
 import json
 import sys
@@ -8,7 +8,8 @@ import pytest
 
 tf = pytest.importorskip("tensorflow", reason="TensorFlow required")
 
-from birdnet_stm32.training import head_finetune as hf  # noqa: E402
+from birdnet_edge.training import head_finetune as hf  # noqa: E402
+from birdnet_edge.training.config import ModelConfig  # noqa: E402
 
 
 def test_cooccurrence_groups_and_unlisted_labels(tmp_path):
@@ -44,7 +45,7 @@ def test_capped_epochs_draw_and_rotation():
     )
     ok = np.ones(len(files), np.uint8)
     ok[1] = 2  # unreadable: never drawn
-    rows = hf.capped_epochs(files, ok, cap=5, seed=0)
+    rows = hf.capped_epochs(files, ok, {"cap": 5}, seed=0)
     seen_a = set()
     for _ in range(3):
         r = rows()
@@ -118,12 +119,12 @@ def test_replace_head_checks_shape():
 def test_cli_end_to_end(tmp_path, monkeypatch):
     """A tiny trained model + synthetic audio: only pred changes, the config is copied, the cache is reused."""
     import soundfile as sf
+    from test_builder import tiny_model
 
-    from birdnet_stm32.cli import finetune_head
-    from birdnet_stm32.models.dscnn import build_dscnn_model
-    from birdnet_stm32.models.runners import load_keras_model
+    from birdnet_edge.cli import finetune_head
+    from birdnet_edge.models.runners import load_keras_model
 
-    sr, cd, classes = 22050, 3, ["class_a", "class_b"]
+    sr, cd, classes = 16000, 2, ["class_a", "class_b"]
     for split in ("train", "val"):
         for k, cls in enumerate(classes + ["noise"]):
             d = tmp_path / split / cls
@@ -135,32 +136,20 @@ def test_cli_end_to_end(tmp_path, monkeypatch):
                     0.5 * np.sin(2 * np.pi * freq * t) if freq else 0.01 * np.random.default_rng(i).normal(size=t.size)
                 )
                 sf.write(str(d / f"{split}_{cls}_{i}.wav"), audio.astype(np.float32), sr)
-    model = build_dscnn_model(
-        num_mels=32,
-        spec_width=64,
-        sample_rate=sr,
-        chunk_duration=cd,
-        embeddings_size=32,
-        num_classes=2,
-        audio_frontend="librosa",
-        alpha=0.25,
-        mag_scale="none",
-    )
+    model = tiny_model(sample_rate=sr, chunk_duration=cd, num_classes=2)
     ckpt = tmp_path / "model.keras"
     model.save(ckpt)
     cfg = {
         "sample_rate": sr,
         "num_mels": 32,
         "spec_width": 64,
-        "fft_length": 512,
         "chunk_duration": cd,
-        "audio_frontend": "librosa",
-        "mag_scale": "none",
         "embeddings_size": 32,
-        "alpha": 0.25,
         "num_classes": 2,
         "class_names": classes,
-        "extra_key_kept": 1,
+        "backbone": "efficientnet_b0_n6",
+        "class_is_bird": [True, False],
+        "audio_frontend": "raw",  # a field of 2.6 configs
     }
     (tmp_path / "model_model_config.json").write_text(json.dumps(cfg))
     out = tmp_path / "ft" / "model_ft.keras"
@@ -189,8 +178,9 @@ def test_cli_end_to_end(tmp_path, monkeypatch):
     changed = [n for n, a, b in zip(names, before, after, strict=True) if not np.array_equal(a, b)]
     assert changed and all(n.startswith("pred/") for n in changed)
     ft_cfg = json.loads((out.parent / "model_ft_model_config.json").read_text())
-    assert len(ft_cfg.pop("class_logit_max")) == 2
-    assert ft_cfg == cfg  # nothing else changes
+    assert len(ft_cfg["class_logit_max"]) == 2
+    del cfg["audio_frontend"]
+    assert ft_cfg == {**ModelConfig().to_dict(), **cfg} | {"class_logit_max": ft_cfg["class_logit_max"]}
     report = json.loads((out.parent / "model_ft_head_finetune.json").read_text())
     assert report["training_files"] == 12 and report["selected_epoch"] >= 1
     # a second run reuses the complete cache
@@ -200,6 +190,43 @@ def test_cli_end_to_end(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "argv", argv2 + ["--cache_dir", str(out.parent / "head_cache")])
     finetune_head.main()
     assert out2.exists()
+
+
+def test_the_cache_belongs_to_one_backbone_and_one_set_of_targets(tmp_path):
+    import soundfile as sf
+    from test_builder import tiny_model
+    from test_teacher_targets import write_cache
+
+    (tmp_path / "a").mkdir()
+    sf.write(tmp_path / "a" / "rec1.wav", np.random.default_rng(0).uniform(-0.5, 0.5, 32000), 16000)
+    files, scores = [str(tmp_path / "a" / "rec1.wav")], [[1.0, 0.0, 0.0]] * 2
+    model, other = tiny_model(), tiny_model()
+    teacher = write_cache(tmp_path / "teacher", recordings={"rec1": ([0.0, 0.5], scores)})
+    kwargs = dict(sample_rate=16000, chunk_duration=2, teacher_cache=str(teacher), teacher_weight=0.5)
+
+    def embed(m, sidecar=None):
+        settings = {**kwargs, "label_sidecar": sidecar or {}}
+        return hf.embed_files(m, files, ["a", "b", "c"], tmp_path / "cache", settings, num_workers=0, log=log.append)
+
+    log = []
+    embed(model)
+    hf.replace_head(model, np.ones((32, 3), np.float32), np.zeros(3, np.float32))
+    embed(model)  # a refitted head has the same embeddings
+    assert "cache complete" in log[-1]
+    with pytest.raises(ValueError, match="another model"):
+        embed(other)
+    with pytest.raises(ValueError, match="targets"):
+        embed(model, {"rec1": ((1,), ())})
+    np.savez(teacher / "index.npz", sample_id=np.array(["rec2"]), row_offset=[0], n_windows=[2])
+    with pytest.raises(ValueError, match="targets"):
+        embed(model)
+
+
+def test_average_precision_does_not_depend_on_the_order_of_tied_scores():
+    y = np.repeat([0.0, 1.0], [200, 100])
+    for labels in (y, y[::-1]):
+        assert hf.class_mean_ap(labels[:, None], np.zeros((300, 1))) == pytest.approx(1 / 3)
+        assert hf.micro_ap(labels[:, None], np.zeros((300, 1))) == pytest.approx(1 / 3)
 
 
 def test_class_logit_max_reads_usable_rows_only():

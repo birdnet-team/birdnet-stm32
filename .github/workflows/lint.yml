@@ -4,15 +4,19 @@ on:
   push:
     branches: [master, dev]
     paths:
-      - "birdnet_stm32/**"
+      - "birdnet_edge/**"
       - "tests/**"
+      - "scripts/**"
+      - "reference/**"
       - "pyproject.toml"
       - ".github/workflows/lint.yml"
   pull_request:
     branches: [master]
     paths:
-      - "birdnet_stm32/**"
+      - "birdnet_edge/**"
       - "tests/**"
+      - "scripts/**"
+      - "reference/**"
       - "pyproject.toml"
   workflow_dispatch:
 
@@ -30,7 +34,7 @@ jobs:
         run: pip install ruff
 
       - name: Check linting
-        run: ruff check birdnet_stm32/ tests/
+        run: ruff check .
 
       - name: Check formatting
-        run: ruff format --check birdnet_stm32/ tests/
+        run: ruff format --check .

@@ -1,4 +1,4 @@
-# BirdNet-STM32 deployment configuration
+# BirdNET Edge deployment configuration
 # Copy this file to config.toml and fill in your local paths.
 # Values can also be set via environment variables (X_CUBE_AI_PATH, BIRDNET_MODEL_PATH)
 # or CLI arguments, which take highest priority.
@@ -9,7 +9,7 @@
 x_cube_ai_path = ""
 
 # Path to quantized TFLite model
-model_path = "checkpoints/best_model_quantized.tflite"
+model_path = "checkpoints/best_model_INT8_2.5s.tflite"
 
 # stedgeai output and workspace directories
 output_dir = "validation/st_ai_output"

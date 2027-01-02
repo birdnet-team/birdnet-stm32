@@ -2,14 +2,14 @@
 
 ## Strategy
 
-Trained Keras models are converted to INT8 TFLite for the STM32N6 NPU by
+Trained Keras models are converted to INT8 TFLite for NPUs by
 post-training quantization (PTQ), optionally after quantization-aware
 fine-tuning (QAT).
 
 | Aspect | Choice | Rationale |
 |---|---|---|
-| Weight precision | INT8 | Required by N6 NPU |
-| Activation precision | INT8 | Required by N6 NPU |
+| Weight precision | INT8 | Required by the NPUs this project targets |
+| Activation precision | INT8 | Required by the NPUs this project targets |
 | I/O precision | Float32 | Public audio API contract; internal audio quantization still occurs |
 | Calibration | Representative dataset | 1024 samples from training data |
 
@@ -20,7 +20,7 @@ boundaries. The selected epoch is the one with the highest validation cMAP of
 the converted INT8 model. Teacher losses and PR-AUC are diagnostics.
 
 ```bash
-python -m birdnet_stm32 train --qat \
+python -m birdnet_edge train --qat \
   --checkpoint_path checkpoints/model.keras \
   --data_path_train data/train --data_path_val data/validation \
   --qat_calibration_samples 1024 --epochs 8 --learning_rate 2e-5
@@ -87,26 +87,21 @@ The calibration dataset:
 - **Holdout**: validation paths are stratified and disjoint from calibration.
 - **Provenance**: conversion reports include manifest counts, class coverage,
   and SHA-256 identities.
-- **Target**: mean cosine similarity ≥ 0.95 and fifth percentile ≥ 0.90.
+- **Target**: the parity limits in
+  [Validation metrics](../conversion.md#validation-metrics).
 
 ## Cosine similarity troubleshooting
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| Cosine sim 0.90–0.95 | Activation outliers or weak QAT coverage | Compare deterministic sample-count sweeps and inspect task-level deltas |
-| Cosine sim varies across runs | Input manifest or preprocessing changed | Compare the recorded calibration and validation manifests |
+| Cosine similarity of the probabilities below 0.90 | Activation outliers or weak QAT coverage | Compare deterministic sample-count sweeps and inspect task-level deltas |
+| Cosine similarity varies across runs | Input manifest or preprocessing changed | Compare the recorded calibration and validation manifests |
 | stedgeai analyze fails | Unsupported op in model | Check operator, simplify model |
 
 ## Channel alignment
 
-The N6 NPU vectorizes computation in groups of 8 channels. Misaligned channel
-counts either:
-
-- Waste compute cycles (padding to next multiple of 8)
-- Fail compilation entirely
-
-The model builder enforces alignment via `_make_divisible(channels, 8)`. When
-adding new layers or architectures, always maintain this constraint.
+Keep channel counts at multiples of 8; see
+[Limits of the Chip](../platforms/stm32n6/limits.md#channel-alignment).
 
 ## Validation workflow
 
@@ -114,8 +109,8 @@ After conversion:
 
 ```mermaid
 flowchart LR
-    A[".keras model"] --> B["birdnet_stm32 convert\nPTQ → .tflite"]
-    B --> C{"Cosine sim\n> 0.95?"}
+    A[".keras model"] --> B["birdnet_edge convert\nPTQ → .tflite"]
+    B --> C{"Parity\ngate?"}
     C -->|Yes| D["stedgeai analyze\nN6 compatibility"]
     C -->|No| E["Audit calibration\nor run QAT"]
     E --> B

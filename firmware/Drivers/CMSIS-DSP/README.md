@@ -1,6 +1,6 @@
 # CMSIS-DSP (vendored subset)
 
-The hybrid frontend's STFT runs on the Cortex-M55 through CMSIS-DSP's real FFT
+The spectrogram of a hybrid model (`Src/audio_stft.c`) runs on the Cortex-M55 through CMSIS-DSP's real FFT
 (`arm_rfft_fast_f32`) and complex magnitude (`arm_cmplx_mag_f32`), which use the
 M55's Helium vector extension when built with `ARM_MATH_HELIUM`. Only the files
 those two functions need are kept here, unmodified.

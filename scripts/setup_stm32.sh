@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Set up the STM32 development toolchain for BirdNET-STM32 deployment.
+# Set up the STM32 development toolchain for BirdNET Edge deployment.
 #
 # This script checks for (and optionally installs) the required tools:
 #   - arm-none-eabi-gcc (ARM toolchain)
@@ -20,7 +20,7 @@ ok()   { echo -e "${GREEN}[OK]${NC}   $1"; }
 warn() { echo -e "${YELLOW}[WARN]${NC} $1"; }
 fail() { echo -e "${RED}[MISS]${NC} $1"; }
 
-echo "=== BirdNET-STM32 Toolchain Check ==="
+echo "=== BirdNET Edge Toolchain Check ==="
 echo
 
 # --- ARM toolchain ---
@@ -78,10 +78,10 @@ fi
 echo
 
 # --- Python environment ---
-if python3 -c "import birdnet_stm32" 2>/dev/null; then
-    ok "birdnet_stm32 Python package importable"
+if python3 -c "import birdnet_edge" 2>/dev/null; then
+    ok "birdnet_edge Python package importable"
 else
-    warn "birdnet_stm32 not importable — run: pip install -e \".[dev]\""
+    warn "birdnet_edge not importable — run: pip install -e \".[dev]\""
 fi
 
 echo
