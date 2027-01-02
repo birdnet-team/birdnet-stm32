@@ -15,6 +15,7 @@ exactly, and both terms run on the NPU with grids of their own:
 * low:  x_s = relu6(g * bn(mix(.))), g = 6 / xT, is g * min(x, xT) on a [0, 6]
   grid; y_low = PWL(x_s / g), the PWL with k0 / g and s_i / g. Every tensor of
   this path spans the quiet range only.
+  A hinge that never opens below xT is 0 on this path and is left out.
 * high: u = relu(bn(mix(.)) - xT); y_high = k0 u + sum_i k_i relu(s_i u + c_i),
   c_i = b_i + s_i xT where the hinge t_i = -b_i / s_i >= xT, else 0 (that hinge
   is linear above xT). y_high is exactly 0 on quiet bins.
@@ -40,6 +41,9 @@ from birdnet_edge.models.frontend import AudioFrontendLayer
 # Smallest split point. The low path is scaled by 6 / xT; for a band whose compressor output starts above ``yt`` a
 # smaller floor makes that gain so large that the INT8 rescaling factor passes 256 and XNNPACK rejects the model.
 SPLIT_XT_MIN = 1e-2
+# A hinge of the low path is left out when it opens over less than this share of the path's input range in every band.
+# Its range would calibrate to (almost) nothing, with the same rescaling factor above 256.
+MIN_HINGE_RANGE = 1e-3
 SPLIT_YT = 2.0  # the PWL output where each band's low path ends (bench: 2 and 4 alike, 1 worse)
 _X_MAX = 64.0  # band magnitudes searched for the split point (2.2's N6-B0: max 38 on calibration audio)
 
@@ -96,6 +100,12 @@ def split_points(k0: np.ndarray, shifts: list, ks: list, yt: float) -> np.ndarra
     return np.maximum(xt, SPLIT_XT_MIN).astype(np.float32)
 
 
+def _opens(sw: np.ndarray, sb: np.ndarray) -> bool:
+    """Whether the hinge relu(sw x + sb) gets a usable range from an input x of [0, 6] in at least one band."""
+    full = 6.0 * sw.reshape(sb.shape)
+    return float(np.max(full + sb)) > MIN_HINGE_RANGE * float(np.max(full))
+
+
 def split_pwl(model: tf.keras.Model, yt: float = SPLIT_YT) -> tf.keras.Model:
     """The model with its frontend's band magnitude and PWL split in two exposures (float-identical).
 
@@ -119,6 +129,7 @@ def split_pwl(model: tf.keras.Model, yt: float = SPLIT_YT) -> tf.keras.Model:
     gain = (6.0 / xt).astype(np.float32)
 
     low_shifts = [(sw / gain.reshape(sw.shape), sb) for sw, sb in shifts]
+    low_shifts = [(sw, sb) if _opens(sw, sb) else None for sw, sb in low_shifts]
     high_shifts = []
     for sw, sb in shifts:
         t = -sb / sw.reshape(sb.shape)
@@ -133,9 +144,11 @@ def split_pwl(model: tf.keras.Model, yt: float = SPLIT_YT) -> tf.keras.Model:
 
     def hinge_sum(x, tag, k0w, shift_params):
         y = dw(f"audio_frontend_split_{tag}_k0", [k0w])(x)
-        for i, ((sw, sb), kw) in enumerate(zip(shift_params, ks, strict=True), start=1):
+        for i, (params, kw) in enumerate(zip(shift_params, ks, strict=True), start=1):
+            if params is None:
+                continue
             hinge = layers.ReLU(name=f"audio_frontend_split_{tag}_relu{i}")(
-                dw(f"audio_frontend_split_{tag}_shift{i}", [sw, sb])(x)
+                dw(f"audio_frontend_split_{tag}_shift{i}", list(params))(x)
             )
             y = layers.Add(name=f"audio_frontend_split_{tag}_add{i}")(
                 [y, dw(f"audio_frontend_split_{tag}_k{i}", [kw])(hinge)]

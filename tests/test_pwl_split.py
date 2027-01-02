@@ -99,3 +99,31 @@ def test_split_points_have_a_floor():
     """A band that starts above ``yt`` gets the floor, not a point at zero with an unbounded gain."""
     k0, shifts, ks = np.ones(1), [(np.ones(1), np.ones(1))], [np.full(1, 5.0)]
     np.testing.assert_allclose(split_points(k0, shifts, ks, yt=2.0), [SPLIT_XT_MIN])
+
+
+@pytest.mark.parametrize("opening", [-0.5, 1e-5])
+def test_a_hinge_closed_on_the_low_path_is_left_out(tmp_path, opening):
+    """Its empty range would give a rescaling factor that XNNPACK, the default of the TFLite interpreter, rejects."""
+    from birdnet_edge.conversion.quantize import convert_to_tflite
+
+    model = _model()
+    _perturb(model)
+    pwl = model.get_layer("audio_frontend").mag_layer
+    shifts = [s.get_weights() for s in pwl._pwl_shift_dws]
+    ks = [k.get_weights()[0] for k in pwl._pwl_k_dws]
+    closed = [*shifts[:2], (shifts[2][0], np.full_like(shifts[2][1], -1e3))]
+    xt = split_points(pwl._pwl_k0_dw.get_weights()[0], closed, ks, yt=2.0)
+    w = shifts[2][0]
+    pwl._pwl_shift_dws[2].set_weights([w, (opening - w.ravel() * xt).astype(np.float32)])
+
+    split = split_pwl(model)
+    names = {layer.name for layer in split.layers}
+    assert "audio_frontend_split_low_relu2" in names and "audio_frontend_split_low_relu3" not in names
+    assert "audio_frontend_split_high_relu3" in names
+    x = (np.random.default_rng(1).standard_normal((4, 16000, 1)) * 0.3).astype(np.float32)
+    np.testing.assert_allclose(split.predict(x, verbose=0), model.predict(x, verbose=0), atol=1e-4)
+
+    samples = [[x[i : i + 1]] for i in range(4)]
+    convert_to_tflite(split, lambda: iter(samples), str(tmp_path / "split.tflite"))
+    interpreter = tf.lite.Interpreter(model_path=str(tmp_path / "split.tflite"))
+    interpreter.allocate_tensors()
